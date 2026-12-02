@@ -255,10 +255,17 @@ function createGasTestEnv(options = {}) {
       })
     },
     HtmlService: {
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createTemplateFromFile: () => ({
-        evaluate: () => ({
-          setTitle: () => ({ addMetaTag: () => ({}) })
-        })
+        evaluate: () => {
+          const out = {
+            setTitle: () => out,
+            setFaviconUrl: () => out,
+            setXFrameOptionsMode: () => out,
+            addMetaTag: () => out
+          };
+          return out;
+        }
       }),
       createHtmlOutputFromFile: () => ({ getContent: () => '' })
     },

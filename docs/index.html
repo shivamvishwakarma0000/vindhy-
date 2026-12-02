@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
+  <title>Vindhy — Clinic Management</title>
+  <meta name="theme-color" content="#142B45">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vindhy">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #142B45;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    .pwa-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      height: 100dvh;
+      width: 100%;
+    }
+    .pwa-install-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: linear-gradient(90deg, #142B45 0%, #193A5E 100%);
+      color: #ffffff;
+      border-bottom: 1px solid rgba(31, 181, 176, 0.35);
+      box-shadow: 0 2px 10px rgba(10, 22, 36, 0.25);
+      z-index: 20;
+      flex-shrink: 0;
+      transition: opacity 0.2s ease;
+    }
+    .pwa-install-bar.visible {
+      display: flex;
+    }
+    .pwa-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .pwa-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    }
+    .pwa-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pwa-sub {
+      font-size: 11px;
+      color: #B9D4E8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pwa-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pwa-btn {
+      border: none;
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #168C89;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(22, 140, 137, 0.4);
+      transition: transform 0.15s ease, background 0.15s ease;
+      white-space: nowrap;
+    }
+    .pwa-btn:hover { background: #137673; }
+    .pwa-btn:active { transform: scale(0.97); }
+    .pwa-close {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #D7E5F3;
+      border-radius: 7px;
+      width: 28px;
+      height: 28px;
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pwa-frame-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #F5F7FA;
+    }
+    .pwa-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+      background: #F5F7FA;
+    }
+    .pwa-guide-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 28, 46, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .pwa-guide-modal.open { display: flex; }
+    .pwa-guide-card {
+      width: 100%;
+      max-width: 390px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      color: #1A2533;
+      box-shadow: 0 18px 45px rgba(10, 22, 36, 0.35);
+    }
+    .pwa-guide-card h3 {
+      margin: 0 0 8px 0;
+      font-size: 16px;
+      color: #142B45;
+    }
+    .pwa-guide-card ol {
+      margin: 10px 0 14px 18px;
+      padding: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #334155;
+    }
+    .pwa-guide-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .pwa-btn-ghost {
+      border: 1px solid #CBD5E1;
+      background: #F8FAFC;
+      color: #142B45;
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="pwa-shell">
+    <div id="pwaTopBar" class="pwa-install-bar" role="region" aria-label="Install Vindhy App">
+      <div class="pwa-brand">
+        <img src="./icon-192.png" alt="Vindhy" class="pwa-icon">
+        <div style="min-width:0;">
+          <div class="pwa-title">Vindhy Clinic App</div>
+          <div class="pwa-sub">Add shortcut to Home Screen for 1-tap opening</div>
+        </div>
+      </div>
+      <div class="pwa-actions">
+        <button id="pwaInstallBtn" class="pwa-btn" type="button">Download App</button>
+        <button id="pwaDismissBtn" class="pwa-close" type="button" title="Hide" aria-label="Hide">×</button>
+      </div>
+    </div>
+
+    <div class="pwa-frame-wrap">
+      <iframe
+        id="vindhyFrame"
+        class="pwa-frame"
+        title="Vindhy Clinic Management"
+        src="https://script.google.com/macros/s/AKfycbxF9yYV4c9m935Vt93VGTx7PGlKQxGxYrvrPOdxEku5msu6nQ26IhveWPqIv-lPyU8LGA/exec"
+        allow="clipboard-read; clipboard-write"
+      ></iframe>
+    </div>
+  </div>
+
+  <div id="pwaGuideModal" class="pwa-guide-modal" role="dialog" aria-modal="true" aria-labelledby="pwaGuideTitle">
+    <div class="pwa-guide-card">
+      <h3 id="pwaGuideTitle">Add Vindhy App to Home Screen</h3>
+      <div id="pwaGuideSteps" style="font-size:13px;color:#475569;"></div>
+      <div class="pwa-guide-footer">
+        <button type="button" class="pwa-btn-ghost" onclick="document.getElementById('pwaGuideModal').classList.remove('open')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var deferredPrompt = null;
+      var isUnlocked = false;
+      var isInstalledSession = false;
+      var barDismissed = false;
+
+      function isStandalone() {
+        return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      }
+
+      function updateInstallBar() {
+        var bar = document.getElementById('pwaTopBar');
+        if (!bar) return;
+        var shouldShow = !isStandalone() && !isInstalledSession && !isUnlocked && !barDismissed;
+        bar.classList.toggle('visible', shouldShow);
+      }
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+      }
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        updateInstallBar();
+      });
+
+      window.addEventListener('appinstalled', function () {
+        deferredPrompt = null;
+        isInstalledSession = true;
+        updateInstallBar();
+      });
+
+      window.addEventListener('message', function (event) {
+        if (event && event.data && event.data.type === 'vindhy-auth-state') {
+          isUnlocked = !!event.data.unlocked;
+          updateInstallBar();
+        }
+      });
+
+      document.getElementById('pwaDismissBtn').addEventListener('click', function () {
+        barDismissed = true;
+        updateInstallBar();
+      });
+
+      document.getElementById('pwaInstallBtn').addEventListener('click', function () {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          deferredPrompt.userChoice.then(function (choice) {
+            if (choice && choice.outcome === 'accepted') {
+              isInstalledSession = true;
+            }
+            deferredPrompt = null;
+            updateInstallBar();
+          }).catch(function () {});
+          return;
+        }
+        var ua = navigator.userAgent || '';
+        var isIOS = /iPhone|iPad|iPod/i.test(ua);
+        var html = isIOS
+          ? '<ol><li>Tap the <strong>Share</strong> icon (square with arrow) at the bottom of Safari.</li>' +
+            '<li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>' +
+            '<li>Tap <strong>Add</strong> — the <strong>Vindhy</strong> icon will appear on your Home Screen.</li></ol>'
+          : '<ol><li>Tap the browser menu <strong>(⋮)</strong> in the top-right corner of Chrome.</li>' +
+            '<li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>' +
+            '<li>Confirm <strong>Vindhy</strong> — it opens directly like an app from your Home Screen.</li></ol>';
+        document.getElementById('pwaGuideSteps').innerHTML = html;
+        document.getElementById('pwaGuideModal').classList.add('open');
+      });
+
+      updateInstallBar();
+    })();
+  </script>
+</body>
+</html>

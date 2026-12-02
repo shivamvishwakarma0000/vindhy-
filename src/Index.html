@@ -35,6 +35,23 @@
         <button id="lockSubmitBtn" type="submit" class="btn btn-teal" style="width:100%;margin-top:10px;height:40px;">
           Unlock Clinic App
         </button>
+        <div id="lockDownloadWrap" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
+          <button id="lockDownloadBtn" type="button" class="btn btn-secondary" onclick="App.toggleLockInstallGuide()" style="width:100%;height:38px;border-color:rgba(22,140,137,0.4);color:var(--teal);">
+            <i data-lucide="smartphone"></i>
+            <span>Download Vindhy App / Add Shortcut</span>
+          </button>
+          <div id="lockInstallGuide" style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:#F0FDFB;border:1px solid #B7ECE7;text-align:left;font-size:12.5px;color:var(--navy);line-height:1.5;">
+            <div style="font-weight:700;margin-bottom:6px;color:var(--teal);">Install "Vindhy" on Your Phone:</div>
+            <a href="https://shivamvishwakarma0000.github.io/vindhy-/" target="_top" class="btn btn-teal btn-sm" style="width:100%;margin-bottom:8px;text-decoration:none;">
+              Open 1-Tap App Installer (PWA)
+            </a>
+            <div style="font-size:11.5px;color:var(--text-muted);">
+              Or add shortcut right here:<br>
+              • <strong>Android Chrome:</strong> Tap <strong>⋮ Menu → Add to Home screen</strong><br>
+              • <strong>iPhone Safari:</strong> Tap <strong>Share → Add to Home Screen</strong>
+            </div>
+          </div>
+        </div>
       </form>
     </div>
   </div>

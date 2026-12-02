@@ -77,16 +77,46 @@ var App = (function () {
     }, 4500);
   }
 
+  function isAppStandaloneOrFramed() {
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    var framed = false;
+    try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    return standalone || framed;
+  }
+
+  function notifyParentAuthState(unlocked) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'vindhy-auth-state', unlocked: !!unlocked }, '*');
+      }
+    } catch (e) {
+      // ignore cross-origin postMessage restrictions
+    }
+  }
+
+  function toggleLockInstallGuide() {
+    var guide = document.getElementById('lockInstallGuide');
+    if (guide) {
+      guide.style.display = guide.style.display === 'none' ? 'block' : 'none';
+    }
+  }
+
   function showLockScreen(msg) {
     var overlay = document.getElementById('lockOverlay');
     var form = document.getElementById('lockForm');
     var statusEl = document.getElementById('lockStatusMsg');
     var errEl = document.getElementById('lockErrorMsg');
     var input = document.getElementById('lockPasswordInput');
+    var dlWrap = document.getElementById('lockDownloadWrap');
+    var dlGuide = document.getElementById('lockInstallGuide');
     if (overlay) overlay.style.display = 'flex';
     if (form) form.style.display = 'block';
     if (statusEl) statusEl.style.display = 'none';
     if (errEl) errEl.textContent = msg || '';
+    if (dlGuide) dlGuide.style.display = 'none';
+    if (dlWrap) dlWrap.style.display = isAppStandaloneOrFramed() ? 'none' : 'block';
+    notifyParentAuthState(false);
+    UI.refreshIcons();
     if (input) {
       input.value = '';
       setTimeout(function () { input.focus(); }, 50);
@@ -95,7 +125,10 @@ var App = (function () {
 
   function hideLockScreen() {
     var overlay = document.getElementById('lockOverlay');
+    var dlWrap = document.getElementById('lockDownloadWrap');
     if (overlay) overlay.style.display = 'none';
+    if (dlWrap) dlWrap.style.display = 'none';
+    notifyParentAuthState(true);
   }
 
   function callRawGas(fnName) {
@@ -2692,6 +2725,7 @@ var App = (function () {
     syncNow: syncNow,
     submitUnlock: submitUnlock,
     lockClinic: lockClinic,
+    toggleLockInstallGuide: toggleLockInstallGuide,
     toggleMobileSidebar: toggleMobileSidebar,
     closeModal: closeModal,
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,

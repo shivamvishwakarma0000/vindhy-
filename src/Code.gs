@@ -10,7 +10,9 @@ function doGet(e) {
   template.clinicTagline = CONFIG.CLINIC_TAGLINE;
   return template
     .evaluate()
-    .setTitle(CONFIG.APP_NAME + ' — ' + CONFIG.CLINIC_NAME)
+    .setTitle('Vindhy — ' + CONFIG.CLINIC_NAME)
+    .setFaviconUrl('https://raw.githubusercontent.com/shivamvishwakarma0000/vindhy-/main/docs/icon-192.png')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5');
 }
 
