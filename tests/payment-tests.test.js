@@ -315,3 +315,29 @@ test('CRUD operations: custom charge, charge discount/cancel, void payment, and 
   assert.equal(trEdit.ok, true);
   assert.equal(trEdit.data.Treatment_Provided, 'IFT 15 mins + Ultrasound');
 });
+
+test('Payments overview: Monthly summary & multi-day mode breakdown (UPI, Cash, Card)', () => {
+  const env = createGasTestEnv();
+  const pid = env.apiRegisterPatient({
+    patientName: 'Mode Filter Patient',
+    phoneNumber: '9811100088',
+    age: 35,
+    primaryReason: 'Shoulder rehab',
+    feeType: 'Per-session',
+    agreedFee: 300
+  }).data.patient.Patient_ID;
+
+  env.apiRecordPayment({ patientId: pid, transactionType: 'Advance Deposit', amount: 500, paymentMode: 'UPI', transactionDate: '2026-12-01', idempotencyKey: 'M_UPI' });
+  env.apiRecordPayment({ patientId: pid, transactionType: 'Advance Deposit', amount: 300, paymentMode: 'Cash', transactionDate: '2026-11-28', idempotencyKey: 'M_CASH' });
+  env.apiRecordPayment({ patientId: pid, transactionType: 'Advance Deposit', amount: 200, paymentMode: 'Card', transactionDate: '2026-11-10', idempotencyKey: 'M_OLD_CARD' });
+
+  const overview = env.apiGetPaymentsOverview({ month: '2026-12', days: 10, endDate: '2026-12-02' });
+  assert.equal(overview.ok, true);
+  assert.equal(overview.data.monthSummary.totalEarning, 500);
+  assert.equal(overview.data.monthSummary.modeBreakdown.UPI, 500);
+  assert.equal(overview.data.periodSummary.startDate, '2026-11-23');
+  assert.equal(overview.data.periodSummary.totalEarning, 800);
+  assert.equal(overview.data.periodSummary.modeBreakdown.UPI, 500);
+  assert.equal(overview.data.periodSummary.modeBreakdown.Cash, 300);
+  assert.equal(overview.data.periodSummary.modeBreakdown.Card, 0);
+});

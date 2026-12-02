@@ -1058,13 +1058,115 @@
     .bottom-nav-btn svg { width: 18px; height: 18px; }
   }
 
+  /* Quick date chips, follow-up grid, payment summary & mobile box polish */
+  .form-group, .input, .select, .textarea {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .date-quick-chips, .pay-preset-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .chip-btn {
+    border: 1px solid var(--border);
+    background: #F8FAFC;
+    color: var(--navy);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .chip-btn:hover { background: #EDF3F9; border-color: #B8C8DA; }
+  .chip-btn.chip-teal { background: #ECF9F8; border-color: #B7E4E1; color: var(--teal); }
+  .chip-btn.chip-active {
+    background: var(--teal);
+    border-color: var(--teal);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(22, 140, 137, 0.25);
+  }
+
+  .fu-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .fu-actions-grid .btn { width: 100%; justify-content: center; }
+
+  .pay-stat-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 14px;
+  }
+
+  .pay-filter-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border);
+    align-items: center;
+  }
+  .pay-filter-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .pay-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pay-mode-card {
+    background: #F9FBFD;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--navy);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .pay-mode-card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(20, 43, 69, 0.08); }
+  .pay-mode-card.mode-upi { background: #F2FBF9; border-color: #BCE4E2; border-left-color: #168C89; }
+  .pay-mode-card.mode-cash { background: #F4FBF7; border-color: #B7E4CE; border-left-color: #16865B; }
+  .pay-mode-card.mode-card { background: #F4F7FC; border-color: #C7D7ED; border-left-color: #1F5CA8; }
+  .pay-mode-card.mode-bank { background: #FAF7FE; border-color: #DCD0F2; border-left-color: #6B46C1; }
+  .pay-mode-card.mode-other { background: #FFFBF2; border-color: #F4D59A; border-left-color: #C47F17; }
+  .pay-mode-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .pay-mode-name { font-size: 12px; font-weight: 600; color: var(--navy); display: inline-flex; align-items: center; gap: 5px; }
+  .pay-mode-name svg { width: 13px; height: 13px; }
+  .pay-mode-pct { font-size: 11px; font-weight: 700; color: var(--text-muted); }
+  .pay-mode-amt { font-size: 16px; font-weight: 700; color: var(--navy); }
+  .pay-mode-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .pay-mode-bar { height: 4px; background: rgba(20, 43, 69, 0.08); border-radius: 999px; margin-top: 6px; overflow: hidden; }
+  .pay-mode-bar-fill { height: 100%; background: var(--teal); border-radius: 999px; transition: width 0.3s ease; }
+
+  @media (max-width: 1080px) {
+    .pay-mode-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
   @media (max-width: 560px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .kpi-card { padding: 12px; }
     .kpi-value { font-size: 18px; }
     .page-heading { font-size: 15.5px; }
-    .modal-body { padding: 16px; }
+    .modal-body { padding: 14px; }
     .modal-footer { flex-wrap: wrap; }
     .modal-footer .btn { flex: 1; }
+    .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pay-mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pay-filter-group { width: 100%; }
+    .pay-filter-group .input { flex: 1; min-width: 90px; }
+    .card-header { flex-wrap: wrap; gap: 10px; }
+    .tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
   }
 </style>

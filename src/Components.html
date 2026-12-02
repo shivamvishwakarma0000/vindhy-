@@ -529,8 +529,62 @@ var Store = (function () {
     return { referenceDate: refDate, tomorrowDate: tomorrow, today: today, tomorrow: tomorrowL, upcoming: upcoming, overdue: overdue, missed: missed, noRecentVisits: noRecent };
   }
 
-  function getPaymentsAndDuesOverview() {
+  function computeEarningBreakdown(payments, charges, matchDateFn) {
+    var directP = 0, advP = 0, refP = 0, adjP = 0, txCount = 0;
+    var modeP = {}, modeCnt = {};
+    for (var m = 0; m < PAYMENT_MODES.length; m++) {
+      modeP[PAYMENT_MODES[m]] = 0;
+      modeCnt[PAYMENT_MODES[m]] = 0;
+    }
+    for (var i = 0; i < payments.length; i++) {
+      var tx = payments[i];
+      if (tx.Correction_Status === 'Voided' || !matchDateFn(tx.Transaction_Date)) continue;
+      var amtP = toPaise(tx.Amount);
+      var mode = PAYMENT_MODES.indexOf(tx.Payment_Mode) !== -1 ? tx.Payment_Mode : 'Other';
+      if (tx.Transaction_Type === 'Payment') {
+        directP += amtP; txCount++;
+        modeP[mode] += amtP;
+        modeCnt[mode] += 1;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advP += amtP; txCount++;
+        modeP[mode] += amtP;
+        modeCnt[mode] += 1;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refP += amtP; txCount++;
+      } else if (tx.Transaction_Type === 'Adjustment') {
+        adjP += amtP;
+      }
+    }
+    var billedP = 0, pendingP = 0;
+    for (var c = 0; c < charges.length; c++) {
+      var ch = charges[c];
+      if (ch.Charge_Status === 'Cancelled' || !matchDateFn(ch.Charge_Date)) continue;
+      billedP += toPaise(ch.Net_Amount);
+      pendingP += toPaise(ch.Remaining_Due);
+    }
+    var modeBreakdown = {};
+    for (var k = 0; k < PAYMENT_MODES.length; k++) {
+      modeBreakdown[PAYMENT_MODES[k]] = fromPaise(modeP[PAYMENT_MODES[k]] || 0);
+    }
+    var totalEarningP = directP + advP;
+    return {
+      totalEarning: fromPaise(totalEarningP),
+      directPayments: fromPaise(directP),
+      advanceDeposits: fromPaise(advP),
+      refunds: fromPaise(refP),
+      adjustments: fromPaise(adjP),
+      netEarning: fromPaise(totalEarningP - refP),
+      totalBilled: fromPaise(billedP),
+      pendingInRange: fromPaise(pendingP),
+      txCount: txCount,
+      modeBreakdown: modeBreakdown,
+      modeCounts: modeCnt
+    };
+  }
+
+  function getPaymentsAndDuesOverview(filters) {
     if (!_snap) return null;
+    filters = filters || {};
     var duesList = [], advancesList = [], totalDuesP = 0, totalAdvP = 0;
     for (var i = 0; i < _snap.patients.length; i++) {
       var pt = _snap.patients[i], sum = computeFinancialSummary(pt.Patient_ID);
@@ -560,6 +614,24 @@ var Store = (function () {
         todayCollectedP += toPaise(tx.Amount);
       }
     }
+
+    var targetMonth = (filters.month && /^\d{4}-\d{2}$/.test(filters.month)) ? filters.month : _snap.currentMonth;
+    var monthSummary = computeEarningBreakdown(_snap.payments, _snap.charges, function (d) {
+      return String(d || '').slice(0, 7) === targetMonth;
+    });
+    monthSummary.month = targetMonth;
+
+    var endDate = filters.endDate || _snap.today;
+    var daysNum = Math.max(1, parseInt(filters.days || 10, 10) || 10);
+    var startDate = filters.startDate || addDays(endDate, -(daysNum - 1));
+    if (startDate > endDate) { var tmpD = startDate; startDate = endDate; endDate = tmpD; }
+    var periodSummary = computeEarningBreakdown(_snap.payments, _snap.charges, function (d) {
+      return d && d >= startDate && d <= endDate;
+    });
+    periodSummary.startDate = startDate;
+    periodSummary.endDate = endDate;
+    periodSummary.days = Math.max(1, Math.round((new Date(endDate + 'T00:00:00Z') - new Date(startDate + 'T00:00:00Z')) / 86400000) + 1);
+
     var recentTx = _snap.payments.slice().reverse().slice(0, 100).map(function (tx) {
       var pt = _byPt.ptMap[tx.Patient_ID] || {};
       return {
@@ -568,9 +640,25 @@ var Store = (function () {
         Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
       };
     });
+    var filteredTx = _snap.payments.slice().reverse().filter(function (tx) {
+      return tx.Transaction_Date >= startDate && tx.Transaction_Date <= endDate;
+    }).slice(0, 200).map(function (tx) {
+      var pt = _byPt.ptMap[tx.Patient_ID] || {};
+      return {
+        Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Transaction_Date: tx.Transaction_Date, Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
+        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
+      };
+    });
     return {
-      totals: { totalOutstandingDues: fromPaise(totalDuesP), totalAvailableAdvances: fromPaise(totalAdvP), todayCollected: fromPaise(todayCollectedP), patientsWithDuesCount: duesList.length },
-      duesList: duesList, advancesList: advancesList, recentTransactions: recentTx
+      totals: {
+        totalOutstandingDues: fromPaise(totalDuesP), totalAvailableAdvances: fromPaise(totalAdvP),
+        todayCollected: fromPaise(todayCollectedP), patientsWithDuesCount: duesList.length,
+        monthCollected: monthSummary.totalEarning, monthNet: monthSummary.netEarning, monthTxCount: monthSummary.txCount
+      },
+      monthSummary: monthSummary,
+      periodSummary: periodSummary,
+      duesList: duesList, advancesList: advancesList, recentTransactions: recentTx, filteredTransactions: filteredTx
     };
   }
 
