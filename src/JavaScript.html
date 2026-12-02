@@ -496,7 +496,9 @@ var App = (function () {
           '<th>Patient</th><th>Status</th><th>Type</th><th>Payment</th><th>Action</th>' +
         '</tr></thead><tbody>' +
         d.todayScheduleRows.map(function (r) {
-          return '<tr>' +
+          var rowSt = String(r.Attendance_Status || 'Pending').toLowerCase();
+          var rowCls = rowSt === 'present' ? 'row-status-present' : (rowSt === 'absent' ? 'row-status-absent' : 'row-status-pending');
+          return '<tr class="' + rowCls + '">' +
             '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
             '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.esc(r.Phone_Number) : '') + '</div></td>' +
             '<td>' + UI.statusBadge(r.Attendance_Status) + '</td>' +
@@ -508,7 +510,9 @@ var App = (function () {
         '</tbody></table></div>' +
         '<div class="mobile-cards">' +
         d.todayScheduleRows.map(function (r) {
-          return '<div class="mobile-card">' +
+          var cardSt = String(r.Attendance_Status || 'Pending').toLowerCase();
+          var cardBoxCls = cardSt === 'present' ? 'status-box-present' : (cardSt === 'absent' ? 'status-box-absent' : 'status-box-pending');
+          return '<div class="mobile-card ' + cardBoxCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
               '<div onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="cursor:pointer;"><strong>' + UI.esc(r.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(r.Patient_ID) + '</span>' +
               '<div class="help-text">' + UI.esc(r.Phone_Number || 'No phone') + ' • ' + UI.esc(r.Payment_Badge) + '</div></div>' +
@@ -619,7 +623,8 @@ var App = (function () {
         '<th>Patient ID</th><th>Name &amp; Phone</th><th>Classification</th><th>Fee Arrangement</th><th>Sessions</th><th>Dues / Advance</th><th>Status</th><th>Actions</th>' +
         '</tr></thead><tbody>' +
         res.items.map(function (pt) {
-          return '<tr>' +
+          var rowCls = Number(pt.Outstanding_Dues) > 0 ? 'row-status-absent' : (pt.Patient_Status === 'Active' ? 'row-status-present' : '');
+          return '<tr class="' + rowCls + '">' +
             '<td><span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></td>' +
             '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(pt.Patient_Name) + '</a>' +
             '<div class="help-text">' + UI.esc(pt.Phone_Number || 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
@@ -643,7 +648,8 @@ var App = (function () {
 
       cardsHtml = '<div class="mobile-cards">' +
         res.items.map(function (pt) {
-          return '<div class="mobile-card">' +
+          var boxCls = Number(pt.Outstanding_Dues) > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
+          return '<div class="mobile-card ' + boxCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
               '<div><strong>' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
               '<div class="help-text">' + UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</div></div>' +
@@ -1024,8 +1030,9 @@ var App = (function () {
         '</div></div>';
     }
 
+    var profBoxCls = fin.outstandingDues > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
     document.getElementById('mainContent').innerHTML =
-      '<div class="card" style="margin-bottom:16px;">' +
+      '<div class="card ' + profBoxCls + '" style="margin-bottom:16px;">' +
         '<div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">' +
           '<div>' +
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -1195,7 +1202,9 @@ var App = (function () {
           '<th>Patient</th><th>Type</th><th>Follow-up / Plan</th><th>Payment Status</th><th>Attendance</th><th>Actions</th>' +
         '</tr></thead><tbody>' +
         board.rows.map(function (r) {
-          return '<tr>' +
+          var stLower = String(r.Attendance_Status || 'Pending').toLowerCase();
+          var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
+          return '<tr class="row-status-' + stLower + flashCls + '">' +
             '<td>' +
               '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
               '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.esc(r.Phone_Number) : '') + (r.Is_Walk_In ? ' • <span style="color:var(--teal);font-weight:600;">Walk-in</span>' : '') + '</div>' +
@@ -1223,7 +1232,9 @@ var App = (function () {
 
         '<div class="mobile-cards">' +
         board.rows.map(function (r) {
-          return '<div class="mobile-card">' +
+          var boxCls = r.Attendance_Status === 'Present' ? 'status-box-present' : (r.Attendance_Status === 'Absent' ? 'status-box-absent' : 'status-box-pending');
+          var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
+          return '<div class="mobile-card ' + boxCls + flashCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
               '<div><strong onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) +
               '<div class="help-text">' + UI.esc(r.Patient_ID) + ' • ' + UI.esc(r.Phone_Number || 'No phone') + '</div></div>' +
@@ -1337,7 +1348,7 @@ var App = (function () {
         '</div>';
 
       var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-        '<button class="btn btn-success" onclick="App.submitMarkPresent(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(visitDate || state.today) + '\', ' + (!!isWalkIn) + ')">Confirm &amp; Mark Present</button>';
+        '<button id="btnConfirmPresent" class="btn btn-success" onclick="App.submitMarkPresent(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(visitDate || state.today) + '\', ' + (!!isWalkIn) + ')">Confirm &amp; Mark Present</button>';
 
       openModal('Mark Attendance — PRESENT', body, footer, true);
     });
@@ -1352,6 +1363,12 @@ var App = (function () {
   function submitMarkPresent(patientId, appointmentId, attendanceId, visitDate, isWalkIn) {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
+    var btn = document.getElementById('btnConfirmPresent');
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('btn-confirm-pulse');
+      btn.innerHTML = '✓ Marking Present...';
+    }
 
     var paidChoice = document.querySelector('input[name="presPaidChoice"]:checked').value;
     var payAmount = paidChoice === 'yes' ? Number(document.getElementById('presPayAmount').value || 0) : 0;
@@ -1380,17 +1397,29 @@ var App = (function () {
     };
 
     callApi('apiMarkAttendance', payload).then(function (res) {
-      closeModal();
-      if (res.duplicatePrevented) {
-        toast(res.message, 'warning');
-      } else {
-        toast('Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
+      state.lastUpdatedPatientId = patientId;
+      if (btn) {
+        btn.innerHTML = '✓ Marked Present!';
       }
-      if (state.page === 'profile') openProfile(patientId);
-      else if (state.page === 'attendance') loadAttendance();
-      else loadDashboard();
+      setTimeout(function () {
+        closeModal();
+        if (res.duplicatePrevented) {
+          toast(res.message, 'warning');
+        } else {
+          toast('Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
+        }
+        if (state.page === 'profile') openProfile(patientId);
+        else if (state.page === 'attendance') loadAttendance();
+        else loadDashboard();
+        setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
+      }, 180);
     }).catch(function () {
       state.activeModalSubmitLock = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('btn-confirm-pulse');
+        btn.innerHTML = 'Confirm &amp; Mark Present';
+      }
     });
   }
 
