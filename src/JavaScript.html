@@ -367,23 +367,40 @@ var App = (function () {
         if (!state.configured) return;
         callApi('apiSearchPatients', q, { page: 1, pageSize: 8 }).then(function (res) {
           if (!res.items || res.items.length === 0) {
-            dropdown.innerHTML = '<div style="padding:14px;color:var(--text-muted);text-align:center;">No matching patients found for "' + UI.esc(q) + '"</div>';
+            dropdown.innerHTML =
+              '<div style="padding:18px 14px;text-align:center;">' +
+                '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No patient found for "' + UI.esc(q) + '"</div>' +
+                '<div class="help-text" style="margin-bottom:10px;">Check spelling or phone digits, or register a new patient.</div>' +
+                '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'register\')">+ Register New Patient</button>' +
+              '</div>';
             dropdown.classList.add('open');
             return;
           }
-          dropdown.innerHTML = res.items.map(function (pt) {
-            return (
-              '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
-                '<div>' +
-                  '<div style="font-weight:600;color:var(--navy);">' + UI.esc(pt.Patient_Name) + ' <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></div>' +
-                  '<div class="help-text">' + UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + '</div>' +
-                '</div>' +
-                '<div style="text-align:right;">' +
-                  (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : UI.statusBadge(pt.Patient_Status)) +
-                '</div>' +
-              '</div>'
-            );
-          }).join('');
+          dropdown.innerHTML =
+            '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
+            res.items.map(function (pt) {
+              return (
+                '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
+                  '<div style="min-width:0;">' +
+                    '<div class="search-result-title">' +
+                      '<span>' + UI.esc(pt.Patient_Name) + '</span>' +
+                      '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
+                    '</div>' +
+                    '<div class="search-result-meta">' +
+                      UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="search-result-right">' +
+                    (Number(pt.Outstanding_Dues) > 0
+                      ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
+                      : (Number(pt.Available_Advance) > 0
+                        ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
+                        : UI.statusBadge(pt.Patient_Status))) +
+                    '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('');
           dropdown.classList.add('open');
         });
       }, 260);
@@ -432,7 +449,7 @@ var App = (function () {
     var schedHtml = (!d.todayScheduleRows || d.todayScheduleRows.length === 0)
       ? UI.emptyState('calendar', 'No appointments on ' + d.date, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
           '<button class="btn btn-teal btn-sm" onclick="App.navigate(\'attendance\')">Go to Attendance</button>')
-      : '<div class="table-wrap"><table><thead><tr>' +
+      : '<div class="table-wrap desktop-table-only"><table><thead><tr>' +
           '<th>Patient</th><th>Status</th><th>Type</th><th>Payment</th><th>Action</th>' +
         '</tr></thead><tbody>' +
         d.todayScheduleRows.map(function (r) {
@@ -445,7 +462,22 @@ var App = (function () {
             '<td><button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Manage</button></td>' +
           '</tr>';
         }).join('') +
-        '</tbody></table></div>';
+        '</tbody></table></div>' +
+        '<div class="mobile-cards">' +
+        d.todayScheduleRows.map(function (r) {
+          return '<div class="mobile-card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="cursor:pointer;"><strong>' + UI.esc(r.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(r.Patient_ID) + '</span>' +
+              '<div class="help-text">' + UI.esc(r.Phone_Number || 'No phone') + ' • ' + UI.esc(r.Payment_Badge) + '</div></div>' +
+              UI.statusBadge(r.Attendance_Status) +
+            '</div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+              UI.statusBadge(r.Visit_Type) +
+              '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Manage Attendance</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>';
 
     document.getElementById('mainContent').innerHTML =
       '<div class="toolbar">' +
@@ -1535,7 +1567,7 @@ var App = (function () {
     if (list.length === 0) {
       bodyHtml = UI.emptyState('calendar-clock', 'No patients in this follow-up category', 'All scheduled follow-ups are up to date.');
     } else if (state.followupTab === 'noRecent') {
-      bodyHtml = '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>Phone</th><th>Last Visit</th><th>Reason</th><th>Action</th></tr></thead><tbody>' +
+      bodyHtml = '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Phone</th><th>Last Visit</th><th>Reason</th><th>Action</th></tr></thead><tbody>' +
         list.map(function (p) {
           return '<tr><td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);">' + UI.esc(p.Patient_Name) + '</a> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span></td>' +
             '<td>' + UI.esc(p.Phone_Number || '—') + '</td>' +
@@ -1543,9 +1575,19 @@ var App = (function () {
             '<td>' + UI.esc(p.Primary_Reason) + '</td>' +
             '<td><button class="btn btn-teal btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Schedule Follow-up</button></td></tr>';
         }).join('') +
-        '</tbody></table></div>';
+        '</tbody></table></div>' +
+        '<div class="mobile-cards">' +
+        list.map(function (p) {
+          return '<div class="mobile-card">' +
+            '<div onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')"><strong>' + UI.esc(p.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span>' +
+            '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone') + ' • Last visit: ' + UI.esc(p.Last_Visit_Date) + '</div></div>' +
+            '<div class="help-text">' + UI.esc(p.Primary_Reason) + '</div>' +
+            '<button class="btn btn-teal btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Schedule Follow-up</button>' +
+          '</div>';
+        }).join('') +
+        '</div>';
     } else {
-      bodyHtml = '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Type</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead><tbody>' +
+      bodyHtml = '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Date</th><th>Patient</th><th>Type</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead><tbody>' +
         list.map(function (a) {
           return '<tr>' +
             '<td class="mono">' + UI.esc(a.Appointment_Date) + '</td>' +
@@ -1561,7 +1603,24 @@ var App = (function () {
             '</div></td>' +
           '</tr>';
         }).join('') +
-        '</tbody></table></div>';
+        '</tbody></table></div>' +
+        '<div class="mobile-cards">' +
+        list.map(function (a) {
+          return '<div class="mobile-card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+              '<div onclick="App.openProfile(\'' + UI.esc(a.Patient_ID) + '\')"><strong>' + UI.esc(a.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(a.Patient_ID) + '</span>' +
+              '<div class="help-text">' + UI.esc(a.Appointment_Date) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></div>' +
+              UI.statusBadge(a.Appointment_Status) +
+            '</div>' +
+            '<div class="help-text">' + UI.esc(a.Appointment_Type) + (a.Notes ? ' • ' + UI.esc(a.Notes) : '') + '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\', false)">Present</button>' +
+              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openRescheduleModal(\'' + UI.esc(a.Appointment_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_Date) + '\')">Reschedule</button>' +
+              (a.Appointment_Status === 'Scheduled' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openCancelAppointmentModal(\'' + UI.esc(a.Appointment_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_Date) + '\')">Cancel</button>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>';
     }
 
     document.getElementById('mainContent').innerHTML =
