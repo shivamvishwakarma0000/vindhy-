@@ -1,0 +1,51 @@
+/**
+ * Builds standalone docs/index.html for GitHub Pages directly from src/ templates.
+ * Serves the complete clinic UI without Google's cross-origin iframe so any user,
+ * any Google email, and Chrome Incognito can access the app seamlessly.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+
+const rootDir = path.join(__dirname, '..');
+const srcDir = path.join(rootDir, 'src');
+const docsDir = path.join(rootDir, 'docs');
+
+const indexRaw = fs.readFileSync(path.join(srcDir, 'Index.html'), 'utf8');
+const stylesRaw = fs.readFileSync(path.join(srcDir, 'Styles.html'), 'utf8');
+const componentsRaw = fs.readFileSync(path.join(srcDir, 'Components.html'), 'utf8');
+const jsRaw = fs.readFileSync(path.join(srcDir, 'JavaScript.html'), 'utf8');
+
+const pwaHeadTags = [
+  '  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">',
+  '  <meta name="theme-color" content="#142B45">',
+  '  <meta name="mobile-web-app-capable" content="yes">',
+  '  <meta name="apple-mobile-web-app-capable" content="yes">',
+  '  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+  '  <meta name="apple-mobile-web-app-title" content="Vindhy">',
+  '  <link rel="manifest" href="./manifest.json">',
+  '  <link rel="icon" type="image/svg+xml" href="./favicon.svg">',
+  '  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">',
+  '  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">'
+].join('\n');
+
+const swBootScript = `
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+  }
+</script>
+</body>`;
+
+let html = indexRaw
+  .replace('<?= appName ?> — <?= clinicName ?>', 'Vindhy — VINDHY PHYSIOTHERAPY AND REHAB CENTER')
+  .replace('<?= appName ?>', 'Vindhy')
+  .replace('<?= clinicName ?>', 'VINDHY PHYSIOTHERAPY AND REHAB CENTER')
+  .replace('<?= clinicTagline ?>', 'MOVE BETTER • FEEL BETTER • LIVE BETTER')
+  .replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + pwaHeadTags)
+  .replace("<?!= include('Styles'); ?>", stylesRaw)
+  .replace("<?!= include('Components'); ?>", componentsRaw)
+  .replace("<?!= include('JavaScript'); ?>", jsRaw)
+  .replace('</body>', swBootScript);
+
+fs.writeFileSync(path.join(docsDir, 'index.html'), html, 'utf8');
+console.log('Built docs/index.html (' + html.length + ' bytes)');

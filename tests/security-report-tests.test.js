@@ -195,4 +195,24 @@ test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & n
   const allowedRpc = env.apiRpc(unlock.data.token, 'apiGetDashboard', ['2026-12-01']);
   assert.equal(allowedRpc.ok, true);
   assert.equal(allowedRpc.data.date, '2026-12-01');
+
+  // Cookie-free doPost JSON bridge enforces same password gate & token auth
+  const postBlocked = JSON.parse(env.doPost({
+    postData: { contents: JSON.stringify({ fn: 'apiRpc', args: ['', 'apiGetDashboard', ['2026-12-01']] }) }
+  }).getContent());
+  assert.equal(postBlocked.ok, false);
+  assert.match(postBlocked.error, /AUTH_REQUIRED/i);
+
+  const postUnlocked = JSON.parse(env.doPost({
+    postData: { contents: JSON.stringify({ fn: 'apiUnlockClinic', args: ['vindhy', null] }) }
+  }).getContent());
+  assert.equal(postUnlocked.ok, true);
+  assert.ok(postUnlocked.data.token);
+
+  // Logged-in Google user (different email) with clinic password works when email allowlist is blank
+  env.__setActiveUserEmail('staff.other@gmail.com');
+  const postOtherEmail = JSON.parse(env.doPost({
+    postData: { contents: JSON.stringify({ fn: 'apiRpc', args: [postUnlocked.data.token, 'apiGetDashboard', ['2026-12-01']] }) }
+  }).getContent());
+  assert.equal(postOtherEmail.ok, true);
 });

@@ -21,6 +21,34 @@ function include(filename) {
 }
 
 /**
+ * Cookie-free JSON API endpoint for standalone PWA / Incognito / multi-account browsers.
+ * Enforces the exact same session token and clinic password rules as google.script.run.
+ */
+function doPost(e) {
+  var result;
+  try {
+    var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '{}';
+    var payload = JSON.parse(raw);
+    var fn = payload && payload.fn ? String(payload.fn) : '';
+    var args = Array.isArray(payload && payload.args) ? payload.args : [];
+    if (fn === 'apiCheckLockStatus') {
+      result = apiCheckLockStatus(args[0], args[1]);
+    } else if (fn === 'apiUnlockClinic') {
+      result = apiUnlockClinic(args[0], args[1]);
+    } else if (fn === 'apiRpc') {
+      result = apiRpc(args[0], args[1], args[2]);
+    } else {
+      result = { ok: false, error: 'Unsupported API endpoint: ' + fn };
+    }
+  } catch (err) {
+    result = { ok: false, error: err && err.message ? err.message : 'Invalid request payload.' };
+  }
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
  * Central API wrapper enforcing session lock, permission validation, and safe error formatting.
  */
 function executeApi_(permissionAction, fn) {

@@ -269,6 +269,18 @@ function createGasTestEnv(options = {}) {
       }),
       createHtmlOutputFromFile: () => ({ getContent: () => '' })
     },
+    ContentService: {
+      MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+      createTextOutput: (txt) => {
+        let mime = 'text/plain';
+        const out = {
+          setMimeType: (m) => { mime = m; return out; },
+          getMimeType: () => mime,
+          getContent: () => String(txt || '')
+        };
+        return out;
+      }
+    },
     __setActiveUserEmail: (email) => { activeEmail = email; },
     __setEffectiveUserEmail: (email) => { effectiveEmail = email; },
     __getSpreadsheet: () => spreadsheets.get(testSheetId),

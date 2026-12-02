@@ -112,6 +112,9 @@ var Security = (function () {
       role = 'Admin';
     } else if (staffList.indexOf(activeEmail) !== -1) {
       role = 'Staff';
+    } else if (_requestSessionUnlocked && staffList.length === 0 && parseEmailList(sec.admin_emails).length === 0) {
+      // Password-authenticated public session when no email allowlist is configured
+      role = 'Admin';
     } else {
       role = 'Unauthorized';
     }

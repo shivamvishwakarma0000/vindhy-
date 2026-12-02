@@ -77,11 +77,40 @@ var App = (function () {
     }, 4500);
   }
 
+  var GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxF9yYV4c9m935Vt93VGTx7PGlKQxGxYrvrPOdxEku5msu6nQ26IhveWPqIv-lPyU8LGA/exec';
+  var _deferredInstallPrompt = null;
+  var _pwaInstalledSession = false;
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      _deferredInstallPrompt = e;
+      updateLockDownloadVisibility();
+    });
+    window.addEventListener('appinstalled', function () {
+      _deferredInstallPrompt = null;
+      _pwaInstalledSession = true;
+      updateLockDownloadVisibility();
+    });
+  }
+
   function isAppStandaloneOrFramed() {
     var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
     var framed = false;
     try { framed = window.self !== window.top; } catch (e) { framed = true; }
-    return standalone || framed;
+    return standalone || framed || _pwaInstalledSession;
+  }
+
+  function updateLockDownloadVisibility() {
+    var dlWrap = document.getElementById('lockDownloadWrap');
+    var overlay = document.getElementById('lockOverlay');
+    var pwaLink = document.getElementById('pwaOpenLink');
+    if (pwaLink && typeof window !== 'undefined' && window.location && /github\.io$/i.test(window.location.hostname || '')) {
+      pwaLink.style.display = 'none';
+    }
+    if (dlWrap && overlay && overlay.style.display !== 'none') {
+      dlWrap.style.display = isAppStandaloneOrFramed() ? 'none' : 'block';
+    }
   }
 
   function notifyParentAuthState(unlocked) {
@@ -95,9 +124,25 @@ var App = (function () {
   }
 
   function toggleLockInstallGuide() {
+    if (_deferredInstallPrompt) {
+      _deferredInstallPrompt.prompt();
+      _deferredInstallPrompt.userChoice.then(function (choice) {
+        if (choice && choice.outcome === 'accepted') {
+          _pwaInstalledSession = true;
+        }
+        _deferredInstallPrompt = null;
+        updateLockDownloadVisibility();
+      }).catch(function () {});
+      return;
+    }
     var guide = document.getElementById('lockInstallGuide');
     if (guide) {
-      guide.style.display = guide.style.display === 'none' ? 'block' : 'none';
+      var nextOpen = guide.style.display === 'none';
+      guide.style.display = nextOpen ? 'block' : 'none';
+      var pwaLink = document.getElementById('pwaOpenLink');
+      if (pwaLink && window.location && /github\.io$/i.test(window.location.hostname || '')) {
+        pwaLink.style.display = 'none';
+      }
     }
   }
 
@@ -107,14 +152,13 @@ var App = (function () {
     var statusEl = document.getElementById('lockStatusMsg');
     var errEl = document.getElementById('lockErrorMsg');
     var input = document.getElementById('lockPasswordInput');
-    var dlWrap = document.getElementById('lockDownloadWrap');
     var dlGuide = document.getElementById('lockInstallGuide');
     if (overlay) overlay.style.display = 'flex';
     if (form) form.style.display = 'block';
     if (statusEl) statusEl.style.display = 'none';
     if (errEl) errEl.textContent = msg || '';
     if (dlGuide) dlGuide.style.display = 'none';
-    if (dlWrap) dlWrap.style.display = isAppStandaloneOrFramed() ? 'none' : 'block';
+    updateLockDownloadVisibility();
     notifyParentAuthState(false);
     UI.refreshIcons();
     if (input) {
@@ -134,21 +178,47 @@ var App = (function () {
   function callRawGas(fnName) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
-      if (typeof google === 'undefined' || !google.script || !google.script.run) {
-        reject(new Error('Google Apps Script runtime not detected. Open via the deployed Web App URL.'));
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        setLoading(true);
+        var runner = google.script.run
+          .withSuccessHandler(function (res) {
+            setLoading(false);
+            resolve(res);
+          })
+          .withFailureHandler(function (err) {
+            setLoading(false);
+            reject(err);
+          });
+        runner[fnName].apply(runner, args);
         return;
       }
-      setLoading(true);
-      var runner = google.script.run
-        .withSuccessHandler(function (res) {
-          setLoading(false);
-          resolve(res);
+      if (typeof fetch === 'function' && GAS_WEBAPP_URL) {
+        setLoading(true);
+        fetch(GAS_WEBAPP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ fn: fnName, args: args }),
+          redirect: 'follow'
         })
-        .withFailureHandler(function (err) {
-          setLoading(false);
-          reject(err);
-        });
-      runner[fnName].apply(runner, args);
+          .then(function (resp) {
+            if (!resp.ok) throw new Error('Server error (' + resp.status + ')');
+            return resp.text();
+          })
+          .then(function (txt) {
+            setLoading(false);
+            try {
+              resolve(JSON.parse(txt));
+            } catch (parseErr) {
+              reject(new Error('Unexpected backend response. Please refresh and try again.'));
+            }
+          })
+          .catch(function (err) {
+            setLoading(false);
+            reject(err);
+          });
+        return;
+      }
+      reject(new Error('Unable to reach clinic backend.'));
     });
   }
 
