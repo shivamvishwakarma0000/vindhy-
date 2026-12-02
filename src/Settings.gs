@@ -176,6 +176,9 @@ var SettingsService = (function () {
           }
           try {
             PropertiesService.getScriptProperties().setProperty('CLINIC_ACCESS_PASSWORD', val);
+            if (typeof Security !== 'undefined' && Security.revokeAllDeviceTokens) {
+              Security.revokeAllDeviceTokens();
+            }
           } catch (e) {
             // ignore
           }

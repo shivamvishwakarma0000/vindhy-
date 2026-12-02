@@ -1226,7 +1226,7 @@
         <div class="form-group">
           <label for="lockPasswordInput">Clinic Access Password</label>
           <input id="lockPasswordInput" type="password" class="input" placeholder="Enter clinic password" autocomplete="current-password" required autofocus>
-          <div class="help-text">Enter clinic passcode to access patient records.</div>
+          <div class="help-text">Stays unlocked on this device for 30 days until you tap Lock.</div>
         </div>
         <div id="lockErrorMsg" class="lock-error"></div>
         <button id="lockSubmitBtn" type="submit" class="btn btn-teal" style="width:100%;margin-top:10px;height:40px;">
@@ -2276,21 +2276,52 @@ var App = (function () {
   var _authToken = '';
   var _viewCache = {};
   var TOKEN_STORAGE_KEY = 'vindhy_session_token';
+  var CACHE_STORAGE_KEY = 'vindhy_cached_bootstrap_v1';
 
   try {
-    _authToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    _authToken = localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
   } catch (e) {
-    _authToken = '';
+    try { _authToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''; } catch (e2) { _authToken = ''; }
   }
 
   function saveAuthToken(token) {
     _authToken = token || '';
     try {
+      if (_authToken) localStorage.setItem(TOKEN_STORAGE_KEY, _authToken);
+      else localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch (e) {
+      // ignore localStorage restrictions
+    }
+    try {
       if (_authToken) sessionStorage.setItem(TOKEN_STORAGE_KEY, _authToken);
       else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     } catch (e) {
-      // ignore storage restrictions
+      // ignore sessionStorage restrictions
     }
+    if (!_authToken) clearCachedBootstrap();
+  }
+
+  function saveCachedBootstrap(payload) {
+    try {
+      if (payload && payload.configured) {
+        localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(payload));
+      }
+    } catch (e) {
+      // ignore storage quota errors
+    }
+  }
+
+  function loadCachedBootstrap() {
+    try {
+      var raw = localStorage.getItem(CACHE_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearCachedBootstrap() {
+    try { localStorage.removeItem(CACHE_STORAGE_KEY); } catch (e) {}
   }
 
   function invalidateViewCache() {
@@ -2554,6 +2585,16 @@ var App = (function () {
       if (res && res.ok && res.data) {
         Store.setSnapshot(res.data);
         invalidateViewCache();
+        saveCachedBootstrap({
+          user: state.user,
+          configured: state.configured,
+          dbStatus: state.dbStatus,
+          today: res.data.today || state.today,
+          currentMonth: res.data.currentMonth || state.currentMonth,
+          settings: state.settings,
+          enums: state.enums,
+          snapshot: res.data
+        });
         if (!quiet) toast('Synced latest records from Google Sheets.', 'success');
         if (state.page === 'dashboard') loadDashboard();
         else if (state.page === 'patients') loadPatients();
@@ -2562,13 +2603,16 @@ var App = (function () {
         else if (state.page === 'payments') loadPayments();
         else if (state.page === 'reports') loadReports();
         else if (state.page === 'profile' && state.selectedPatientId) openProfile(state.selectedPatientId);
+      } else if (res && res.error && res.error.indexOf('AUTH_REQUIRED') !== -1) {
+        saveAuthToken('');
+        showLockScreen('Session expired. Please enter clinic password.');
       }
     }, function () {
       if (btn) btn.disabled = false;
     });
   }
 
-  function applyBootstrapData(data) {
+  function applyBootstrapData(data, fromLocalCache) {
     state.user = data.user;
     state.settings = data.settings || {};
     state.enums = data.enums || {};
@@ -2581,22 +2625,38 @@ var App = (function () {
     state.reportMonth = data.currentMonth;
     state.configured = data.configured;
     state.dbStatus = data.dbStatus;
-    Store.setSnapshot(data.snapshot || null);
+    if (data.snapshot) {
+      Store.setSnapshot(data.snapshot);
+    }
 
     document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
     document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
     document.getElementById('topbarDateLabel').textContent = 'Today: ' + UI.date(state.today) + ' (IST)';
-    document.getElementById('topbarUserEmail').textContent = state.user.email || 'Clinic User';
-    document.getElementById('topbarUserRole').textContent = state.user.role || 'Staff';
+    document.getElementById('topbarUserEmail').textContent = (state.user && state.user.email) || 'Clinic User';
+    document.getElementById('topbarUserRole').textContent = (state.user && state.user.role) || 'Staff';
 
     hideLockScreen();
-    if (!state.configured || !state.dbStatus.valid) {
+    if (!state.configured || !state.dbStatus || !state.dbStatus.valid) {
       renderSetupRequired(data.dbStatus);
-    } else {
-      if (data.dashboard) {
-        _viewCache['dashboard_' + data.dashboard.date] = data.dashboard;
-      }
+    } else if (data.dashboard) {
+      _viewCache['dashboard_' + data.dashboard.date] = data.dashboard;
       renderDashboardFromData(data.dashboard);
+    } else if (Store.hasSnapshot()) {
+      renderDashboardFromData(Store.getDashboardSummary(state.dashboardDate));
+    } else {
+      updateChrome('dashboard', 'Dashboard');
+      document.getElementById('mainContent').innerHTML =
+        '<div class="card"><div class="card-body" style="text-align:center;padding:42px 20px;">' +
+          '<div style="font-weight:700;color:var(--navy);font-size:16px;">Unlocked! Loading latest clinic records...</div>' +
+          '<div class="help-text" style="margin-top:6px;">Syncing Patients, Attendance &amp; Payments from Google Sheets</div>' +
+        '</div></div>';
+    }
+
+    if (!fromLocalCache && !data.fastDeferred) {
+      saveCachedBootstrap(data);
+    }
+    if (data.fastDeferred && !fromLocalCache) {
+      syncNow(true);
     }
     if (_syncTimer) clearInterval(_syncTimer);
     _syncTimer = setInterval(function () { syncNow(true); }, 60000);
@@ -2619,14 +2679,14 @@ var App = (function () {
     }
     if (errEl) errEl.textContent = '';
 
-    callRawGas('apiUnlockClinic', pw, null).then(function (res) {
+    callRawGas('apiUnlockClinic', pw, null, true).then(function (res) {
       if (btn) {
         btn.disabled = false;
         btn.textContent = 'Unlock Clinic App';
       }
       if (res && res.ok) {
         saveAuthToken(res.data.token);
-        applyBootstrapData(res.data.bootstrapData);
+        applyBootstrapData(res.data.bootstrapData, false);
       } else {
         if (errEl) errEl.textContent = (res && res.error) ? res.error : 'Incorrect password.';
         if (input) input.select();
@@ -2642,6 +2702,7 @@ var App = (function () {
 
   function lockClinic() {
     saveAuthToken('');
+    Store.setSnapshot(null);
     invalidateViewCache();
     showLockScreen('');
     toast('Clinic screen locked.', 'info');
@@ -2659,13 +2720,30 @@ var App = (function () {
       });
     }
 
-    // If a cached session token exists, show resuming indicator; otherwise show password form immediately (0ms)
+    // If a cached device token + snapshot exist, unlock immediately in 0ms and verify in background
     if (_authToken) {
+      var cachedBoot = loadCachedBootstrap();
+      if (cachedBoot && cachedBoot.snapshot) {
+        applyBootstrapData(cachedBoot, true);
+        callRawGas('apiCheckLockStatus', _authToken, null, true).then(function (res) {
+          if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
+            applyBootstrapData(res.data.bootstrapData, false);
+          } else {
+            saveAuthToken('');
+            Store.setSnapshot(null);
+            showLockScreen('');
+          }
+        }, function () {
+          // Keep cached read-only view if offline briefly; token checked on next network call
+        });
+        return;
+      }
+
       document.getElementById('lockForm').style.display = 'none';
       document.getElementById('lockStatusMsg').style.display = 'block';
-      callRawGas('apiCheckLockStatus', _authToken, null).then(function (res) {
+      callRawGas('apiCheckLockStatus', _authToken, null, true).then(function (res) {
         if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
-          applyBootstrapData(res.data.bootstrapData);
+          applyBootstrapData(res.data.bootstrapData, false);
         } else {
           saveAuthToken('');
           showLockScreen('');
@@ -2677,9 +2755,9 @@ var App = (function () {
     } else {
       showLockScreen('');
       // Silently check if clinic password was disabled in settings
-      callRawGas('apiCheckLockStatus', '', null).then(function (res) {
+      callRawGas('apiCheckLockStatus', '', null, true).then(function (res) {
         if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
-          applyBootstrapData(res.data.bootstrapData);
+          applyBootstrapData(res.data.bootstrapData, false);
         }
       });
     }

@@ -32,9 +32,9 @@ function doPost(e) {
     var fn = payload && payload.fn ? String(payload.fn) : '';
     var args = Array.isArray(payload && payload.args) ? payload.args : [];
     if (fn === 'apiCheckLockStatus') {
-      result = apiCheckLockStatus(args[0], args[1]);
+      result = apiCheckLockStatus(args[0], args[1], args[2]);
     } else if (fn === 'apiUnlockClinic') {
-      result = apiUnlockClinic(args[0], args[1]);
+      result = apiUnlockClinic(args[0], args[1], args[2]);
     } else if (fn === 'apiRpc') {
       result = apiRpc(args[0], args[1], args[2]);
     } else {
@@ -107,13 +107,13 @@ function buildClinicSnapshot_() {
   };
 }
 
-function buildBootstrapPayload_(selectedDate) {
+function buildBootstrapPayload_(selectedDate, fastMode) {
   var ctx = Security.getUserContext();
   var configured = Database.isConfigured();
   var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
   var settings = Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe());
-  var snapshot = configured && dbStatus.valid ? buildClinicSnapshot_() : null;
-  var dashboard = configured && dbStatus.valid ? ReportsService.getDashboardSummary(selectedDate) : null;
+  var snapshot = (!fastMode && configured && dbStatus.valid) ? buildClinicSnapshot_() : null;
+  var dashboard = (!fastMode && configured && dbStatus.valid) ? ReportsService.getDashboardSummary(selectedDate) : null;
 
   return {
     user: ctx,
@@ -124,7 +124,8 @@ function buildBootstrapPayload_(selectedDate) {
     settings: settings,
     enums: CONFIG.ENUMS,
     dashboard: dashboard,
-    snapshot: snapshot
+    snapshot: snapshot,
+    fastDeferred: !!fastMode
   };
 }
 
@@ -132,7 +133,7 @@ function buildBootstrapPayload_(selectedDate) {
  * Fast initial lock check: if already unlocked via valid token or password disabled,
  * returns bootstrapData in the same single round-trip (eliminating extra loading).
  */
-function apiCheckLockStatus(token, selectedDate) {
+function apiCheckLockStatus(token, selectedDate, fastMode) {
   try {
     var required = Security.isPasswordRequired();
     var valid = Security.validateSessionToken(token);
@@ -142,7 +143,7 @@ function apiCheckLockStatus(token, selectedDate) {
         data: {
           locked: false,
           passwordRequired: required,
-          bootstrapData: buildBootstrapPayload_(selectedDate)
+          bootstrapData: buildBootstrapPayload_(selectedDate, !!fastMode)
         }
       };
     }
@@ -163,17 +164,17 @@ function apiCheckLockStatus(token, selectedDate) {
 }
 
 /**
- * Verifies clinic passcode server-side, issues a 6-hour session token,
- * and returns bootstrapData in 1 round-trip.
+ * Verifies clinic passcode server-side, issues a persistent 30-day device token,
+ * and returns bootstrapData (or fast metadata when fastMode=true) in 1 round-trip.
  */
-function apiUnlockClinic(password, selectedDate) {
+function apiUnlockClinic(password, selectedDate, fastMode) {
   try {
     var auth = Security.verifyClinicPassword(password);
     return {
       ok: true,
       data: {
         token: auth.token,
-        bootstrapData: buildBootstrapPayload_(selectedDate)
+        bootstrapData: buildBootstrapPayload_(selectedDate, !!fastMode)
       }
     };
   } catch (err) {

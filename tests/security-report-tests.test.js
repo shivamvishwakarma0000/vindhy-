@@ -215,4 +215,21 @@ test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & n
     postData: { contents: JSON.stringify({ fn: 'apiRpc', args: [postUnlocked.data.token, 'apiGetDashboard', ['2026-12-01']] }) }
   }).getContent());
   assert.equal(postOtherEmail.ok, true);
+
+  // Fast unlock defers heavy snapshot & still verifies password cleanly
+  env.__setActiveUserEmail('');
+  const fastUnlock = env.apiUnlockClinic('vindhy', null, true);
+  assert.equal(fastUnlock.ok, true);
+  assert.equal(fastUnlock.data.bootstrapData.fastDeferred, true);
+  assert.equal(fastUnlock.data.bootstrapData.snapshot, null);
+  assert.equal(fastUnlock.data.bootstrapData.settings.clinic_access_password, undefined);
+
+  // Changing clinic password revokes previously issued persistent device tokens
+  const savePw = env.apiRpc(fastUnlock.data.token, 'apiSaveSettings', [{ clinic_access_password: 'newpass99' }]);
+  assert.equal(savePw.ok, true);
+
+  env.__setActiveUserEmail('');
+  const oldTokenCheck = env.apiCheckLockStatus(fastUnlock.data.token, null, true);
+  assert.equal(oldTokenCheck.ok, true);
+  assert.equal(oldTokenCheck.data.locked, true);
 });

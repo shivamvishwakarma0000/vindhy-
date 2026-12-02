@@ -289,6 +289,63 @@ var Security = (function () {
     return true;
   }
 
+  var DEVICE_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function getAuthTokenVersion_() {
+    try {
+      return PropertiesService.getScriptProperties().getProperty('AUTH_TOKEN_VERSION') || '1';
+    } catch (e) {
+      return '1';
+    }
+  }
+
+  function storePersistentDeviceToken_(token, version) {
+    try {
+      var props = PropertiesService.getScriptProperties();
+      var raw = props.getProperty('AUTH_DEVICE_TOKENS');
+      var list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      var now = Date.now();
+      list = list.filter(function (item) {
+        return item && item.t && item.exp > now && item.v === version;
+      });
+      list.push({ t: token, exp: now + DEVICE_TOKEN_TTL_MS, v: version });
+      if (list.length > 25) list = list.slice(list.length - 25);
+      props.setProperty('AUTH_DEVICE_TOKENS', JSON.stringify(list));
+    } catch (e) {
+      // ignore property write issues
+    }
+  }
+
+  function hasPersistentDeviceToken_(token, version) {
+    try {
+      var raw = PropertiesService.getScriptProperties().getProperty('AUTH_DEVICE_TOKENS');
+      if (!raw) return false;
+      var list = JSON.parse(raw);
+      if (!Array.isArray(list)) return false;
+      var now = Date.now();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].t === token && list[i].v === version && list[i].exp > now) {
+          return true;
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+    return false;
+  }
+
+  function revokeAllDeviceTokens() {
+    try {
+      var props = PropertiesService.getScriptProperties();
+      var cur = parseInt(props.getProperty('AUTH_TOKEN_VERSION') || '1', 10) || 1;
+      props.setProperty('AUTH_TOKEN_VERSION', String(cur + 1));
+      props.setProperty('AUTH_DEVICE_TOKENS', '[]');
+    } catch (e) {
+      // ignore
+    }
+  }
+
   function verifyClinicPassword(inputPassword) {
     var candidate = String(inputPassword || '');
     var expected = getConfiguredClinicPassword_();
@@ -296,11 +353,13 @@ var Security = (function () {
       throw new Error('Incorrect clinic password. Please try again.');
     }
     var token = Utilities.getUuid();
+    var ver = getAuthTokenVersion_();
     try {
-      CacheService.getScriptCache().put('AUTH_SESSION_' + token, '1', 21600);
+      CacheService.getScriptCache().put('AUTH_SESSION_' + ver + '_' + token, '1', 21600);
     } catch (e) {
       // ignore cache failure
     }
+    storePersistentDeviceToken_(token, ver);
     _requestSessionUnlocked = true;
     return { token: token };
   }
@@ -309,13 +368,23 @@ var Security = (function () {
     if (!token) return false;
     var clean = String(token).trim();
     if (!clean) return false;
+    var ver = getAuthTokenVersion_();
     try {
-      if (CacheService.getScriptCache().get('AUTH_SESSION_' + clean) === '1') {
+      if (CacheService.getScriptCache().get('AUTH_SESSION_' + ver + '_' + clean) === '1') {
         _requestSessionUnlocked = true;
         return true;
       }
     } catch (e) {
       // ignore
+    }
+    if (hasPersistentDeviceToken_(clean, ver)) {
+      try {
+        CacheService.getScriptCache().put('AUTH_SESSION_' + ver + '_' + clean, '1', 21600);
+      } catch (e) {
+        // ignore
+      }
+      _requestSessionUnlocked = true;
+      return true;
     }
     return false;
   }
@@ -352,6 +421,7 @@ var Security = (function () {
     isPasswordRequired: isPasswordRequired,
     verifyClinicPassword: verifyClinicPassword,
     validateSessionToken: validateSessionToken,
+    revokeAllDeviceTokens: revokeAllDeviceTokens,
     clearRequestSession: clearRequestSession,
     assertSessionUnlockedForWeb: assertSessionUnlockedForWeb,
     sanitizePublicSettings: sanitizePublicSettings
