@@ -29,7 +29,7 @@ var Database = (function () {
   }
 
   function setSpreadsheetId(spreadsheetId) {
-    var clean = Validation.cleanText(spreadsheetId, 120);
+    var clean = Validation.cleanText(spreadsheetId, 500);
     // Allow pasting full Google Sheets URL and extract ID automatically
     var urlMatch = clean.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
     if (urlMatch && urlMatch[1]) {
@@ -39,18 +39,20 @@ var Database = (function () {
       throw new Error('Please enter a valid Google Spreadsheet ID or Google Sheets URL.');
     }
     // Verify access before saving
-    var ss;
+    var ss, ssName, ssUrl;
     try {
       ss = SpreadsheetApp.openById(clean);
+      ssName = ss.getName();
+      ssUrl = ss.getUrl();
     } catch (e) {
-      throw new Error('Could not open that Google Spreadsheet. Please verify the ID and ensure your Google account has Editor access.');
+      throw new Error('Could not open that Google Spreadsheet. Please copy the full URL directly from your Google Sheet address bar (or check that satyamphysiotherapist@gmail.com has Editor access).');
     }
     PropertiesService.getScriptProperties().setProperty(SPREADSHEET_ID_PROP, clean);
     _cachedSpreadsheet = ss;
     return {
       spreadsheetId: clean,
-      spreadsheetName: ss.getName(),
-      spreadsheetUrl: ss.getUrl()
+      spreadsheetName: ssName,
+      spreadsheetUrl: ssUrl
     };
   }
 
