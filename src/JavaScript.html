@@ -351,7 +351,7 @@ var App = (function () {
 
     document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
     document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
-    document.getElementById('topbarDateLabel').textContent = 'Today: ' + state.today + ' (IST)';
+    document.getElementById('topbarDateLabel').textContent = 'Today: ' + UI.date(state.today) + ' (IST)';
     document.getElementById('topbarUserEmail').textContent = state.user.email || 'Clinic User';
     document.getElementById('topbarUserRole').textContent = state.user.role || 'Staff';
 
@@ -615,6 +615,7 @@ var App = (function () {
     if (!d) return;
 
     var isToday = d.date === state.today;
+    var dispDate = UI.date(d.date);
     var modesHtml = Object.keys(d.paymentModesBreakdown || {}).map(function (mode) {
       return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">' +
         '<span style="color:var(--text-muted);">' + UI.esc(mode) + '</span>' +
@@ -622,7 +623,7 @@ var App = (function () {
     }).join('');
 
     var schedHtml = (!d.todayScheduleRows || d.todayScheduleRows.length === 0)
-      ? UI.emptyState('calendar', 'No appointments on ' + d.date, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
+      ? UI.emptyState('calendar', 'No appointments on ' + dispDate, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
           '<button class="btn btn-teal btn-sm" onclick="App.navigate(\'attendance\')">Go to Attendance</button>')
       : '<div class="table-wrap desktop-table-only"><table><thead><tr>' +
           '<th>Patient</th><th>Status</th><th>Type</th><th>Payment</th><th>Action</th>' +
@@ -646,7 +647,7 @@ var App = (function () {
           var cardBoxCls = cardSt === 'present' ? 'status-box-present' : (cardSt === 'absent' ? 'status-box-absent' : 'status-box-pending');
           return '<div class="mobile-card ' + cardBoxCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
-              '<div onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="cursor:pointer;"><strong>' + UI.esc(r.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(r.Patient_ID) + '</span>' +
+              '<div onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="cursor:pointer;min-width:0;"><strong>' + UI.esc(r.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(r.Patient_ID) + '</span>' +
               '<div class="help-text">' + UI.esc(r.Phone_Number || 'No phone') + ' • ' + UI.esc(r.Payment_Badge) + '</div></div>' +
               UI.statusBadge(r.Attendance_Status) +
             '</div>' +
@@ -680,35 +681,34 @@ var App = (function () {
       '</div>' +
 
       '<div class="kpi-grid">' +
-        '<div class="kpi-card"><div class="kpi-label">Total Registered Patients</div><div class="kpi-value">' + d.totalRegisteredPatients + '</div><div class="kpi-sub">All clinic records</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Active Patients</div><div class="kpi-value">' + d.activePatients + '</div><div class="kpi-sub">Ongoing treatment</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">New Patients (' + (isToday ? 'Today' : d.date) + ')</div><div class="kpi-value">' + d.newPatientsToday + '</div><div class="kpi-sub">First-ever attended visit</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Existing Patients (' + (isToday ? 'Today' : d.date) + ')</div><div class="kpi-value">' + d.existingPatientsToday + '</div><div class="kpi-sub">Returning attended visits</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
+        '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Dues</div><div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div><div class="kpi-sub">' + d.activePatients + ' active • ' + d.totalRegisteredPatients + ' total patients</div></div>' +
+        '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
+      '</div>' +
 
-        '<div class="kpi-card"><div class="kpi-label">Total Scheduled</div><div class="kpi-value">' + d.totalScheduledToday + '</div><div class="kpi-sub">Includes walk-ins (' + d.walkInsToday + ')</div></div>' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Present</div><div class="kpi-value">' + d.presentToday + '</div><div class="kpi-sub">Completed visits on ' + d.date + '</div></div>' +
-        '<div class="kpi-card accent-danger"><div class="kpi-label">Absent</div><div class="kpi-value">' + d.absentToday + '</div><div class="kpi-sub">Not charged automatically</div></div>' +
-        '<div class="kpi-card accent-warning"><div class="kpi-label">Pending Attendance</div><div class="kpi-value">' + d.pendingAttendance + '</div><div class="kpi-sub">Awaiting arrival</div></div>' +
-
-        '<div class="kpi-card accent-success"><div class="kpi-label">Payment Collection</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
-        '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Patient Dues</div><div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div><div class="kpi-sub">Total clinic receivables</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Upcoming Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + '</div><div class="kpi-sub">Next 7 days scheduled</div></div>' +
-        '<div class="kpi-card accent-warning"><div class="kpi-label">Overdue Follow-ups</div><div class="kpi-value">' + d.overdueFollowups + '</div><div class="kpi-sub">Scheduled prior to ' + d.date + '</div></div>' +
+      '<div class="stat-row-box dash-mini-strip">' +
+        '<div class="stat-mini" onclick="App.navigate(\'patients\')" style="cursor:pointer;"><div class="lbl">Registered</div><div class="val">' + d.totalRegisteredPatients + '</div></div>' +
+        '<div class="stat-mini status-box-teal" onclick="App.navigate(\'patients\')" style="cursor:pointer;"><div class="lbl">Active</div><div class="val">' + d.activePatients + '</div></div>' +
+        '<div class="stat-mini status-box-present" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Walk-ins</div><div class="val">' + d.walkInsToday + '</div></div>' +
+        '<div class="stat-mini status-box-pending" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Pending</div><div class="val">' + d.pendingAttendance + '</div></div>' +
+        '<div class="stat-mini status-box-due" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Absent</div><div class="val">' + d.absentToday + '</div></div>' +
+        '<div class="stat-mini" onclick="App.navigate(\'followups\')" style="cursor:pointer;"><div class="lbl">Overdue</div><div class="val" style="color:' + (d.overdueFollowups > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + d.overdueFollowups + '</div></div>' +
       '</div>' +
 
       '<div class="grid-2">' +
         '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(d.date) + ')</h3>' +
+          '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
             '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
           '</div>' +
           '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
         '</div>' +
         '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Collections by Payment Mode (' + UI.esc(d.date) + ')</h3></div>' +
+          '<div class="card-header"><h3 class="card-title">Collections by Payment Mode (' + UI.esc(dispDate) + ')</h3></div>' +
           '<div class="card-body">' +
             modesHtml +
             '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Total Collected</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
-            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:6px;color:var(--danger);">Refunds issued on ' + UI.esc(d.date) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
+            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:6px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
           '</div>' +
         '</div>' +
       '</div>';
@@ -1031,11 +1031,11 @@ var App = (function () {
             profileRow('Name', pt.Patient_Name) +
             profileRow('Phone', pt.Phone_Number || 'Not provided') +
             profileRow('Alternate Phone', pt.Alternate_Phone || '—') +
-            profileRow('Age / DOB', (pt.Age || '—') + (pt.Date_of_Birth ? ' (DOB: ' + pt.Date_of_Birth + ')' : '')) +
+            profileRow('Age / DOB', (pt.Age || '—') + (pt.Date_of_Birth ? ' (DOB: ' + UI.date(pt.Date_of_Birth) + ')' : '')) +
             profileRow('Gender', pt.Gender || '—') +
             profileRow('Address', pt.Address || '—') +
-            profileRow('Registration Date', pt.Registration_Date) +
-            profileRow('First Visited Date', pt.First_Visit_Date || 'Not visited yet') +
+            profileRow('Registration Date', UI.date(pt.Registration_Date)) +
+            profileRow('First Visited Date', pt.First_Visit_Date ? UI.date(pt.First_Visit_Date) : 'Not visited yet') +
             profileRow('Classification', prof.classification) +
           '</div></div>' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Treatment &amp; Plan</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
@@ -1046,7 +1046,7 @@ var App = (function () {
             profileRow('Planned Sessions', ss.plannedSessions !== null ? ss.plannedSessions : 'Not set') +
             profileRow('Completed Sessions', ss.completedSessions) +
             profileRow('Remaining Sessions', ss.remainingPlannedSessions !== null ? ss.remainingPlannedSessions : '—') +
-            profileRow('Next Follow-up', pt.Next_Followup_Date || 'Not scheduled') +
+            profileRow('Next Follow-up', pt.Next_Followup_Date ? UI.date(pt.Next_Followup_Date) : 'Not scheduled') +
             profileRow('Fee Arrangement', pt.Fee_Type + ' (' + UI.money(pt.Agreed_Fee) + ')') +
             profileRow('General Notes', pt.General_Notes || '—') +
           '</div></div>' +
@@ -1058,13 +1058,13 @@ var App = (function () {
           : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
             prof.attendanceHistory.map(function (a) {
               return '<tr>' +
-                '<td class="mono">' + UI.esc(a.Visit_Date) + '</td>' +
+                '<td class="mono">' + UI.esc(UI.date(a.Visit_Date)) + '</td>' +
                 '<td>' + UI.statusBadge(a.Attendance_Status) + (a.Corrected_By ? '<div class="help-text">Corrected: ' + UI.esc(a.Correction_Reason) + '</div>' : '') + '</td>' +
                 '<td>' + (a.Visit_Type ? UI.statusBadge(a.Visit_Type) : '—') + '</td>' +
                 '<td class="mono">' + (a.Session_Number || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Arrival_Time || '—') + '</td>' +
                 '<td>' + UI.esc(a.Session_Notes || '—') + '</td>' +
-                '<td class="mono">' + UI.esc(a.Followup_Date || '—') + '</td>' +
+                '<td class="mono">' + UI.esc(a.Followup_Date ? UI.date(a.Followup_Date) : '—') + '</td>' +
                 '<td><button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct / Edit</button></td>' +
               '</tr>';
             }).join('') +
@@ -1079,7 +1079,7 @@ var App = (function () {
           '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead><tbody>' +
           apps.map(function (ap) {
             return '<tr>' +
-              '<td class="mono">' + UI.esc(ap.Appointment_Date) + '</td>' +
+              '<td class="mono">' + UI.esc(UI.date(ap.Appointment_Date)) + '</td>' +
               '<td>' + UI.esc(ap.Appointment_Type) + '</td>' +
               '<td>' + UI.statusBadge(ap.Appointment_Status) + '</td>' +
               '<td>' + UI.esc(ap.Notes || '—') + '</td>' +
@@ -1109,7 +1109,7 @@ var App = (function () {
           '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Session Packages</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Package</button></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Dates</th><th>Sessions</th><th>Amount / Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
           prof.packages.map(function (pk) {
             return '<tr><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + '</div></td>' +
-              '<td class="mono">' + UI.esc(pk.Start_Date) + (pk.Expiry_Date ? ' to ' + UI.esc(pk.Expiry_Date) : '') + '</td>' +
+              '<td class="mono">' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</td>' +
               '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')</td>' +
               '<td class="mono">' + UI.money(pk.Package_Amount) + ' / Paid ' + UI.money(pk.Amount_Paid) + '</td>' +
               '<td>' + UI.statusBadge(pk.Package_Status) + '</td>' +
@@ -1122,7 +1122,7 @@ var App = (function () {
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
               '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net / Paid / Due</th><th>Status</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.charges.map(function (c) {
-                return '<tr><td class="mono">' + UI.esc(c.Charge_Date) + '</td>' +
+                return '<tr><td class="mono">' + UI.esc(UI.date(c.Charge_Date)) + '</td>' +
                   '<td>' + UI.esc(c.Description) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
                   '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
                   '<td>' + UI.statusBadge(c.Charge_Status) + '</td>' +
@@ -1135,7 +1135,7 @@ var App = (function () {
               '<div class="table-wrap"><table><thead><tr><th>Date</th><th>ID / Mode</th><th>Type</th><th>Amount</th><th>Notes</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.payments.map(function (tx) {
                 var isVoided = tx.Correction_Status === 'Voided';
-                return '<tr style="' + (isVoided ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
+                return '<tr style="' + (isVoided ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(UI.date(tx.Transaction_Date)) + '</td>' +
                   '<td><strong>' + UI.esc(tx.Transaction_ID) + '</strong><div class="help-text">' + UI.esc(tx.Payment_Mode) + (isVoided ? ' • Voided' : '') + '</div></td>' +
                   '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
                   '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
@@ -1152,7 +1152,7 @@ var App = (function () {
           ? UI.emptyState('clipboard-list', 'No treatment notes yet', 'Click "+ Add Treatment Note" or add notes while marking attendance.')
           : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Reason</th><th>Treatment Provided</th><th>Exercises</th><th>Progress / Next Plan</th><th>Action</th></tr></thead><tbody>' +
             prof.treatmentRecords.map(function (tr) {
-              return '<tr><td class="mono">' + UI.esc(tr.Record_Date) + '</td>' +
+              return '<tr><td class="mono">' + UI.esc(UI.date(tr.Record_Date)) + '</td>' +
                 '<td>' + UI.esc(tr.Reason_For_Visit) + '</td>' +
                 '<td>' + UI.esc(tr.Treatment_Provided || '—') + '</td>' +
                 '<td>' + UI.esc(tr.Exercise_Notes || '—') + '</td>' +
@@ -1325,7 +1325,7 @@ var App = (function () {
 
     var contentHtml = '';
     if (!board.rows || board.rows.length === 0) {
-      contentHtml = UI.emptyState('calendar-check', 'No appointments or visits on ' + board.date,
+      contentHtml = UI.emptyState('calendar-check', 'No appointments or visits on ' + UI.date(board.date),
         'Add a walk-in patient or schedule follow-ups for this date.',
         '<button class="btn btn-teal btn-sm" onclick="App.openWalkInModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="user-plus"></i> Add Walk-in Patient</button>');
     } else {
@@ -1343,7 +1343,7 @@ var App = (function () {
             '</td>' +
             '<td>' + UI.statusBadge(r.Visit_Type) + (r.Session_Number ? '<div class="help-text">Session #' + r.Session_Number + '</div>' : '') + '</td>' +
             '<td><div>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</div>' +
-              '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(r.Followup_Date) : UI.esc(r.Appointment_Type)) + '</div></td>' +
+              '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
               (r.Outstanding_Dues > 0 ? '<div class="help-text" style="color:var(--danger);">Dues: ' + UI.money(r.Outstanding_Dues) + '</div>' : '') +
               (r.Available_Advance > 0 ? '<div class="help-text" style="color:var(--teal);">Adv: ' + UI.money(r.Available_Advance) + '</div>' : '') +
@@ -1393,7 +1393,7 @@ var App = (function () {
         '</div>' +
         '<div class="toolbar-group">' +
           '<button class="btn btn-teal" onclick="App.openWalkInModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="user-plus"></i> Add Walk-in Patient</button>' +
-          '<button class="btn btn-warning-outline" onclick="App.openCloseDayModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="moon"></i> Close Day (' + s.pending + ' Pending)</button>' +
+          '<button class="btn btn-warning-outline" title="End-of-day close: marks any remaining Pending patients as Absent (no charge) and generates day summary" onclick="App.openCloseDayModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="moon"></i> Close Day (' + s.pending + ' Pending)</button>' +
         '</div>' +
       '</div>' +
 
@@ -1406,7 +1406,7 @@ var App = (function () {
       '</div>' +
 
       '<div class="card">' +
-        '<div class="card-header"><h2 class="card-title">Patients for ' + UI.esc(board.date) + '</h2>' +
+        '<div class="card-header"><h2 class="card-title">Patients for ' + UI.esc(UI.date(board.date)) + '</h2>' +
           '<span class="help-text">New Attending: ' + s.newPatientsPresent + ' • Existing Attending: ' + s.existingPatientsPresent + '</span>' +
         '</div>' +
         '<div class="card-body" style="padding:0;">' + contentHtml + '</div>' +
@@ -1652,7 +1652,7 @@ var App = (function () {
   function openCloseDayModal(dateStr) {
     callApi('apiCloseDay', dateStr, 'preview', [], '').then(function (res) {
       if (res.pendingCount === 0) {
-        toast('All patients on ' + dateStr + ' are already resolved (0 Pending).', 'success');
+        toast('All patients on ' + UI.date(dateStr) + ' are already resolved (0 Pending).', 'success');
         return;
       }
       var listHtml = res.pendingRows.map(function (r) {
@@ -1811,7 +1811,7 @@ var App = (function () {
         list.map(function (p) {
           return '<tr><td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);">' + UI.esc(p.Patient_Name) + '</a> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span></td>' +
             '<td>' + UI.esc(p.Phone_Number || '—') + '</td>' +
-            '<td class="mono">' + UI.esc(p.Last_Visit_Date) + '</td>' +
+            '<td class="mono">' + UI.esc(UI.date(p.Last_Visit_Date)) + '</td>' +
             '<td>' + UI.esc(p.Primary_Reason) + '</td>' +
             '<td><button class="btn btn-teal btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Schedule Follow-up</button></td></tr>';
         }).join('') +
@@ -1820,7 +1820,7 @@ var App = (function () {
         list.map(function (p) {
           return '<div class="mobile-card">' +
             '<div onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')"><strong>' + UI.esc(p.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span>' +
-            '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone') + ' • Last visit: ' + UI.esc(p.Last_Visit_Date) + '</div></div>' +
+            '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone') + ' • Last visit: ' + UI.esc(UI.date(p.Last_Visit_Date)) + '</div></div>' +
             '<div class="help-text">' + UI.esc(p.Primary_Reason) + '</div>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Schedule Follow-up</button>' +
           '</div>';
@@ -1832,7 +1832,7 @@ var App = (function () {
           var isSched = a.Appointment_Status === 'Scheduled';
           var fuRowCls = a.Appointment_Status === 'Attended' ? 'row-status-present' : ((a.Appointment_Status === 'Missed' || a.Appointment_Status === 'Cancelled') ? 'row-status-absent' : 'row-status-pending');
           return '<tr class="' + fuRowCls + '">' +
-            '<td class="mono">' + UI.esc(a.Appointment_Date) + '</td>' +
+            '<td class="mono">' + UI.esc(UI.date(a.Appointment_Date)) + '</td>' +
             '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(a.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);">' + UI.esc(a.Patient_Name) + '</a>' +
             '<div class="help-text">' + UI.esc(a.Patient_ID) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></td>' +
             '<td>' + UI.esc(a.Appointment_Type) + '</td>' +
@@ -1854,7 +1854,7 @@ var App = (function () {
           return '<div class="mobile-card ' + fuBoxCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
               '<div onclick="App.openProfile(\'' + UI.esc(a.Patient_ID) + '\')" style="cursor:pointer;min-width:0;"><strong>' + UI.esc(a.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(a.Patient_ID) + '</span>' +
-              '<div class="help-text">' + UI.esc(a.Appointment_Date) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></div>' +
+              '<div class="help-text">' + UI.esc(UI.date(a.Appointment_Date)) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></div>' +
               UI.statusBadge(a.Appointment_Status) +
             '</div>' +
             '<div class="help-text">' + UI.esc(a.Appointment_Type) + (a.Notes ? ' • ' + UI.esc(a.Notes) : '') + '</div>' +
@@ -1894,7 +1894,7 @@ var App = (function () {
     var baseDate = (oldDate && oldDate >= state.today) ? oldDate : state.today;
     var defaultNext = addDaysISO(baseDate, 1);
     var body =
-      '<div class="alert alert-info">Previous appointment on <strong>' + UI.esc(oldDate) + '</strong> will be preserved in history as "Rescheduled".</div>' +
+      '<div class="alert alert-info">Previous appointment on <strong>' + UI.esc(UI.date(oldDate)) + '</strong> will be preserved in history as "Rescheduled".</div>' +
       '<div class="form-grid">' +
         '<div class="form-group full"><label>New Follow-up Date *</label><input id="reschedDate" type="date" class="input" value="' + UI.esc(defaultNext) + '">' + renderDateQuickChips('reschedDate', false) + '</div>' +
         '<div class="form-group full"><label>Reason / Notes</label><input id="reschedNotes" class="input" placeholder="e.g., Patient requested evening/tomorrow"></div>' +
@@ -1917,7 +1917,7 @@ var App = (function () {
 
   function openCancelAppointmentModal(appointmentId, patientName, appDate) {
     var body =
-      '<div class="alert alert-warning">Cancel the scheduled appointment for <strong>' + UI.esc(patientName) + '</strong> on <strong>' + UI.esc(appDate) + '</strong>? History will be preserved as Cancelled.</div>' +
+      '<div class="alert alert-warning">Cancel the scheduled appointment for <strong>' + UI.esc(patientName) + '</strong> on <strong>' + UI.esc(UI.date(appDate)) + '</strong>? History will be preserved as Cancelled.</div>' +
       '<div class="form-group"><label>Cancellation Reason</label><input id="cancelAppReason" class="input" placeholder="e.g., Patient cancelled over phone"></div>';
     var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Keep Appointment</button>' +
       '<button class="btn btn-danger-outline" onclick="App.submitCancelAppointment(\'' + UI.esc(appointmentId) + '\')">Confirm Cancel</button>';
@@ -2056,7 +2056,7 @@ var App = (function () {
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(d.patientName) + '</a><div class="help-text">' + UI.esc(d.patientId) + ' • ' + UI.esc(d.phoneNumber || 'No phone') + '</div></td>' +
               '<td>' + UI.esc(d.feeType) + '</td>' +
               '<td class="mono">' + d.unpaidCount + '</td>' +
-              '<td class="mono">' + UI.esc(d.oldestDueDate) + '</td>' +
+              '<td class="mono">' + UI.esc(UI.date(d.oldestDueDate)) + '</td>' +
               '<td class="mono">' + UI.money(d.availableAdvance) + '</td>' +
               '<td class="mono"><strong style="color:var(--danger);">' + UI.money(d.outstandingDues) + '</strong></td>' +
               '<td><button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button></td>' +
@@ -2070,7 +2070,7 @@ var App = (function () {
                 '<div class="help-text">' + UI.esc(d.phoneNumber || 'No phone') + ' • ' + UI.esc(d.feeType) + '</div></div>' +
                 '<span class="badge badge-danger">' + UI.money(d.outstandingDues) + '</span>' +
               '</div>' +
-              '<div class="help-text">Unpaid: ' + d.unpaidCount + ' • Oldest: ' + UI.esc(d.oldestDueDate) + ' • Adv: ' + UI.money(d.availableAdvance) + '</div>' +
+              '<div class="help-text">Unpaid: ' + d.unpaidCount + ' • Oldest: ' + UI.esc(UI.date(d.oldestDueDate)) + ' • Adv: ' + UI.money(d.availableAdvance) + '</div>' +
               '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button>' +
             '</div>';
           }).join('') + '</div>';
@@ -2106,7 +2106,7 @@ var App = (function () {
           ledgerRows.map(function (tx) {
             var isVoid = tx.Correction_Status === 'Voided';
             var rowCls = isVoid ? '' : (tx.Transaction_Type === 'Refund' ? 'row-status-absent' : 'row-status-present');
-            return '<tr class="' + rowCls + '" style="' + (isVoid ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
+            return '<tr class="' + rowCls + '" style="' + (isVoid ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(UI.date(tx.Transaction_Date)) + '</td>' +
               '<td class="mono">' + UI.esc(tx.Transaction_ID) + '</td>' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(tx.Patient_ID) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(tx.Patient_Name) + '</a></td>' +
               '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
@@ -2123,7 +2123,7 @@ var App = (function () {
             return '<div class="mobile-card ' + boxCls + '" style="' + (isVoid ? 'opacity:0.55;' : '') + '">' +
               '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
                 '<div onclick="App.openProfile(\'' + UI.esc(tx.Patient_ID) + '\', \'payments\')" style="min-width:0;cursor:pointer;"><strong>' + UI.esc(tx.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(tx.Payment_Mode) + '</span>' +
-                '<div class="help-text">' + UI.esc(tx.Transaction_Date) + ' • ' + UI.esc(tx.Transaction_Type) + ' • ' + UI.esc(tx.Transaction_ID) + '</div></div>' +
+                '<div class="help-text">' + UI.esc(UI.date(tx.Transaction_Date)) + ' • ' + UI.esc(tx.Transaction_Type) + ' • ' + UI.esc(tx.Transaction_ID) + '</div></div>' +
                 '<strong class="mono">' + UI.money(tx.Amount) + '</strong>' +
               '</div>' +
               (tx.Notes ? '<div class="help-text">' + UI.esc(tx.Notes) + '</div>' : '') +
@@ -2175,7 +2175,7 @@ var App = (function () {
       '<div class="card" style="margin-bottom:18px;">' +
         '<div class="card-header">' +
           '<div><h3 class="card-title"><i data-lucide="sliders-horizontal" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Day &amp; Date Earning Filter</h3>' +
-          '<div class="help-text">Active range: <strong>' + UI.esc(ps.startDate) + '</strong> to <strong>' + UI.esc(ps.endDate) + '</strong> (' + ps.days + ' day' + (ps.days === 1 ? '' : 's') + ') • ' + ps.txCount + ' txn(s)</div></div>' +
+          '<div class="help-text">Active range: <strong>' + UI.esc(UI.date(ps.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(ps.endDate)) + '</strong> (' + ps.days + ' day' + (ps.days === 1 ? '' : 's') + ') • ' + ps.txCount + ' txn(s)</div></div>' +
         '</div>' +
         '<div class="card-body">' +
           '<div class="pay-preset-bar">' +
@@ -2328,7 +2328,7 @@ var App = (function () {
       var sel = document.getElementById('payChargeSelect');
       sel.innerHTML = '<option value="">Auto-allocate to oldest unpaid dues (FIFO)</option>' +
         fin.unpaidCharges.map(function (c) {
-          return '<option value="' + UI.esc(c.Charge_ID) + '">' + UI.esc(c.Charge_Date) + ' — ' + UI.esc(c.Description) + ' (Due ' + UI.money(c.Remaining_Due) + ')</option>';
+          return '<option value="' + UI.esc(c.Charge_ID) + '">' + UI.esc(UI.date(c.Charge_Date)) + ' — ' + UI.esc(c.Description) + ' (Due ' + UI.money(c.Remaining_Due) + ')</option>';
         }).join('');
       if (fin.outstandingDues > 0 && !document.getElementById('payAmount').value) {
         document.getElementById('payAmount').value = fin.outstandingDues;
@@ -2673,7 +2673,7 @@ var App = (function () {
 
       '<div class="grid-2">' +
         '<div class="card"><div class="card-header"><h3 class="card-title">Present Patients (' + r.presentPatients.length + ')</h3></div><div class="card-body" style="padding:0;">' +
-          (r.presentPatients.length === 0 ? '<div class="empty-state">No present patients on ' + UI.esc(r.date) + '</div>' :
+          (r.presentPatients.length === 0 ? '<div class="empty-state">No present patients on ' + UI.esc(UI.date(r.date)) + '</div>' :
             '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>New/Existing</th><th>Time</th><th>Session</th></tr></thead><tbody>' +
             r.presentPatients.map(function (p) {
               return '<tr><td><strong>' + UI.esc(p.Patient_Name) + '</strong> (' + UI.esc(p.Patient_ID) + ')</td><td>' + UI.statusBadge(p.Visit_Type) + '</td><td class="mono">' + UI.esc(p.Arrival_Time || '—') + '</td><td class="mono">#' + UI.esc(p.Session_Number || '1') + '</td></tr>';
@@ -2684,7 +2684,7 @@ var App = (function () {
           '<h4 style="margin:0 0 8px;font-size:13px;color:var(--navy);">Payment Modes Breakdown</h4>' +
           '<table><tbody>' + modesRows + '</tbody></table>' +
           '<h4 style="margin:16px 0 8px;font-size:13px;color:var(--navy);">Absent Patients</h4>' +
-          (r.absentPatients.length === 0 ? '<div class="help-text">No absent patients recorded on ' + UI.esc(r.date) + '.</div>' :
+          (r.absentPatients.length === 0 ? '<div class="help-text">No absent patients recorded on ' + UI.esc(UI.date(r.date)) + '.</div>' :
             r.absentPatients.map(function (a) {
               return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><strong>' + UI.esc(a.Patient_Name) + '</strong> (' + UI.esc(a.Patient_ID) + ') — ' + UI.esc(a.Session_Notes || 'No reason noted') + '</div>';
             }).join('')) +
@@ -2723,7 +2723,7 @@ var App = (function () {
         '</div>' +
       '</div>' +
 
-      '<div class="alert alert-info"><div>Showing report for <strong>' + UI.esc(m.range.startDate) + '</strong> to <strong>' + UI.esc(m.range.endDate) + '</strong>. Money collected, earned charges, advance deposits, receivables, and refunds are separated cleanly.</div></div>' +
+      '<div class="alert alert-info"><div>Showing report for <strong>' + UI.esc(UI.date(m.range.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(m.range.endDate)) + '</strong>. Money collected, earned charges, advance deposits, receivables, and refunds are separated cleanly.</div></div>' +
 
       '<div class="kpi-grid">' +
         '<div class="kpi-card"><div class="kpi-label">Total Visits / Unique Patients</div><div class="kpi-value">' + a.totalVisits + ' / ' + a.uniquePatients + '</div><div class="kpi-sub">Absences: ' + a.totalAbsences + '</div></div>' +

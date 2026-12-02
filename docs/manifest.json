@@ -1,9 +1,10 @@
 {
+  "id": "/vindhy-/",
   "name": "Vindhy Clinic Management",
   "short_name": "Vindhy",
   "description": "Vindhy Physiotherapy and Rehab Center — Patient, Attendance & Payment Management",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/vindhy-/",
+  "scope": "/vindhy-/",
   "display": "standalone",
   "background_color": "#142B45",
   "theme_color": "#142B45",

@@ -20,6 +20,14 @@ var UI = (function () {
     return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: num % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
   }
 
+  function date(val) {
+    if (!val) return '';
+    var s = String(val).trim();
+    var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
+    if (m) return m[3] + '-' + m[2] + '-' + m[1] + m[4];
+    return s;
+  }
+
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
@@ -67,6 +75,7 @@ var UI = (function () {
   return {
     esc: esc,
     money: money,
+    date: date,
     statusBadge: statusBadge,
     emptyState: emptyState,
     downloadTextFile: downloadTextFile,
