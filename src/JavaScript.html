@@ -34,6 +34,29 @@ var App = (function () {
   };
 
   var _activeRequests = 0;
+  var _authToken = '';
+  var _viewCache = {};
+  var TOKEN_STORAGE_KEY = 'vindhy_session_token';
+
+  try {
+    _authToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  } catch (e) {
+    _authToken = '';
+  }
+
+  function saveAuthToken(token) {
+    _authToken = token || '';
+    try {
+      if (_authToken) sessionStorage.setItem(TOKEN_STORAGE_KEY, _authToken);
+      else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch (e) {
+      // ignore storage restrictions
+    }
+  }
+
+  function invalidateViewCache() {
+    _viewCache = {};
+  }
 
   function setLoading(isLoading) {
     _activeRequests += isLoading ? 1 : -1;
@@ -54,7 +77,28 @@ var App = (function () {
     }, 4500);
   }
 
-  function callApi(fnName) {
+  function showLockScreen(msg) {
+    var overlay = document.getElementById('lockOverlay');
+    var form = document.getElementById('lockForm');
+    var statusEl = document.getElementById('lockStatusMsg');
+    var errEl = document.getElementById('lockErrorMsg');
+    var input = document.getElementById('lockPasswordInput');
+    if (overlay) overlay.style.display = 'flex';
+    if (form) form.style.display = 'block';
+    if (statusEl) statusEl.style.display = 'none';
+    if (errEl) errEl.textContent = msg || '';
+    if (input) {
+      input.value = '';
+      setTimeout(function () { input.focus(); }, 50);
+    }
+  }
+
+  function hideLockScreen() {
+    var overlay = document.getElementById('lockOverlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+
+  function callRawGas(fnName) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
       if (typeof google === 'undefined' || !google.script || !google.script.run) {
@@ -65,21 +109,37 @@ var App = (function () {
       var runner = google.script.run
         .withSuccessHandler(function (res) {
           setLoading(false);
-          if (res && res.ok) {
-            resolve(res.data);
-          } else {
-            var msg = (res && res.error) ? res.error : 'Operation failed. Please try again.';
-            toast(msg, 'error');
-            reject(new Error(msg));
-          }
+          resolve(res);
         })
         .withFailureHandler(function (err) {
           setLoading(false);
-          var msg = (err && err.message) ? err.message : 'Server communication failed. Check internet connection.';
-          toast(msg, 'error');
-          reject(new Error(msg));
+          reject(err);
         });
       runner[fnName].apply(runner, args);
+    });
+  }
+
+  function callApi(fnName) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (!/^api(Get|Search|Check|Validate|Export)/.test(fnName)) {
+      invalidateViewCache();
+    }
+    return callRawGas('apiRpc', _authToken, fnName, args).then(function (res) {
+      if (res && res.ok) {
+        return res.data;
+      }
+      var msg = (res && res.error) ? res.error : 'Operation failed. Please try again.';
+      if (msg.indexOf('AUTH_REQUIRED') !== -1) {
+        saveAuthToken('');
+        showLockScreen('Session expired. Please enter clinic password.');
+      } else {
+        toast(msg, 'error');
+      }
+      throw new Error(msg);
+    }, function (err) {
+      var msg = (err && err.message) ? err.message : 'Server communication failed. Check internet connection.';
+      toast(msg, 'error');
+      throw new Error(msg);
     });
   }
 
@@ -114,6 +174,82 @@ var App = (function () {
     toggleMobileSidebar(false);
   }
 
+  function applyBootstrapData(data) {
+    state.user = data.user;
+    state.settings = data.settings || {};
+    state.enums = data.enums || {};
+    state.today = data.today;
+    state.currentMonth = data.currentMonth;
+    state.dashboardDate = data.today;
+    state.attendanceDate = data.today;
+    state.followupDate = data.today;
+    state.reportDate = data.today;
+    state.reportMonth = data.currentMonth;
+    state.configured = data.configured;
+    state.dbStatus = data.dbStatus;
+
+    document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
+    document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
+    document.getElementById('topbarDateLabel').textContent = 'Today: ' + state.today + ' (IST)';
+    document.getElementById('topbarUserEmail').textContent = state.user.email || 'Clinic User';
+    document.getElementById('topbarUserRole').textContent = state.user.role || 'Staff';
+
+    hideLockScreen();
+    if (!state.configured || !state.dbStatus.valid) {
+      renderSetupRequired(data.dbStatus);
+    } else {
+      if (data.dashboard) {
+        _viewCache['dashboard_' + data.dashboard.date] = data.dashboard;
+      }
+      renderDashboardFromData(data.dashboard);
+    }
+    UI.refreshIcons();
+  }
+
+  function submitUnlock(e) {
+    if (e) e.preventDefault();
+    var input = document.getElementById('lockPasswordInput');
+    var btn = document.getElementById('lockSubmitBtn');
+    var errEl = document.getElementById('lockErrorMsg');
+    var pw = input ? input.value : '';
+    if (!pw) {
+      if (errEl) errEl.textContent = 'Please enter the clinic password.';
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Unlocking...';
+    }
+    if (errEl) errEl.textContent = '';
+
+    callRawGas('apiUnlockClinic', pw, null).then(function (res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Unlock Clinic App';
+      }
+      if (res && res.ok) {
+        saveAuthToken(res.data.token);
+        applyBootstrapData(res.data.bootstrapData);
+      } else {
+        if (errEl) errEl.textContent = (res && res.error) ? res.error : 'Incorrect password.';
+        if (input) input.select();
+      }
+    }, function (err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Unlock Clinic App';
+      }
+      if (errEl) errEl.textContent = (err && err.message) ? err.message : 'Network error. Try again.';
+    });
+  }
+
+  function lockClinic() {
+    saveAuthToken('');
+    invalidateViewCache();
+    showLockScreen('');
+    toast('Clinic screen locked.', 'info');
+  }
+
   function init() {
     setupGlobalSearch();
     document.addEventListener('keydown', function (e) {
@@ -125,36 +261,31 @@ var App = (function () {
         if (e.target === backdrop && !state.activeModalSubmitLock) closeModal();
       });
     }
-    callApi('apiGetBootstrapData', null).then(function (data) {
-      state.user = data.user;
-      state.settings = data.settings || {};
-      state.enums = data.enums || {};
-      state.today = data.today;
-      state.currentMonth = data.currentMonth;
-      state.dashboardDate = data.today;
-      state.attendanceDate = data.today;
-      state.followupDate = data.today;
-      state.reportDate = data.today;
-      state.reportMonth = data.currentMonth;
-      state.configured = data.configured;
-      state.dbStatus = data.dbStatus;
 
-      document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
-      document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
-      document.getElementById('topbarDateLabel').textContent = 'Today: ' + state.today + ' (IST)';
-      document.getElementById('topbarUserEmail').textContent = state.user.email || 'Clinic User';
-      document.getElementById('topbarUserRole').textContent = state.user.role || 'Staff';
-
-      if (!state.configured || !state.dbStatus.valid) {
-        renderSetupRequired(data.dbStatus);
-      } else {
-        renderDashboardFromData(data.dashboard);
-      }
-      UI.refreshIcons();
-    }).catch(function (err) {
-      document.getElementById('mainContent').innerHTML =
-        '<div class="alert alert-danger"><strong>Unable to start application:</strong> ' + UI.esc(err.message) + '</div>';
-    });
+    // If a cached session token exists, show resuming indicator; otherwise show password form immediately (0ms)
+    if (_authToken) {
+      document.getElementById('lockForm').style.display = 'none';
+      document.getElementById('lockStatusMsg').style.display = 'block';
+      callRawGas('apiCheckLockStatus', _authToken, null).then(function (res) {
+        if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
+          applyBootstrapData(res.data.bootstrapData);
+        } else {
+          saveAuthToken('');
+          showLockScreen('');
+        }
+      }, function () {
+        saveAuthToken('');
+        showLockScreen('');
+      });
+    } else {
+      showLockScreen('');
+      // Silently check if clinic password was disabled in settings
+      callRawGas('apiCheckLockStatus', '', null).then(function (res) {
+        if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
+          applyBootstrapData(res.data.bootstrapData);
+        }
+      });
+    }
   }
 
   function navigate(page, param) {
@@ -273,7 +404,12 @@ var App = (function () {
 
   /* ================== 1. DASHBOARD ================== */
   function loadDashboard() {
-    callApi('apiGetDashboard', state.dashboardDate).then(renderDashboardFromData);
+    var key = 'dashboard_' + state.dashboardDate;
+    if (_viewCache[key]) renderDashboardFromData(_viewCache[key]);
+    callApi('apiGetDashboard', state.dashboardDate).then(function (d) {
+      _viewCache[key] = d;
+      if (state.page === 'dashboard') renderDashboardFromData(d);
+    });
   }
 
   function onDashboardDateChange(val) {
@@ -371,12 +507,17 @@ var App = (function () {
 
   /* ================== 2. PATIENTS DIRECTORY ================== */
   function loadPatients() {
+    var key = 'patients_' + state.patientsQuery + '_' + state.patientsStatus + '_' + state.patientsFeeType + '_' + state.patientsPage;
+    if (_viewCache[key]) renderPatientsList(_viewCache[key]);
     callApi('apiSearchPatients', state.patientsQuery, {
       status: state.patientsStatus,
       feeType: state.patientsFeeType,
       page: state.patientsPage,
       pageSize: 30
-    }).then(renderPatientsList);
+    }).then(function (res) {
+      _viewCache[key] = res;
+      if (state.page === 'patients') renderPatientsList(res);
+    });
   }
 
   function renderPatientsList(res) {
@@ -926,7 +1067,12 @@ var App = (function () {
   }
 
   function loadAttendance() {
-    callApi('apiGetDailyAttendance', state.attendanceDate).then(renderAttendanceBoard);
+    var key = 'attendance_' + state.attendanceDate;
+    if (_viewCache[key]) renderAttendanceBoard(_viewCache[key]);
+    callApi('apiGetDailyAttendance', state.attendanceDate).then(function (board) {
+      _viewCache[key] = board;
+      if (state.page === 'attendance') renderAttendanceBoard(board);
+    });
   }
 
   function onAttendanceDateChange(val) {
@@ -1363,7 +1509,12 @@ var App = (function () {
 
   /* ================== 6. FOLLOW-UPS ================== */
   function loadFollowups() {
-    callApi('apiGetFollowups', state.followupDate).then(renderFollowupsView);
+    var key = 'followups_' + state.followupDate;
+    if (_viewCache[key]) renderFollowupsView(_viewCache[key]);
+    callApi('apiGetFollowups', state.followupDate).then(function (data) {
+      _viewCache[key] = data;
+      if (state.page === 'followups') renderFollowupsView(data);
+    });
   }
 
   function renderFollowupsView(data) {
@@ -1525,7 +1676,12 @@ var App = (function () {
 
   /* ================== 7. PAYMENTS & DUES ================== */
   function loadPayments() {
-    callApi('apiGetPaymentsOverview', {}).then(renderPaymentsView);
+    var key = 'payments_overview';
+    if (_viewCache[key]) renderPaymentsView(_viewCache[key]);
+    callApi('apiGetPaymentsOverview', {}).then(function (data) {
+      _viewCache[key] = data;
+      if (state.page === 'payments') renderPaymentsView(data);
+    });
   }
 
   function renderPaymentsView(data) {
@@ -2205,6 +2361,8 @@ var App = (function () {
             '<div class="form-group"><label>Staff Google Emails (comma-separated)</label><input id="setStaffEmails" class="input" value="' + UI.esc(map.staff_emails || '') + '" placeholder="reception@gmail.com"></div>' +
             '<div class="form-group"><label>Staff Can View Clinical Notes</label><select id="setStaffClinical" class="select"><option value="true"' + (map.staff_can_view_clinical_notes !== 'false' ? ' selected' : '') + '>Yes</option><option value="false"' + (map.staff_can_view_clinical_notes === 'false' ? ' selected' : '') + '>No (Restricted)</option></select></div>' +
             '<div class="form-group"><label>Staff Can Issue Refunds</label><select id="setStaffRefund" class="select"><option value="false"' + (map.staff_can_refund !== 'true' ? ' selected' : '') + '>No (Admin Only)</option><option value="true"' + (map.staff_can_refund === 'true' ? ' selected' : '') + '>Yes</option></select></div>' +
+            '<div class="form-group"><label>Require Clinic Password</label><select id="setRequirePass" class="select"><option value="true"' + (map.require_clinic_password !== 'false' ? ' selected' : '') + '>Yes (Recommended)</option><option value="false"' + (map.require_clinic_password === 'false' ? ' selected' : '') + '>No</option></select></div>' +
+            '<div class="form-group"><label>Change Clinic Password</label><input id="setClinicPass" type="password" class="input" placeholder="Leave blank to keep current (default: vindhy)"></div>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -2262,7 +2420,9 @@ var App = (function () {
       admin_emails: document.getElementById('setAdminEmails').value.trim(),
       staff_emails: document.getElementById('setStaffEmails').value.trim(),
       staff_can_view_clinical_notes: document.getElementById('setStaffClinical').value,
-      staff_can_refund: document.getElementById('setStaffRefund').value
+      staff_can_refund: document.getElementById('setStaffRefund').value,
+      require_clinic_password: document.getElementById('setRequirePass').value,
+      clinic_access_password: document.getElementById('setClinicPass').value.trim()
     }).then(function (res) {
       state.settings = res.settings;
       toast('Settings saved.', 'success');
@@ -2302,6 +2462,8 @@ var App = (function () {
 
   return {
     navigate: navigate,
+    submitUnlock: submitUnlock,
+    lockClinic: lockClinic,
     toggleMobileSidebar: toggleMobileSidebar,
     closeModal: closeModal,
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,

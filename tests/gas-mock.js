@@ -71,6 +71,14 @@ class MockSheet {
   getRange(row, col, numRows = 1, numCols = 1) {
     return new MockRange(this, row, col, numRows, numCols);
   }
+  getDataRange() {
+    const lr = this.getLastRow();
+    const lc = this.getLastColumn();
+    if (lr === 0 || lc === 0) {
+      return { getValues: () => [] };
+    }
+    return this.getRange(1, 1, lr, lc);
+  }
 }
 
 class MockSpreadsheet {
@@ -202,7 +210,8 @@ function createGasTestEnv(options = {}) {
       })
     },
     Utilities: {
-      formatDate: (d, tz, pat) => formatDateInTZ(d, tz, pat)
+      formatDate: (d, tz, pat) => formatDateInTZ(d, tz, pat),
+      getUuid: () => 'uuid-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)
     },
     SpreadsheetApp: {
       openById: (id) => {

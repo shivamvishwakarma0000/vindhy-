@@ -27,6 +27,8 @@ var SettingsService = (function () {
     { key: 'staff_can_export_data', value: 'true', group: 'Security', desc: 'Allow Staff users to export CSV reports' },
     { key: 'staff_can_correct_attendance', value: 'false', group: 'Security', desc: 'Allow Staff users to edit/correct historical attendance' },
     { key: 'staff_can_refund', value: 'false', group: 'Security', desc: 'Allow Staff users to issue payment refunds' },
+    { key: 'require_clinic_password', value: 'true', group: 'Security', desc: 'Require clinic passcode when opening the Web App' },
+    { key: 'clinic_access_password', value: 'vindhy', group: 'Security', desc: 'Clinic Web App access passcode (default: vindhy)' },
     { key: 'backup_retention_count', value: '10', group: 'Backup', desc: 'Maximum number of automated/manual backup spreadsheets retained in Drive' },
     { key: 'scheduled_backup_enabled', value: 'false', group: 'Backup', desc: 'Whether automatic scheduled backup trigger is active' },
     { key: 'scheduled_backup_frequency_days', value: '1', group: 'Backup', desc: 'How often scheduled backups run (1 = daily, 7 = weekly)' },
@@ -165,6 +167,18 @@ var SettingsService = (function () {
             throw new Error('Patient ID prefix must be 2 to 6 letters (e.g., VPH).');
           }
           val = val.toUpperCase();
+        } else if (key === 'clinic_access_password') {
+          if (val === '') {
+            continue; // Leave existing password unchanged if left blank in UI
+          }
+          if (val.length < 3 || val.length > 64) {
+            throw new Error('Clinic access password must be 3 to 64 characters.');
+          }
+          try {
+            PropertiesService.getScriptProperties().setProperty('CLINIC_ACCESS_PASSWORD', val);
+          } catch (e) {
+            // ignore
+          }
         }
 
         if (existingKeyMap[key]) {

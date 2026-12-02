@@ -5,12 +5,40 @@
   <title><?= appName ?> — <?= clinicName ?></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <?!= include('Styles'); ?>
 </head>
 <body>
   <div id="loadingBar" class="loading-bar"></div>
+
+  <!-- Instant Clinic Passcode Lock Screen -->
+  <div id="lockOverlay" class="lock-overlay">
+    <div class="lock-card">
+      <div class="lock-brand">
+        <div class="brand-badge" style="width:42px;height:42px;font-size:16px;">VP</div>
+        <div>
+          <div style="font-size:15px;font-weight:700;color:var(--navy);line-height:1.25;">VINDHY PHYSIOTHERAPY AND REHAB CENTER</div>
+          <div style="font-size:11px;color:var(--text-muted);letter-spacing:0.04em;margin-top:2px;">MOVE BETTER • FEEL BETTER • LIVE BETTER</div>
+        </div>
+      </div>
+      <div id="lockStatusMsg" style="display:none;text-align:center;padding:16px 0;color:var(--text-muted);font-size:13.5px;">
+        Resuming clinic session...
+      </div>
+      <form id="lockForm" onsubmit="App.submitUnlock(event)">
+        <div class="form-group">
+          <label for="lockPasswordInput">Clinic Access Password</label>
+          <input id="lockPasswordInput" type="password" class="input" placeholder="Enter clinic password" autocomplete="current-password" required autofocus>
+          <div class="help-text">Enter clinic passcode to access patient records.</div>
+        </div>
+        <div id="lockErrorMsg" class="lock-error"></div>
+        <button id="lockSubmitBtn" type="submit" class="btn btn-teal" style="width:100%;margin-top:10px;height:40px;">
+          Unlock Clinic App
+        </button>
+      </form>
+    </div>
+  </div>
+
   <div id="sidebarOverlay" class="sidebar-overlay" onclick="App.toggleMobileSidebar(false)"></div>
 
   <div class="app-shell">
@@ -86,11 +114,14 @@
         </div>
 
         <div class="topbar-right">
-          <div class="user-pill" title="Signed-in Google Account">
+          <div class="user-pill" title="Signed-in Clinic Session">
             <i data-lucide="shield-check" style="width:14px;height:14px;color:var(--teal);"></i>
             <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
             <span class="role-tag" id="topbarUserRole">...</span>
           </div>
+          <button class="btn btn-secondary btn-sm" onclick="App.lockClinic()" title="Lock clinic screen">
+            <i data-lucide="lock"></i>
+          </button>
         </div>
       </header>
 

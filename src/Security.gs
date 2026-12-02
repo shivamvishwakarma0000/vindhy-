@@ -5,6 +5,9 @@
  */
 
 var Security = (function () {
+  var _requestSessionUnlocked = false;
+  var DEFAULT_CLINIC_PASSCODE = 'vindhy';
+
   var PERMISSIONS = {
     'app.bootstrap': ['Admin', 'Staff'],
     'dashboard.read': ['Admin', 'Staff'],
@@ -99,10 +102,8 @@ var Security = (function () {
     var resolvedEmail = activeEmail || ownerEmail || 'clinic-owner';
 
     if (!activeEmail) {
-      // In Google Apps Script deployed as "Only myself" or consumer Gmail where activeUser is blank
-      // unless Workspace/USER_ACCESSING, only grant Admin if no strict external staff list is blocking,
-      // or treat effective user as clinic owner when deployed for own clinic use.
-      if (staffList.length === 0 && parseEmailList(sec.admin_emails).length === 0) {
+      // When deployed with ANYONE_ANONYMOUS + clinic password gate, or owner session without activeEmail:
+      if (_requestSessionUnlocked || (staffList.length === 0 && parseEmailList(sec.admin_emails).length === 0)) {
         role = 'Admin';
       } else if (ownerEmail && adminList.indexOf(ownerEmail) !== -1) {
         role = 'Admin';
@@ -256,12 +257,100 @@ var Security = (function () {
     }
   }
 
+  function getConfiguredClinicPassword_() {
+    try {
+      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
+        var sheetVal = SettingsService.getCachedSetting('clinic_access_password', '');
+        if (sheetVal) return String(sheetVal);
+      }
+    } catch (e) {
+      // fall through to Script Properties / default
+    }
+    try {
+      var propPass = PropertiesService.getScriptProperties().getProperty('CLINIC_ACCESS_PASSWORD');
+      if (propPass) return String(propPass);
+    } catch (e) {
+      // ignore
+    }
+    return DEFAULT_CLINIC_PASSCODE;
+  }
+
+  function isPasswordRequired() {
+    try {
+      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
+        return SettingsService.getCachedSetting('require_clinic_password', 'true') === 'true';
+      }
+    } catch (e) {
+      // default true
+    }
+    return true;
+  }
+
+  function verifyClinicPassword(inputPassword) {
+    var candidate = String(inputPassword || '');
+    var expected = getConfiguredClinicPassword_();
+    if (!candidate || candidate !== expected) {
+      throw new Error('Incorrect clinic password. Please try again.');
+    }
+    var token = Utilities.getUuid();
+    try {
+      CacheService.getScriptCache().put('AUTH_SESSION_' + token, '1', 21600);
+    } catch (e) {
+      // ignore cache failure
+    }
+    _requestSessionUnlocked = true;
+    return { token: token };
+  }
+
+  function validateSessionToken(token) {
+    if (!token) return false;
+    var clean = String(token).trim();
+    if (!clean) return false;
+    try {
+      if (CacheService.getScriptCache().get('AUTH_SESSION_' + clean) === '1') {
+        _requestSessionUnlocked = true;
+        return true;
+      }
+    } catch (e) {
+      // ignore
+    }
+    return false;
+  }
+
+  function assertSessionUnlockedForWeb() {
+    if (_requestSessionUnlocked) return true;
+    if (!isPasswordRequired()) return true;
+    var activeEmail = getActiveUserEmail();
+    if (activeEmail) return true; // Signed-in Google account session (e.g. unit tests / Workspace)
+    throw new Error('AUTH_REQUIRED: Please enter the clinic password to continue.');
+  }
+
+  function clearRequestSession() {
+    _requestSessionUnlocked = false;
+  }
+
+  function sanitizePublicSettings(settingsMap) {
+    var out = {};
+    for (var k in settingsMap) {
+      if (settingsMap.hasOwnProperty(k) && k !== 'clinic_access_password') {
+        out[k] = settingsMap[k];
+      }
+    }
+    return out;
+  }
+
   return {
     getUserContext: getUserContext,
     requirePermission: requirePermission,
     redactClinicalFieldsIfRestricted: redactClinicalFieldsIfRestricted,
     logAudit: logAudit,
     checkPaymentIdempotency: checkPaymentIdempotency,
-    cacheIdempotencyResult: cacheIdempotencyResult
+    cacheIdempotencyResult: cacheIdempotencyResult,
+    isPasswordRequired: isPasswordRequired,
+    verifyClinicPassword: verifyClinicPassword,
+    validateSessionToken: validateSessionToken,
+    clearRequestSession: clearRequestSession,
+    assertSessionUnlockedForWeb: assertSessionUnlockedForWeb,
+    sanitizePublicSettings: sanitizePublicSettings
   };
 })();

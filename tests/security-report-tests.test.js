@@ -161,3 +161,38 @@ test('TEST 19: Unauthorized user & Staff RBAC enforcement on backend', () => {
   const activeBackups = env.__getBackupFiles().filter(f => !f._trashed);
   assert.equal(activeBackups.length, 2);
 });
+
+test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & no password leak', () => {
+  const env = createGasTestEnv();
+  // Simulate anonymous web visitor (activeEmail = '')
+  env.__setActiveUserEmail('');
+
+  // Locked initially without token
+  const lockCheck = env.apiCheckLockStatus('', null);
+  assert.equal(lockCheck.ok, true);
+  assert.equal(lockCheck.data.locked, true);
+
+  // Direct API call or apiRpc without token MUST be rejected
+  const blockedRpc = env.apiRpc('', 'apiGetDashboard', ['2026-12-01']);
+  assert.equal(blockedRpc.ok, false);
+  assert.match(blockedRpc.error, /AUTH_REQUIRED/i);
+
+  const blockedDirect = env.apiGetDashboard('2026-12-01');
+  assert.equal(blockedDirect.ok, false);
+  assert.match(blockedDirect.error, /AUTH_REQUIRED/i);
+
+  // Wrong password rejected
+  const wrongUnlock = env.apiUnlockClinic('wrongpass', null);
+  assert.equal(wrongUnlock.ok, false);
+
+  // Default password 'vindhy' unlocks and returns bootstrapData without exposing password
+  const unlock = env.apiUnlockClinic('vindhy', null);
+  assert.equal(unlock.ok, true);
+  assert.ok(unlock.data.token);
+  assert.equal(unlock.data.bootstrapData.settings.clinic_access_password, undefined);
+
+  // Subsequent apiRpc with valid token succeeds
+  const allowedRpc = env.apiRpc(unlock.data.token, 'apiGetDashboard', ['2026-12-01']);
+  assert.equal(allowedRpc.ok, true);
+  assert.equal(allowedRpc.data.date, '2026-12-01');
+});

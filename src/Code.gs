@@ -19,10 +19,11 @@ function include(filename) {
 }
 
 /**
- * Central API wrapper enforcing authentication, permission validation, and safe error formatting.
+ * Central API wrapper enforcing session lock, permission validation, and safe error formatting.
  */
 function executeApi_(permissionAction, fn) {
   try {
+    Security.assertSessionUnlockedForWeb();
     if (permissionAction) {
       Security.requirePermission(permissionAction);
     }
@@ -37,24 +38,143 @@ function executeApi_(permissionAction, fn) {
   }
 }
 
+function buildBootstrapPayload_(selectedDate) {
+  var ctx = Security.getUserContext();
+  var configured = Database.isConfigured();
+  var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
+  var settings = Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe());
+  var dashboard = configured && dbStatus.valid ? ReportsService.getDashboardSummary(selectedDate) : null;
+
+  return {
+    user: ctx,
+    configured: configured,
+    dbStatus: dbStatus,
+    today: Validation.todayIST(),
+    currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
+    settings: settings,
+    enums: CONFIG.ENUMS,
+    dashboard: dashboard
+  };
+}
+
+/**
+ * Fast initial lock check: if already unlocked via valid token or password disabled,
+ * returns bootstrapData in the same single round-trip (eliminating extra loading).
+ */
+function apiCheckLockStatus(token, selectedDate) {
+  try {
+    var required = Security.isPasswordRequired();
+    var valid = Security.validateSessionToken(token);
+    if (!required || valid) {
+      return {
+        ok: true,
+        data: {
+          locked: false,
+          passwordRequired: required,
+          bootstrapData: buildBootstrapPayload_(selectedDate)
+        }
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        locked: true,
+        passwordRequired: true,
+        clinicName: CONFIG.CLINIC_NAME,
+        clinicTagline: CONFIG.CLINIC_TAGLINE
+      }
+    };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'Unable to initialize clinic session.' };
+  } finally {
+    Security.clearRequestSession();
+  }
+}
+
+/**
+ * Verifies clinic passcode server-side, issues a 6-hour session token,
+ * and returns bootstrapData in 1 round-trip.
+ */
+function apiUnlockClinic(password, selectedDate) {
+  try {
+    var auth = Security.verifyClinicPassword(password);
+    return {
+      ok: true,
+      data: {
+        token: auth.token,
+        bootstrapData: buildBootstrapPayload_(selectedDate)
+      }
+    };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'Incorrect clinic password.' };
+  } finally {
+    Security.clearRequestSession();
+  }
+}
+
+/**
+ * Authenticated Web App RPC dispatcher. Validates session token on every request.
+ */
+function apiRpc(token, fnName, args) {
+  var allowed = {
+    apiGetBootstrapData: apiGetBootstrapData,
+    apiSetSpreadsheetId: apiSetSpreadsheetId,
+    apiRunSetupDatabase: apiRunSetupDatabase,
+    apiValidateDatabase: apiValidateDatabase,
+    apiGetDashboard: apiGetDashboard,
+    apiSearchPatients: apiSearchPatients,
+    apiCheckDuplicatePatient: apiCheckDuplicatePatient,
+    apiRegisterPatient: apiRegisterPatient,
+    apiUpdatePatient: apiUpdatePatient,
+    apiSaveTreatmentRecord: apiSaveTreatmentRecord,
+    apiGetPatientProfile: apiGetPatientProfile,
+    apiGetDailyAttendance: apiGetDailyAttendance,
+    apiGetAttendanceBillingPreview: apiGetAttendanceBillingPreview,
+    apiMarkAttendance: apiMarkAttendance,
+    apiCorrectAttendance: apiCorrectAttendance,
+    apiCloseDay: apiCloseDay,
+    apiGetFollowups: apiGetFollowups,
+    apiCreateAppointment: apiCreateAppointment,
+    apiRescheduleAppointment: apiRescheduleAppointment,
+    apiSchedulePatientFollowup: apiSchedulePatientFollowup,
+    apiCancelAppointment: apiCancelAppointment,
+    apiGetPaymentsOverview: apiGetPaymentsOverview,
+    apiRecordPayment: apiRecordPayment,
+    apiVoidPayment: apiVoidPayment,
+    apiCreateMonthlyCharge: apiCreateMonthlyCharge,
+    apiCreateCustomCharge: apiCreateCustomCharge,
+    apiAdjustCharge: apiAdjustCharge,
+    apiCreateSessionPackage: apiCreateSessionPackage,
+    apiUpdateSessionPackage: apiUpdateSessionPackage,
+    apiGetDailyReport: apiGetDailyReport,
+    apiGetMonthlyReport: apiGetMonthlyReport,
+    apiExportReportCsv: apiExportReportCsv,
+    apiGetSettings: apiGetSettings,
+    apiSaveSettings: apiSaveSettings,
+    apiRunManualBackup: apiRunManualBackup,
+    apiConfigureScheduledBackup: apiConfigureScheduledBackup,
+    apiExportAllCsv: apiExportAllCsv,
+    apiGetAuditLogs: apiGetAuditLogs
+  };
+
+  if (Security.isPasswordRequired() && !Security.validateSessionToken(token)) {
+    return { ok: false, error: 'AUTH_REQUIRED: Session expired. Please enter the clinic password.' };
+  }
+  var handler = allowed[fnName];
+  if (!handler) {
+    Security.clearRequestSession();
+    return { ok: false, error: 'Unknown action: ' + fnName };
+  }
+  try {
+    return handler.apply(null, args || []);
+  } finally {
+    Security.clearRequestSession();
+  }
+}
+
 function apiGetBootstrapData(selectedDate) {
   return executeApi_('app.bootstrap', function () {
-    var ctx = Security.getUserContext();
-    var configured = Database.isConfigured();
-    var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
-    var settings = SettingsService.getAllSettingsMapSafe();
-    var dashboard = configured && dbStatus.valid ? ReportsService.getDashboardSummary(selectedDate) : null;
-
-    return {
-      user: ctx,
-      configured: configured,
-      dbStatus: dbStatus,
-      today: Validation.todayIST(),
-      currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
-      settings: settings,
-      enums: CONFIG.ENUMS,
-      dashboard: dashboard
-    };
+    return buildBootstrapPayload_(selectedDate);
   });
 }
 
@@ -251,15 +371,17 @@ function apiGetSettings() {
     return {
       spreadsheetId: Database.getSpreadsheetId(),
       validation: Database.isConfigured() ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured.'] },
-      settingsList: SettingsService.getSettingsList(),
-      settingsMap: SettingsService.getAllSettingsMapSafe()
+      settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password'; }),
+      settingsMap: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe())
     };
   });
 }
 
 function apiSaveSettings(updatesMap) {
   return executeApi_('settings.write', function () {
-    return SettingsService.saveSettings(updatesMap);
+    var res = SettingsService.saveSettings(updatesMap);
+    res.settings = Security.sanitizePublicSettings(res.settings);
+    return res;
   });
 }
 

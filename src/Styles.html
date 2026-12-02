@@ -786,6 +786,39 @@
   }
   .sidebar-overlay.open { display: block; }
 
+  /* Clinic Passcode Lock Overlay */
+  .lock-overlay {
+    position: fixed;
+    inset: 0;
+    background: #F5F7FA;
+    z-index: 250;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .lock-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    width: 100%;
+    max-width: 400px;
+    padding: 28px 24px;
+  }
+  .lock-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .lock-error {
+    color: var(--danger);
+    font-size: 12.5px;
+    margin-top: 8px;
+    min-height: 18px;
+  }
+
   /* Print styles */
   @media print {
     .sidebar, .topbar, .mobile-bottom-nav, .no-print { display: none !important; }

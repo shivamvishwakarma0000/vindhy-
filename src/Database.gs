@@ -7,6 +7,15 @@
 var Database = (function () {
   var SPREADSHEET_ID_PROP = 'SPREADSHEET_ID';
   var _cachedSpreadsheet = null;
+  var _sheetCache = {};
+
+  function invalidateSheetCache(sheetName) {
+    if (sheetName) {
+      delete _sheetCache[sheetName];
+    } else {
+      _sheetCache = {};
+    }
+  }
 
   function getSpreadsheetId() {
     var propId = '';
@@ -58,6 +67,7 @@ var Database = (function () {
 
   function clearSpreadsheetCache() {
     _cachedSpreadsheet = null;
+    _sheetCache = {};
   }
 
   function getSpreadsheet() {
@@ -333,14 +343,19 @@ var Database = (function () {
 
   /**
    * Batch reads an entire sheet into an array of keyed objects in a single Sheets API call.
+   * Cached per sheet within the execution and invalidated automatically on writes.
    */
   function readSheetObjects(sheetName) {
+    if (_sheetCache[sheetName]) {
+      return _sheetCache[sheetName].slice();
+    }
     var sheet = getSheetOrThrow_(sheetName);
-    var lastRow = sheet.getLastRow();
-    var lastCol = sheet.getLastColumn();
-    if (lastRow <= 1 || lastCol === 0) return [];
+    var values = sheet.getDataRange().getValues();
+    if (!values || values.length <= 1) {
+      _sheetCache[sheetName] = [];
+      return [];
+    }
 
-    var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
     var headers = values[0].map(function (h) { return String(h || '').trim(); });
     var rows = [];
 
@@ -361,7 +376,8 @@ var Database = (function () {
         rows.push(obj);
       }
     }
-    return rows;
+    _sheetCache[sheetName] = rows;
+    return rows.slice();
   }
 
   function getSheetHeaders_(sheet, sheetName) {
@@ -400,6 +416,7 @@ var Database = (function () {
       return objectToRowArray_(headers, obj);
     });
     sheet.getRange(startRow, 1, matrix.length, headers.length).setValues(matrix);
+    invalidateSheetCache(sheetName);
     return objs;
   }
 
@@ -446,6 +463,7 @@ var Database = (function () {
     }
 
     sheet.getRange(targetRow + 1, 1, 1, headers.length).setValues([newRowArr]);
+    invalidateSheetCache(sheetName);
     return updatedObj;
   }
 
@@ -486,6 +504,7 @@ var Database = (function () {
     setSpreadsheetId: setSpreadsheetId,
     isConfigured: isConfigured,
     clearSpreadsheetCache: clearSpreadsheetCache,
+    invalidateSheetCache: invalidateSheetCache,
     getSpreadsheet: getSpreadsheet,
     withLock: withLock,
     checkPermissions: checkPermissions,
