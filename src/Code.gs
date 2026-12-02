@@ -38,11 +38,51 @@ function executeApi_(permissionAction, fn) {
   }
 }
 
+function stripRowMeta_(rows, ctx, redact) {
+  var out = new Array(rows.length);
+  for (var i = 0; i < rows.length; i++) {
+    var src = redact ? Security.redactClinicalFieldsIfRestricted(ctx, rows[i]) : rows[i];
+    var clean = {};
+    for (var k in src) {
+      if (src.hasOwnProperty(k) && k !== '_rowNumber') {
+        clean[k] = src[k];
+      }
+    }
+    out[i] = clean;
+  }
+  return out;
+}
+
+function buildClinicSnapshot_() {
+  if (!Database.isConfigured()) return null;
+  var ctx = Security.getUserContext();
+  var dbStatus = Database.validateDatabase();
+  if (!dbStatus.valid) return null;
+
+  return {
+    syncedAt: Validation.nowTimestampIST(),
+    today: Validation.todayIST(),
+    currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
+    dbStatus: dbStatus,
+    settings: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe()),
+    settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password'; }),
+    patients: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PATIENTS), ctx, true),
+    appointments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS), ctx, false),
+    attendance: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE), ctx, true),
+    charges: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.CHARGES), ctx, false),
+    payments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS), ctx, false),
+    allocations: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS), ctx, false),
+    packages: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PACKAGES), ctx, false),
+    treatmentRecords: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS), ctx, true)
+  };
+}
+
 function buildBootstrapPayload_(selectedDate) {
   var ctx = Security.getUserContext();
   var configured = Database.isConfigured();
   var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
   var settings = Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe());
+  var snapshot = configured && dbStatus.valid ? buildClinicSnapshot_() : null;
   var dashboard = configured && dbStatus.valid ? ReportsService.getDashboardSummary(selectedDate) : null;
 
   return {
@@ -53,7 +93,8 @@ function buildBootstrapPayload_(selectedDate) {
     currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
     settings: settings,
     enums: CONFIG.ENUMS,
-    dashboard: dashboard
+    dashboard: dashboard,
+    snapshot: snapshot
   };
 }
 
@@ -118,6 +159,7 @@ function apiUnlockClinic(password, selectedDate) {
 function apiRpc(token, fnName, args) {
   var allowed = {
     apiGetBootstrapData: apiGetBootstrapData,
+    apiGetClinicSnapshot: apiGetClinicSnapshot,
     apiSetSpreadsheetId: apiSetSpreadsheetId,
     apiRunSetupDatabase: apiRunSetupDatabase,
     apiValidateDatabase: apiValidateDatabase,
@@ -157,6 +199,31 @@ function apiRpc(token, fnName, args) {
     apiGetAuditLogs: apiGetAuditLogs
   };
 
+  var WRITE_ACTIONS = {
+    apiSetSpreadsheetId: true,
+    apiRunSetupDatabase: true,
+    apiRegisterPatient: true,
+    apiUpdatePatient: true,
+    apiSaveTreatmentRecord: true,
+    apiMarkAttendance: true,
+    apiCorrectAttendance: true,
+    apiCloseDay: true,
+    apiCreateAppointment: true,
+    apiRescheduleAppointment: true,
+    apiSchedulePatientFollowup: true,
+    apiCancelAppointment: true,
+    apiRecordPayment: true,
+    apiVoidPayment: true,
+    apiCreateMonthlyCharge: true,
+    apiCreateCustomCharge: true,
+    apiAdjustCharge: true,
+    apiCreateSessionPackage: true,
+    apiUpdateSessionPackage: true,
+    apiSaveSettings: true,
+    apiRunManualBackup: true,
+    apiConfigureScheduledBackup: true
+  };
+
   if (Security.isPasswordRequired() && !Security.validateSessionToken(token)) {
     return { ok: false, error: 'AUTH_REQUIRED: Session expired. Please enter the clinic password.' };
   }
@@ -166,10 +233,24 @@ function apiRpc(token, fnName, args) {
     return { ok: false, error: 'Unknown action: ' + fnName };
   }
   try {
-    return handler.apply(null, args || []);
+    var res = handler.apply(null, args || []);
+    if (res && res.ok && WRITE_ACTIONS[fnName] && Database.isConfigured()) {
+      try {
+        res.snapshot = buildClinicSnapshot_();
+      } catch (snapErr) {
+        Logger.log('Snapshot refresh error: ' + snapErr.message);
+      }
+    }
+    return res;
   } finally {
     Security.clearRequestSession();
   }
+}
+
+function apiGetClinicSnapshot() {
+  return executeApi_('app.bootstrap', function () {
+    return buildClinicSnapshot_();
+  });
 }
 
 function apiGetBootstrapData(selectedDate) {

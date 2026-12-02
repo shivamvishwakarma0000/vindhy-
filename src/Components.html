@@ -74,4 +74,672 @@ var UI = (function () {
     refreshIcons: refreshIcons
   };
 })();
+
+/**
+ * Zero-latency local Store powered by server-synced snapshot.
+ * Computes read views, search, and billing previews in <2ms in browser RAM.
+ * All writes still execute authoritatively on Google Apps Script.
+ */
+var Store = (function () {
+  var _snap = null;
+  var _byPt = null;
+  var PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
+
+  function toPaise(amount) {
+    if (amount === null || amount === undefined || amount === '') return 0;
+    var num = typeof amount === 'number' ? amount : Number(String(amount).replace(/[,₹\s]/g, ''));
+    return isFinite(num) ? Math.round((num + Number.EPSILON) * 100) : 0;
+  }
+  function fromPaise(p) { return Number((Number(p || 0) / 100).toFixed(2)); }
+  function roundMoney(a) { return fromPaise(toPaise(a)); }
+
+  function addDays(dateStr, days) {
+    var parts = String(dateStr).split('-').map(Number);
+    var d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
+    d.setUTCDate(d.getUTCDate() + Number(days));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+
+  function normPhone(phone) {
+    if (!phone) return '';
+    var d = String(phone).replace(/\D/g, '');
+    if (d.length > 10 && (d.indexOf('91') === 0 || d.indexOf('0') === 0)) return d.slice(-10);
+    return d;
+  }
+
+  function indexByPatient(arr) {
+    var m = {};
+    for (var i = 0; i < arr.length; i++) {
+      var id = arr[i].Patient_ID;
+      if (!m[id]) m[id] = [];
+      m[id].push(arr[i]);
+    }
+    return m;
+  }
+
+  function setSnapshot(snap) {
+    _snap = snap || null;
+    if (!_snap) { _byPt = null; return; }
+    var ptMap = {};
+    for (var i = 0; i < _snap.patients.length; i++) {
+      ptMap[_snap.patients[i].Patient_ID] = _snap.patients[i];
+    }
+    _byPt = {
+      ptMap: ptMap,
+      charges: indexByPatient(_snap.charges),
+      payments: indexByPatient(_snap.payments),
+      allocations: indexByPatient(_snap.allocations),
+      attendance: indexByPatient(_snap.attendance),
+      appointments: indexByPatient(_snap.appointments),
+      packages: indexByPatient(_snap.packages),
+      treatmentRecords: indexByPatient(_snap.treatmentRecords)
+    };
+  }
+
+  function hasSnapshot() { return !!_snap; }
+  function getSnapshot() { return _snap; }
+
+  function computeFinancialSummary(patientId) {
+    var charges = (_byPt && _byPt.charges[patientId]) || [];
+    var payments = (_byPt && _byPt.payments[patientId]) || [];
+    var allocations = (_byPt && _byPt.allocations[patientId]) || [];
+
+    var totalChgP = 0, totalPaidChgP = 0, duesP = 0, unpaid = [];
+    for (var i = 0; i < charges.length; i++) {
+      var c = charges[i];
+      if (c.Charge_Status === 'Cancelled') continue;
+      var netP = toPaise(c.Net_Amount), paidP = toPaise(c.Amount_Paid);
+      var remP = Math.max(0, netP - paidP);
+      totalChgP += netP; totalPaidChgP += paidP; duesP += remP;
+      if (remP > 0) unpaid.push(c);
+    }
+
+    var directP = 0, advDepP = 0, advRefP = 0, payRefP = 0, adjP = 0;
+    for (var j = 0; j < payments.length; j++) {
+      var tx = payments[j];
+      if (tx.Correction_Status === 'Voided') continue;
+      var amtP = toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') directP += amtP;
+      else if (tx.Transaction_Type === 'Advance Deposit') advDepP += amtP;
+      else if (tx.Transaction_Type === 'Refund') {
+        if (tx.Related_Charge_ID === 'ADVANCE' || String(tx.Notes || '').indexOf('[Advance Refund]') !== -1) advRefP += amtP;
+        else payRefP += amtP;
+      } else if (tx.Transaction_Type === 'Adjustment') adjP += amtP;
+    }
+
+    var advUsedP = 0;
+    for (var k = 0; k < allocations.length; k++) {
+      if (allocations[k].Source_Type === 'Advance Credit') advUsedP += toPaise(allocations[k].Amount);
+    }
+
+    unpaid.sort(function (a, b) {
+      if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date < b.Charge_Date ? -1 : 1;
+      return String(a.Charge_ID) < String(b.Charge_ID) ? -1 : 1;
+    });
+
+    return {
+      patientId: patientId,
+      totalCharges: fromPaise(totalChgP),
+      totalPaidTowardsCharges: fromPaise(totalPaidChgP),
+      outstandingDues: fromPaise(duesP),
+      totalDirectPayments: fromPaise(directP),
+      totalAdvanceDeposits: fromPaise(advDepP),
+      totalAdvanceUsed: fromPaise(advUsedP),
+      totalAdvanceRefunded: fromPaise(advRefP),
+      availableAdvance: fromPaise(Math.max(0, advDepP - advUsedP - advRefP)),
+      totalRefunds: fromPaise(advRefP + payRefP),
+      totalAdjustments: fromPaise(adjP),
+      unpaidCharges: unpaid
+    };
+  }
+
+  function getMonthlyBillingStatus(patientId, period, agreedFee) {
+    var charges = (_byPt && _byPt.charges[patientId]) || [];
+    var payments = ((_byPt && _byPt.payments[patientId]) || []).filter(function (p) { return p.Correction_Status !== 'Voided'; });
+    var allocations = (_byPt && _byPt.allocations[patientId]) || [];
+    var mCharge = null;
+    for (var i = 0; i < charges.length; i++) {
+      if (charges[i].Charge_Type === 'Monthly' && String(charges[i].Billing_Period) === String(period) && charges[i].Charge_Status !== 'Cancelled') {
+        mCharge = charges[i];
+        break;
+      }
+    }
+    if (!mCharge) {
+      return { billingPeriod: period, hasCharge: false, chargeId: '', monthlyFee: roundMoney(agreedFee || 0), amountPaid: 0, remainingDue: 0, status: 'Not Billed Yet', lastPaymentDate: '' };
+    }
+    var txIds = {};
+    for (var a = 0; a < allocations.length; a++) {
+      if (allocations[a].Charge_ID === mCharge.Charge_ID) txIds[allocations[a].Transaction_ID] = true;
+    }
+    var lastPay = '';
+    for (var p = 0; p < payments.length; p++) {
+      if ((payments[p].Related_Charge_ID === mCharge.Charge_ID || txIds[payments[p].Transaction_ID]) && payments[p].Transaction_Type === 'Payment') {
+        if (!lastPay || payments[p].Transaction_Date > lastPay) lastPay = payments[p].Transaction_Date;
+      }
+    }
+    return {
+      billingPeriod: period, hasCharge: true, chargeId: mCharge.Charge_ID,
+      monthlyFee: roundMoney(mCharge.Net_Amount), amountPaid: roundMoney(mCharge.Amount_Paid),
+      remainingDue: roundMoney(mCharge.Remaining_Due), status: mCharge.Charge_Status, lastPaymentDate: lastPay
+    };
+  }
+
+  function searchPatients(query, opts) {
+    if (!_snap) return null;
+    var q = String(query || '').trim().toLowerCase();
+    var qDigits = q.replace(/\D/g, '');
+    var statusF = (opts && opts.status) || 'All';
+    var feeF = (opts && opts.feeType) || 'All';
+    var page = Math.max(1, parseInt((opts && opts.page) || 1, 10));
+    var pageSize = Math.min(200, Math.max(8, parseInt((opts && opts.pageSize) || 30, 10)));
+
+    var filtered = [];
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var pt = _snap.patients[i];
+      if (statusF !== 'All' && pt.Patient_Status !== statusF) continue;
+      if (feeF !== 'All' && pt.Fee_Type !== feeF) continue;
+      if (q) {
+        var nameMatch = String(pt.Patient_Name || '').toLowerCase().indexOf(q) !== -1;
+        var idMatch = String(pt.Patient_ID || '').toLowerCase().indexOf(q) !== -1;
+        var pRaw = String(pt.Phone_Number || '').toLowerCase();
+        var aRaw = String(pt.Alternate_Phone || '').toLowerCase();
+        var phoneMatch = pRaw.indexOf(q) !== -1 || aRaw.indexOf(q) !== -1;
+        var dMatch = qDigits.length >= 3 && (
+          String(pt.Phone_Number || '').replace(/\D/g, '').indexOf(qDigits) !== -1 ||
+          String(pt.Alternate_Phone || '').replace(/\D/g, '').indexOf(qDigits) !== -1
+        );
+        if (!nameMatch && !idMatch && !phoneMatch && !dMatch) continue;
+      }
+      var fin = computeFinancialSummary(pt.Patient_ID);
+      var attList = _byPt.attendance[pt.Patient_ID] || [];
+      var completed = 0;
+      for (var k = 0; k < attList.length; k++) if (attList[k].Attendance_Status === 'Present') completed++;
+      var copy = {};
+      for (var key in pt) if (pt.hasOwnProperty(key)) copy[key] = pt[key];
+      copy.Completed_Sessions = completed;
+      copy.Outstanding_Dues = fin.outstandingDues;
+      copy.Available_Advance = fin.availableAdvance;
+      copy.Is_New_Patient = !pt.First_Visit_Date;
+      filtered.push(copy);
+    }
+
+    filtered.sort(function (a, b) {
+      if (q) {
+        var as = String(a.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
+        var bs = String(b.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
+        if (as !== bs) return as - bs;
+      }
+      return String(b.Patient_ID) > String(a.Patient_ID) ? 1 : -1;
+    });
+
+    var start = (page - 1) * pageSize;
+    return { total: filtered.length, page: page, pageSize: pageSize, items: filtered.slice(start, start + pageSize) };
+  }
+
+  function checkDuplicatePatient(phone, altPhone, name) {
+    if (!_snap) return null;
+    var np = normPhone(phone), na = normPhone(altPhone), cn = String(name || '').trim().toLowerCase();
+    var matches = [];
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var p = _snap.patients[i];
+      var pp = normPhone(p.Phone_Number), pa = normPhone(p.Alternate_Phone), pn = String(p.Patient_Name || '').trim().toLowerCase();
+      var reasons = [];
+      if (np && (pp === np || pa === np)) reasons.push('Matching phone number');
+      if (na && (pp === na || pa === na)) reasons.push('Matching alternate phone');
+      if (cn && pn === cn && (np || !pp)) reasons.push('Same patient name');
+      if (reasons.length) {
+        matches.push({
+          Patient_ID: p.Patient_ID, Patient_Name: p.Patient_Name, Phone_Number: p.Phone_Number,
+          matchReason: reasons.join(' & ')
+        });
+      }
+    }
+    return { hasDuplicates: matches.length > 0, matches: matches };
+  }
+
+  function getPatientProfile(patientId) {
+    if (!_snap || !_byPt.ptMap[patientId]) return null;
+    var pt = _byPt.ptMap[patientId];
+    var attendance = (_byPt.attendance[patientId] || []).slice().sort(function (a, b) {
+      if (a.Visit_Date !== b.Visit_Date) return a.Visit_Date > b.Visit_Date ? -1 : 1;
+      return String(b.Attendance_ID) > String(a.Attendance_ID) ? 1 : -1;
+    });
+    var appointments = (_byPt.appointments[patientId] || []).slice().sort(function (a, b) {
+      if (a.Appointment_Date !== b.Appointment_Date) return a.Appointment_Date > b.Appointment_Date ? -1 : 1;
+      return String(b.Appointment_ID) > String(a.Appointment_ID) ? 1 : -1;
+    });
+    var treatmentRecords = (_byPt.treatmentRecords[patientId] || []).slice().sort(function (a, b) {
+      if (a.Record_Date !== b.Record_Date) return a.Record_Date > b.Record_Date ? -1 : 1;
+      return String(b.Treatment_Record_ID) > String(a.Treatment_Record_ID) ? 1 : -1;
+    });
+    var charges = (_byPt.charges[patientId] || []).slice().sort(function (a, b) {
+      if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date > b.Charge_Date ? -1 : 1;
+      return String(b.Charge_ID) > String(a.Charge_ID) ? 1 : -1;
+    });
+    var payments = (_byPt.payments[patientId] || []).slice().sort(function (a, b) {
+      if (a.Transaction_Date !== b.Transaction_Date) return a.Transaction_Date > b.Transaction_Date ? -1 : 1;
+      return String(b.Transaction_ID) > String(a.Transaction_ID) ? 1 : -1;
+    });
+    var packages = _byPt.packages[patientId] || [];
+    var fin = computeFinancialSummary(patientId);
+    var completed = attendance.filter(function (a) { return a.Attendance_Status === 'Present'; }).length;
+    var absentCount = attendance.filter(function (a) { return a.Attendance_Status === 'Absent'; }).length;
+    var planned = pt.Total_Planned_Sessions !== '' && pt.Total_Planned_Sessions !== undefined ? Number(pt.Total_Planned_Sessions) : null;
+
+    return {
+      patient: pt,
+      classification: pt.First_Visit_Date ? 'Existing' : 'New (No completed visit yet)',
+      sessionStats: {
+        completedSessions: completed,
+        absentCount: absentCount,
+        plannedSessions: planned,
+        remainingPlannedSessions: planned !== null ? Math.max(0, planned - completed) : null
+      },
+      financialSummary: fin,
+      currentMonthStatus: getMonthlyBillingStatus(patientId, _snap.currentMonth, pt.Agreed_Fee),
+      monthlyHistory: charges.filter(function (c) { return c.Charge_Type === 'Monthly' && c.Charge_Status !== 'Cancelled'; }),
+      packages: packages,
+      charges: charges,
+      payments: payments,
+      attendanceHistory: attendance,
+      appointments: appointments,
+      treatmentRecords: treatmentRecords
+    };
+  }
+
+  function getDailyAttendanceBoard(dateStr) {
+    if (!_snap) return null;
+    var date = dateStr || _snap.today;
+    var priorPresent = {}, attOnDate = [], attByAppId = {};
+    for (var i = 0; i < _snap.attendance.length; i++) {
+      var att = _snap.attendance[i];
+      if (att.Attendance_Status === 'Present' && att.Visit_Date < date) {
+        priorPresent[att.Patient_ID] = (priorPresent[att.Patient_ID] || 0) + 1;
+      }
+      if (att.Visit_Date === date) {
+        attOnDate.push(att);
+        if (att.Appointment_ID) attByAppId[att.Appointment_ID] = att;
+      }
+    }
+    var activePkg = {};
+    for (var pk = 0; pk < _snap.packages.length; pk++) {
+      var pkg = _snap.packages[pk];
+      if (pkg.Package_Status === 'Active' && Number(pkg.Sessions_Remaining || 0) > 0 && (!pkg.Expiry_Date || pkg.Expiry_Date >= date)) {
+        activePkg[pkg.Patient_ID] = pkg;
+      }
+    }
+    var period = date.substring(0, 7);
+    var dayApps = _snap.appointments.filter(function (ap) {
+      return ap.Appointment_Date === date && ap.Appointment_Status !== 'Cancelled' && ap.Appointment_Status !== 'Rescheduled';
+    });
+    var rows = [], seenAtt = {};
+
+    function buildRow(patientId, appObj, attObj) {
+      var pt = _byPt.ptMap[patientId] || {};
+      var fin = computeFinancialSummary(patientId);
+      var isNew = (priorPresent[patientId] || 0) === 0;
+      if (attObj && attObj.Attendance_Status === 'Present' && attObj.Visit_Type) isNew = attObj.Visit_Type === 'New';
+      var status = attObj ? attObj.Attendance_Status : 'Pending';
+      var isWalkIn = appObj ? appObj.Appointment_Type === 'Walk-in' : (!appObj && !!attObj);
+      var ptChgs = _byPt.charges[patientId] || [];
+      var todayCharge = attObj ? (ptChgs.find(function (ch) { return ch.Related_Attendance_ID === attObj.Attendance_ID && ch.Charge_Status !== 'Cancelled'; }) || null) : null;
+      var monthlyInfo = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
+
+      var badge = 'Pending';
+      if (todayCharge) badge = todayCharge.Charge_Status;
+      else if (toPaise(fin.outstandingDues) > 0) badge = 'Due ₹' + fin.outstandingDues;
+      else if (activePkg[patientId]) badge = 'Package (' + activePkg[patientId].Sessions_Remaining + ' left)';
+      else if (toPaise(fin.availableAdvance) > 0) badge = 'Advance ₹' + fin.availableAdvance;
+      else if (pt.Fee_Type === 'Monthly') badge = monthlyInfo ? ('Monthly: ' + monthlyInfo.status) : 'Monthly';
+
+      return {
+        Patient_ID: patientId, Patient_Name: pt.Patient_Name || patientId, Phone_Number: pt.Phone_Number || '',
+        Fee_Type: pt.Fee_Type || 'Per-session', Agreed_Fee: roundMoney(pt.Agreed_Fee || 0),
+        Appointment_ID: appObj ? appObj.Appointment_ID : (attObj ? attObj.Appointment_ID : ''),
+        Appointment_Type: appObj ? appObj.Appointment_Type : (isWalkIn ? 'Walk-in' : 'Regular follow-up'),
+        Attendance_ID: attObj ? attObj.Attendance_ID : '',
+        Attendance_Status: status, Arrival_Time: attObj ? attObj.Arrival_Time : '',
+        Session_Number: attObj ? attObj.Session_Number : '', Visit_Type: isNew ? 'New' : 'Existing',
+        Followup_Date: (attObj && attObj.Followup_Date) || pt.Next_Followup_Date || '',
+        Session_Notes: attObj ? (attObj.Session_Notes || '') : '',
+        Is_Walk_In: isWalkIn, Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
+        Payment_Badge: badge
+      };
+    }
+
+    for (var d = 0; d < dayApps.length; d++) {
+      var ap = dayApps[d], la = attByAppId[ap.Appointment_ID] || null;
+      if (la) seenAtt[la.Attendance_ID] = true;
+      rows.push(buildRow(ap.Patient_ID, ap, la));
+    }
+    for (var s = 0; s < attOnDate.length; s++) {
+      if (!seenAtt[attOnDate[s].Attendance_ID]) rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
+    }
+
+    var present = rows.filter(function (r) { return r.Attendance_Status === 'Present'; });
+    var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
+    var pending = rows.filter(function (r) { return r.Attendance_Status === 'Pending'; });
+    var walkIns = rows.filter(function (r) { return r.Is_Walk_In; });
+    var newMap = {}, existMap = {};
+    for (var pr = 0; pr < present.length; pr++) {
+      if (present[pr].Visit_Type === 'New') newMap[present[pr].Patient_ID] = true;
+      else if (!newMap[present[pr].Patient_ID]) existMap[present[pr].Patient_ID] = true;
+    }
+
+    return {
+      date: date,
+      summary: {
+        totalScheduled: rows.length, present: present.length, absent: absent.length,
+        pending: pending.length, walkIns: walkIns.length,
+        newPatientsPresent: Object.keys(newMap).length, existingPatientsPresent: Object.keys(existMap).length
+      },
+      rows: rows
+    };
+  }
+
+  function getAttendanceBillingPreview(patientId, dateStr) {
+    if (!_snap || !_byPt.ptMap[patientId]) return null;
+    var date = dateStr || _snap.today;
+    var pt = _byPt.ptMap[patientId];
+    var fin = computeFinancialSummary(patientId);
+    var pkgs = _byPt.packages[patientId] || [];
+    var activePkg = pkgs.find(function (pk) {
+      return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0 && (!pk.Expiry_Date || pk.Expiry_Date >= date);
+    }) || null;
+    var period = date.substring(0, 7);
+    var monthlyStatus = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
+    var defFee = Number(_snap.settings.default_session_fee || 200);
+    var sessionFee = pt.Agreed_Fee !== '' && pt.Agreed_Fee !== undefined ? roundMoney(pt.Agreed_Fee) : defFee;
+
+    var est = activePkg ? 0 : (pt.Fee_Type === 'Monthly' ? (monthlyStatus && monthlyStatus.hasCharge ? 0 : sessionFee) : sessionFee);
+    var cov = 0, sf = 0;
+    if (pt.Fee_Type !== 'Monthly' && !activePkg && est > 0) {
+      var ap = toPaise(fin.availableAdvance), cp = toPaise(est);
+      cov = fromPaise(Math.min(ap, cp));
+      sf = fromPaise(Math.max(0, cp - ap));
+    }
+    return {
+      patient: { Patient_ID: pt.Patient_ID, Patient_Name: pt.Patient_Name, Phone_Number: pt.Phone_Number, Fee_Type: pt.Fee_Type, Agreed_Fee: sessionFee, Is_New_Patient: !pt.First_Visit_Date },
+      visitDate: date, estimatedTodayCharge: est, existingDues: fin.outstandingDues,
+      availableAdvance: fin.availableAdvance, advanceWillCover: cov, advanceShortfall: sf,
+      activePackage: activePkg, monthlyStatus: monthlyStatus
+    };
+  }
+
+  function getFollowupsDashboard(refDateStr) {
+    if (!_snap) return null;
+    var refDate = refDateStr || _snap.today;
+    var tomorrow = addDays(refDate, 1);
+    var upcomingEnd = addDays(refDate, 14);
+    var inactiveDays = parseInt(_snap.settings.inactive_days_threshold || '14', 10) || 14;
+    var inactiveCutoff = addDays(refDate, -inactiveDays);
+
+    var lastVisit = {};
+    for (var a = 0; a < _snap.attendance.length; a++) {
+      var att = _snap.attendance[a];
+      if (att.Attendance_Status === 'Present' && (!lastVisit[att.Patient_ID] || att.Visit_Date > lastVisit[att.Patient_ID])) {
+        lastVisit[att.Patient_ID] = att.Visit_Date;
+      }
+    }
+    var futureScheduled = {};
+    for (var f = 0; f < _snap.appointments.length; f++) {
+      var ap = _snap.appointments[f];
+      if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) futureScheduled[ap.Patient_ID] = true;
+    }
+
+    var today = [], tomorrowL = [], upcoming = [], overdue = [], missed = [];
+    function enrich(ap) {
+      var pt = _byPt.ptMap[ap.Patient_ID] || {};
+      return {
+        Appointment_ID: ap.Appointment_ID, Patient_ID: ap.Patient_ID, Patient_Name: pt.Patient_Name || ap.Patient_ID,
+        Phone_Number: pt.Phone_Number || '', Appointment_Date: ap.Appointment_Date,
+        Appointment_Type: ap.Appointment_Type, Appointment_Status: ap.Appointment_Status, Notes: ap.Notes || ''
+      };
+    }
+
+    for (var j = 0; j < _snap.appointments.length; j++) {
+      var app = _snap.appointments[j], pt = _byPt.ptMap[app.Patient_ID];
+      if (pt && (pt.Patient_Status === 'Inactive' || pt.Patient_Status === 'Completed')) {
+        if (app.Appointment_Status !== 'Scheduled' || app.Appointment_Date < refDate) continue;
+      }
+      if (app.Appointment_Status === 'Scheduled') {
+        if (app.Appointment_Date === refDate) today.push(enrich(app));
+        else if (app.Appointment_Date === tomorrow) tomorrowL.push(enrich(app));
+        else if (app.Appointment_Date > tomorrow && app.Appointment_Date <= upcomingEnd) upcoming.push(enrich(app));
+        else if (app.Appointment_Date < refDate) overdue.push(enrich(app));
+      } else if (app.Appointment_Status === 'Absent') {
+        var lv = lastVisit[app.Patient_ID] || '';
+        if (!futureScheduled[app.Patient_ID] && (!lv || lv < app.Appointment_Date)) missed.push(enrich(app));
+      }
+    }
+
+    var noRecent = [];
+    for (var k = 0; k < _snap.patients.length; k++) {
+      var p = _snap.patients[k];
+      if (p.Patient_Status !== 'Active' || futureScheduled[p.Patient_ID]) continue;
+      var lastV = lastVisit[p.Patient_ID] || p.Registration_Date;
+      if (lastV && lastV <= inactiveCutoff) {
+        noRecent.push({ Patient_ID: p.Patient_ID, Patient_Name: p.Patient_Name, Phone_Number: p.Phone_Number, Last_Visit_Date: lastVisit[p.Patient_ID] || 'Never visited', Primary_Reason: p.Primary_Reason });
+      }
+    }
+
+    upcoming.sort(function (a, b) { return a.Appointment_Date < b.Appointment_Date ? -1 : 1; });
+    overdue.sort(function (a, b) { return a.Appointment_Date > b.Appointment_Date ? -1 : 1; });
+    missed.sort(function (a, b) { return a.Appointment_Date > b.Appointment_Date ? -1 : 1; });
+    return { referenceDate: refDate, tomorrowDate: tomorrow, today: today, tomorrow: tomorrowL, upcoming: upcoming, overdue: overdue, missed: missed, noRecentVisits: noRecent };
+  }
+
+  function getPaymentsAndDuesOverview() {
+    if (!_snap) return null;
+    var duesList = [], advancesList = [], totalDuesP = 0, totalAdvP = 0;
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var pt = _snap.patients[i], sum = computeFinancialSummary(pt.Patient_ID);
+      if (toPaise(sum.outstandingDues) > 0) {
+        totalDuesP += toPaise(sum.outstandingDues);
+        duesList.push({
+          patientId: pt.Patient_ID, patientName: pt.Patient_Name, phoneNumber: pt.Phone_Number, feeType: pt.Fee_Type,
+          outstandingDues: sum.outstandingDues, availableAdvance: sum.availableAdvance, unpaidCount: sum.unpaidCharges.length,
+          oldestDueDate: sum.unpaidCharges.length ? sum.unpaidCharges[0].Charge_Date : ''
+        });
+      }
+      if (toPaise(sum.availableAdvance) > 0) {
+        totalAdvP += toPaise(sum.availableAdvance);
+        advancesList.push({
+          patientId: pt.Patient_ID, patientName: pt.Patient_Name, phoneNumber: pt.Phone_Number,
+          availableAdvance: sum.availableAdvance, totalDeposited: sum.totalAdvanceDeposits, totalUsed: sum.totalAdvanceUsed
+        });
+      }
+    }
+    duesList.sort(function (a, b) { return b.outstandingDues - a.outstandingDues; });
+    advancesList.sort(function (a, b) { return b.availableAdvance - a.availableAdvance; });
+
+    var todayCollectedP = 0;
+    for (var t = 0; t < _snap.payments.length; t++) {
+      var tx = _snap.payments[t];
+      if (tx.Transaction_Date === _snap.today && tx.Correction_Status !== 'Voided' && (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit')) {
+        todayCollectedP += toPaise(tx.Amount);
+      }
+    }
+    var recentTx = _snap.payments.slice().reverse().slice(0, 100).map(function (tx) {
+      var pt = _byPt.ptMap[tx.Patient_ID] || {};
+      return {
+        Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Transaction_Date: tx.Transaction_Date, Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
+        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
+      };
+    });
+    return {
+      totals: { totalOutstandingDues: fromPaise(totalDuesP), totalAvailableAdvances: fromPaise(totalAdvP), todayCollected: fromPaise(todayCollectedP), patientsWithDuesCount: duesList.length },
+      duesList: duesList, advancesList: advancesList, recentTransactions: recentTx
+    };
+  }
+
+  function getDashboardSummary(dateStr) {
+    if (!_snap) return null;
+    var date = dateStr || _snap.today;
+    var upcomingEnd = addDays(date, 7);
+    var board = getDailyAttendanceBoard(date);
+    var activePatients = 0;
+    for (var i = 0; i < _snap.patients.length; i++) if (_snap.patients[i].Patient_Status === 'Active') activePatients++;
+
+    var directP = 0, advP = 0, refP = 0, modeP = {};
+    for (var t = 0; t < _snap.payments.length; t++) {
+      var tx = _snap.payments[t];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      var amtP = toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+    }
+    var duesP = 0;
+    for (var c = 0; c < _snap.charges.length; c++) if (_snap.charges[c].Charge_Status !== 'Cancelled') duesP += toPaise(_snap.charges[c].Remaining_Due);
+
+    var upcoming = 0, overdue = 0;
+    for (var a = 0; a < _snap.appointments.length; a++) {
+      var ap = _snap.appointments[a];
+      if (ap.Appointment_Status !== 'Scheduled') continue;
+      if (ap.Appointment_Date > date && ap.Appointment_Date <= upcomingEnd) upcoming++;
+      else if (ap.Appointment_Date < date) overdue++;
+    }
+    var modes = {};
+    for (var m = 0; m < PAYMENT_MODES.length; m++) modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
+
+    return {
+      date: date, totalRegisteredPatients: _snap.patients.length, activePatients: activePatients,
+      newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
+      totalScheduledToday: board.summary.totalScheduled, presentToday: board.summary.present,
+      absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
+      todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
+      todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
+      outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
+      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 12)
+    };
+  }
+
+  function getDailyReport(dateStr) {
+    if (!_snap) return null;
+    var date = dateStr || _snap.today;
+    var board = getDailyAttendanceBoard(date);
+    var chgP = 0, newDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {};
+    for (var c = 0; c < _snap.charges.length; c++) {
+      var ch = _snap.charges[c];
+      if (ch.Charge_Status !== 'Cancelled' && ch.Charge_Date === date) {
+        chgP += toPaise(ch.Net_Amount);
+        newDuesP += toPaise(ch.Remaining_Due);
+      }
+    }
+    for (var p = 0; p < _snap.payments.length; p++) {
+      var tx = _snap.payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      var amtP = toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+    }
+    var modes = {};
+    for (var m = 0; m < PAYMENT_MODES.length; m++) modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
+    return {
+      date: date,
+      counts: {
+        totalScheduled: board.summary.totalScheduled, present: board.summary.present, absent: board.summary.absent,
+        pending: board.summary.pending, walkIns: board.summary.walkIns, newPatients: board.summary.newPatientsPresent, existingPatients: board.summary.existingPatientsPresent
+      },
+      financials: {
+        totalCollected: fromPaise(directP + advP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
+        refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP), paymentModesBreakdown: modes
+      },
+      presentPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Present'; }),
+      absentPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Absent'; }),
+      pendingPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Pending'; })
+    };
+  }
+
+  function getMonthlyReport(params) {
+    if (!_snap) return null;
+    var start, end, label;
+    if (params && params.startDate && params.endDate) {
+      start = params.startDate; end = params.endDate; label = start + ' to ' + end;
+    } else {
+      var ym = (params && params.yearMonth) || _snap.currentMonth;
+      var parts = ym.split('-').map(Number);
+      var lastDay = new Date(Date.UTC(parts[0], parts[1], 0, 12, 0, 0)).getUTCDate();
+      start = ym + '-01'; end = ym + '-' + String(lastDay).padStart(2, '0'); label = ym;
+    }
+
+    var completed = [], active = [];
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var pt = _snap.patients[i];
+      if (pt.Patient_Status === 'Completed') completed.push(pt);
+      else if (pt.Patient_Status === 'Active') active.push(pt);
+    }
+
+    var totalPresent = 0, totalAbsent = 0, uniq = {}, newPts = {}, existPts = {};
+    for (var a = 0; a < _snap.attendance.length; a++) {
+      var att = _snap.attendance[a];
+      if (att.Visit_Date < start || att.Visit_Date > end) continue;
+      if (att.Attendance_Status === 'Present') {
+        totalPresent++; uniq[att.Patient_ID] = true;
+        var ptObj = _byPt.ptMap[att.Patient_ID];
+        if (att.Visit_Type === 'New' || (ptObj && ptObj.First_Visit_Date >= start && ptObj.First_Visit_Date <= end)) newPts[att.Patient_ID] = true;
+        else existPts[att.Patient_ID] = true;
+      } else if (att.Attendance_Status === 'Absent') totalAbsent++;
+    }
+    for (var nid in newPts) if (newPts.hasOwnProperty(nid)) delete existPts[nid];
+
+    var directP = 0, advP = 0, refP = 0, modeP = {};
+    for (var p = 0; p < _snap.payments.length; p++) {
+      var tx = _snap.payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date < start || tx.Transaction_Date > end) continue;
+      var amtP = toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
+      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+    }
+    var chgP = 0, perRecP = 0, totRecP = 0, advUtilP = 0;
+    for (var c = 0; c < _snap.charges.length; c++) {
+      var ch = _snap.charges[c];
+      if (ch.Charge_Status === 'Cancelled') continue;
+      totRecP += toPaise(ch.Remaining_Due);
+      if (ch.Charge_Date >= start && ch.Charge_Date <= end) { chgP += toPaise(ch.Net_Amount); perRecP += toPaise(ch.Remaining_Due); }
+    }
+    for (var al = 0; al < _snap.allocations.length; al++) {
+      var alloc = _snap.allocations[al];
+      var ad = String(alloc.Created_At || '').substring(0, 10);
+      if (alloc.Source_Type === 'Advance Credit' && ad >= start && ad <= end) advUtilP += toPaise(alloc.Amount);
+    }
+
+    return {
+      range: { startDate: start, endDate: end, label: label },
+      attendance: {
+        totalVisits: totalPresent, uniquePatients: Object.keys(uniq).length,
+        newPatients: Object.keys(newPts).length, existingPatients: Object.keys(existPts).length,
+        totalAttendance: totalPresent, totalAbsences: totalAbsent
+      },
+      financials: {
+        moneyCollected: fromPaise(directP + advP), directPaymentsCollected: fromPaise(directP),
+        advanceDeposits: fromPaise(advP), advanceUtilized: fromPaise(advUtilP),
+        chargesGenerated: fromPaise(chgP), outstandingReceivablesInPeriod: fromPaise(perRecP),
+        totalClinicOutstandingDues: fromPaise(totRecP), refunds: fromPaise(refP),
+        cashCollection: fromPaise(modeP.Cash || 0), upiCollection: fromPaise(modeP.UPI || 0)
+      },
+      treatmentStatus: { completedTreatmentCount: completed.length, activePatientsCount: active.length, completedPatients: completed, activePatients: active }
+    };
+  }
+
+  return {
+    setSnapshot: setSnapshot,
+    hasSnapshot: hasSnapshot,
+    getSnapshot: getSnapshot,
+    searchPatients: searchPatients,
+    checkDuplicatePatient: checkDuplicatePatient,
+    getPatientProfile: getPatientProfile,
+    getDailyAttendanceBoard: getDailyAttendanceBoard,
+    getAttendanceBillingPreview: getAttendanceBillingPreview,
+    getFollowupsDashboard: getFollowupsDashboard,
+    getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
+    getDashboardSummary: getDashboardSummary,
+    getDailyReport: getDailyReport,
+    getMonthlyReport: getMonthlyReport
+  };
+})();
 </script>

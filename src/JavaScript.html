@@ -126,6 +126,9 @@ var App = (function () {
     }
     return callRawGas('apiRpc', _authToken, fnName, args).then(function (res) {
       if (res && res.ok) {
+        if (res.snapshot) {
+          Store.setSnapshot(res.snapshot);
+        }
         return res.data;
       }
       var msg = (res && res.error) ? res.error : 'Operation failed. Please try again.';
@@ -174,6 +177,31 @@ var App = (function () {
     toggleMobileSidebar(false);
   }
 
+  var _syncTimer = null;
+
+  function syncNow(quiet) {
+    if (!state.configured || !_authToken) return;
+    var btn = document.getElementById('syncBtn');
+    if (btn && !quiet) btn.disabled = true;
+    callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', []).then(function (res) {
+      if (btn) btn.disabled = false;
+      if (res && res.ok && res.data) {
+        Store.setSnapshot(res.data);
+        invalidateViewCache();
+        if (!quiet) toast('Synced latest records from Google Sheets.', 'success');
+        if (state.page === 'dashboard') loadDashboard();
+        else if (state.page === 'patients') loadPatients();
+        else if (state.page === 'attendance') loadAttendance();
+        else if (state.page === 'followups') loadFollowups();
+        else if (state.page === 'payments') loadPayments();
+        else if (state.page === 'reports') loadReports();
+        else if (state.page === 'profile' && state.selectedPatientId) openProfile(state.selectedPatientId);
+      }
+    }, function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
   function applyBootstrapData(data) {
     state.user = data.user;
     state.settings = data.settings || {};
@@ -187,6 +215,7 @@ var App = (function () {
     state.reportMonth = data.currentMonth;
     state.configured = data.configured;
     state.dbStatus = data.dbStatus;
+    Store.setSnapshot(data.snapshot || null);
 
     document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
     document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
@@ -203,6 +232,8 @@ var App = (function () {
       }
       renderDashboardFromData(data.dashboard);
     }
+    if (_syncTimer) clearInterval(_syncTimer);
+    _syncTimer = setInterval(function () { syncNow(true); }, 60000);
     UI.refreshIcons();
   }
 
@@ -355,6 +386,45 @@ var App = (function () {
     var dropdown = document.getElementById('globalSearchDropdown');
     var timer = null;
 
+    function renderSearchRes(res, q) {
+      if (!res.items || res.items.length === 0) {
+        dropdown.innerHTML =
+          '<div style="padding:18px 14px;text-align:center;">' +
+            '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No patient found for "' + UI.esc(q) + '"</div>' +
+            '<div class="help-text" style="margin-bottom:10px;">Check spelling or phone digits, or register a new patient.</div>' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'register\')">+ Register New Patient</button>' +
+          '</div>';
+        dropdown.classList.add('open');
+        return;
+      }
+      dropdown.innerHTML =
+        '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
+        res.items.map(function (pt) {
+          return (
+            '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
+              '<div style="min-width:0;">' +
+                '<div class="search-result-title">' +
+                  '<span>' + UI.esc(pt.Patient_Name) + '</span>' +
+                  '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
+                '</div>' +
+                '<div class="search-result-meta">' +
+                  UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
+                '</div>' +
+              '</div>' +
+              '<div class="search-result-right">' +
+                (Number(pt.Outstanding_Dues) > 0
+                  ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
+                  : (Number(pt.Available_Advance) > 0
+                    ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
+                    : UI.statusBadge(pt.Patient_Status))) +
+                '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      dropdown.classList.add('open');
+    }
+
     input.addEventListener('input', function () {
       clearTimeout(timer);
       var q = input.value.trim();
@@ -363,47 +433,16 @@ var App = (function () {
         dropdown.innerHTML = '';
         return;
       }
+      if (Store.hasSnapshot()) {
+        renderSearchRes(Store.searchPatients(q, { page: 1, pageSize: 8 }), q);
+        return;
+      }
       timer = setTimeout(function () {
         if (!state.configured) return;
         callApi('apiSearchPatients', q, { page: 1, pageSize: 8 }).then(function (res) {
-          if (!res.items || res.items.length === 0) {
-            dropdown.innerHTML =
-              '<div style="padding:18px 14px;text-align:center;">' +
-                '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No patient found for "' + UI.esc(q) + '"</div>' +
-                '<div class="help-text" style="margin-bottom:10px;">Check spelling or phone digits, or register a new patient.</div>' +
-                '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'register\')">+ Register New Patient</button>' +
-              '</div>';
-            dropdown.classList.add('open');
-            return;
-          }
-          dropdown.innerHTML =
-            '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
-            res.items.map(function (pt) {
-              return (
-                '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
-                  '<div style="min-width:0;">' +
-                    '<div class="search-result-title">' +
-                      '<span>' + UI.esc(pt.Patient_Name) + '</span>' +
-                      '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
-                    '</div>' +
-                    '<div class="search-result-meta">' +
-                      UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
-                    '</div>' +
-                  '</div>' +
-                  '<div class="search-result-right">' +
-                    (Number(pt.Outstanding_Dues) > 0
-                      ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
-                      : (Number(pt.Available_Advance) > 0
-                        ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
-                        : UI.statusBadge(pt.Patient_Status))) +
-                    '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
-                  '</div>' +
-                '</div>'
-              );
-            }).join('');
-          dropdown.classList.add('open');
+          renderSearchRes(res, q);
         });
-      }, 260);
+      }, 220);
     });
 
     document.addEventListener('click', function (e) {
@@ -421,6 +460,10 @@ var App = (function () {
 
   /* ================== 1. DASHBOARD ================== */
   function loadDashboard() {
+    if (Store.hasSnapshot()) {
+      renderDashboardFromData(Store.getDashboardSummary(state.dashboardDate));
+      return;
+    }
     var key = 'dashboard_' + state.dashboardDate;
     if (_viewCache[key]) renderDashboardFromData(_viewCache[key]);
     callApi('apiGetDashboard', state.dashboardDate).then(function (d) {
@@ -539,6 +582,15 @@ var App = (function () {
 
   /* ================== 2. PATIENTS DIRECTORY ================== */
   function loadPatients() {
+    if (Store.hasSnapshot()) {
+      renderPatientsList(Store.searchPatients(state.patientsQuery, {
+        status: state.patientsStatus,
+        feeType: state.patientsFeeType,
+        page: state.patientsPage,
+        pageSize: 30
+      }));
+      return;
+    }
     var key = 'patients_' + state.patientsQuery + '_' + state.patientsStatus + '_' + state.patientsFeeType + '_' + state.patientsPage;
     if (_viewCache[key]) renderPatientsList(_viewCache[key]);
     callApi('apiSearchPatients', state.patientsQuery, {
@@ -714,6 +766,10 @@ var App = (function () {
     var alt = document.getElementById('regAltPhone').value.trim();
     var name = document.getElementById('regName').value.trim();
     if (!phone && !alt && name.length < 3) return;
+    if (Store.hasSnapshot()) {
+      renderDuplicateWarningHtml('duplicateWarningBox', Store.checkDuplicatePatient(phone, alt, name));
+      return;
+    }
     callApi('apiCheckDuplicatePatient', phone, alt, name, '').then(function (res) {
       renderDuplicateWarningHtml('duplicateWarningBox', res);
     });
@@ -803,6 +859,11 @@ var App = (function () {
     if (tab) state.profileTab = tab;
     state.page = 'profile';
     updateChrome('patients', 'Patient Profile');
+    var localProf = Store.getPatientProfile(patientId);
+    if (localProf) {
+      renderPatientProfile(localProf);
+      return;
+    }
     callApi('apiGetPatientProfile', patientId).then(renderPatientProfile);
   }
 
@@ -1016,7 +1077,9 @@ var App = (function () {
   }
 
   function openEditPatientModal(patientId) {
-    callApi('apiGetPatientProfile', patientId).then(function (prof) {
+    var localProf = Store.getPatientProfile(patientId);
+    var pPromise = localProf ? Promise.resolve(localProf) : callApi('apiGetPatientProfile', patientId);
+    pPromise.then(function (prof) {
       var pt = prof.patient;
       var body =
         '<div class="form-grid">' +
@@ -1099,6 +1162,10 @@ var App = (function () {
   }
 
   function loadAttendance() {
+    if (Store.hasSnapshot()) {
+      renderAttendanceBoard(Store.getDailyAttendanceBoard(state.attendanceDate));
+      return;
+    }
     var key = 'attendance_' + state.attendanceDate;
     if (_viewCache[key]) renderAttendanceBoard(_viewCache[key]);
     callApi('apiGetDailyAttendance', state.attendanceDate).then(function (board) {
@@ -1206,7 +1273,10 @@ var App = (function () {
   }
 
   function openPresentModal(patientId, appointmentId, attendanceId, visitDate, isWalkIn) {
-    callApi('apiGetAttendanceBillingPreview', patientId, visitDate || state.today).then(function (prev) {
+    var targetDate = visitDate || state.today;
+    var localPrev = Store.getAttendanceBillingPreview(patientId, targetDate);
+    var pPromise = localPrev ? Promise.resolve(localPrev) : callApi('apiGetAttendanceBillingPreview', patientId, targetDate);
+    pPromise.then(function (prev) {
       var pt = prev.patient;
       var idempKey = UI.generateIdempotencyKey('ATT_PAY');
       var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
@@ -1496,7 +1566,10 @@ var App = (function () {
   function searchWalkInPatient(q) {
     var box = document.getElementById('wiSearchResults');
     if (q.trim().length < 2) { box.innerHTML = ''; return; }
-    callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 6 }).then(function (res) {
+    var pPromise = Store.hasSnapshot()
+      ? Promise.resolve(Store.searchPatients(q.trim(), { page: 1, pageSize: 6 }))
+      : callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 6 });
+    pPromise.then(function (res) {
       if (!res.items.length) {
         box.innerHTML = '<div class="help-text">No match found. Switch to "Quick Register New Walk-in" to register.</div>';
         return;
@@ -1541,6 +1614,10 @@ var App = (function () {
 
   /* ================== 6. FOLLOW-UPS ================== */
   function loadFollowups() {
+    if (Store.hasSnapshot()) {
+      renderFollowupsView(Store.getFollowupsDashboard(state.followupDate));
+      return;
+    }
     var key = 'followups_' + state.followupDate;
     if (_viewCache[key]) renderFollowupsView(_viewCache[key]);
     callApi('apiGetFollowups', state.followupDate).then(function (data) {
@@ -1723,7 +1800,10 @@ var App = (function () {
   function searchFollowupPatient(q) {
     var box = document.getElementById('sfSearchList');
     if (q.trim().length < 2) { box.innerHTML = ''; return; }
-    callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 6 }).then(function (res) {
+    var pPromise = Store.hasSnapshot()
+      ? Promise.resolve(Store.searchPatients(q.trim(), { page: 1, pageSize: 6 }))
+      : callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 6 });
+    pPromise.then(function (res) {
       box.innerHTML = res.items.map(function (pt) {
         return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;">' +
           '<div><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.Patient_ID) + ')</div>' +
@@ -1735,6 +1815,10 @@ var App = (function () {
 
   /* ================== 7. PAYMENTS & DUES ================== */
   function loadPayments() {
+    if (Store.hasSnapshot()) {
+      renderPaymentsView(Store.getPaymentsAndDuesOverview());
+      return;
+    }
     var key = 'payments_overview';
     if (_viewCache[key]) renderPaymentsView(_viewCache[key]);
     callApi('apiGetPaymentsOverview', {}).then(function (data) {
@@ -1751,7 +1835,7 @@ var App = (function () {
     if (state.paymentsTab === 'dues') {
       tabHtml = data.duesList.length === 0
         ? UI.emptyState('check-circle', 'No outstanding dues', 'All patient charges are settled.')
-        : '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>Fee Type</th><th>Unpaid Charges</th><th>Oldest Due</th><th>Available Advance</th><th>Outstanding Due</th><th>Action</th></tr></thead><tbody>' +
+        : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Fee Type</th><th>Unpaid Charges</th><th>Oldest Due</th><th>Available Advance</th><th>Outstanding Due</th><th>Action</th></tr></thead><tbody>' +
           data.duesList.map(function (d) {
             return '<tr>' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(d.patientName) + '</a><div class="help-text">' + UI.esc(d.patientId) + ' • ' + UI.esc(d.phoneNumber || 'No phone') + '</div></td>' +
@@ -1762,11 +1846,23 @@ var App = (function () {
               '<td class="mono"><strong style="color:var(--danger);">' + UI.money(d.outstandingDues) + '</strong></td>' +
               '<td><button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button></td>' +
             '</tr>';
-          }).join('') + '</tbody></table></div>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="mobile-cards">' +
+          data.duesList.map(function (d) {
+            return '<div class="mobile-card">' +
+              '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+                '<div onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')"><strong>' + UI.esc(d.patientName) + '</strong> <span class="badge badge-navy">' + UI.esc(d.patientId) + '</span>' +
+                '<div class="help-text">' + UI.esc(d.phoneNumber || 'No phone') + ' • ' + UI.esc(d.feeType) + '</div></div>' +
+                '<span class="badge badge-danger">' + UI.money(d.outstandingDues) + '</span>' +
+              '</div>' +
+              '<div class="help-text">Unpaid: ' + d.unpaidCount + ' • Oldest: ' + UI.esc(d.oldestDueDate) + ' • Adv: ' + UI.money(d.availableAdvance) + '</div>' +
+              '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button>' +
+            '</div>';
+          }).join('') + '</div>';
     } else if (state.paymentsTab === 'advances') {
       tabHtml = data.advancesList.length === 0
         ? UI.emptyState('wallet', 'No active advance balances', 'Advance deposits will appear here.')
-        : '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>Total Deposited</th><th>Advance Used</th><th>Remaining Advance</th><th>Action</th></tr></thead><tbody>' +
+        : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Total Deposited</th><th>Advance Used</th><th>Remaining Advance</th><th>Action</th></tr></thead><tbody>' +
           data.advancesList.map(function (a) {
             return '<tr>' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(a.patientId) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(a.patientName) + '</a><div class="help-text">' + UI.esc(a.patientId) + '</div></td>' +
@@ -1775,23 +1871,48 @@ var App = (function () {
               '<td class="mono"><strong style="color:var(--teal);">' + UI.money(a.availableAdvance) + '</strong></td>' +
               '<td><button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(a.patientId) + '\', \'Advance Deposit\')">Add Deposit</button></td>' +
             '</tr>';
-          }).join('') + '</tbody></table></div>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="mobile-cards">' +
+          data.advancesList.map(function (a) {
+            return '<div class="mobile-card">' +
+              '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+                '<div onclick="App.openProfile(\'' + UI.esc(a.patientId) + '\', \'payments\')"><strong>' + UI.esc(a.patientName) + '</strong> <span class="badge badge-navy">' + UI.esc(a.patientId) + '</span></div>' +
+                '<span class="badge badge-teal">' + UI.money(a.availableAdvance) + '</span>' +
+              '</div>' +
+              '<div class="help-text">Deposited: ' + UI.money(a.totalDeposited) + ' • Used: ' + UI.money(a.totalUsed) + '</div>' +
+              '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(a.patientId) + '\', \'Advance Deposit\')">Add Deposit</button>' +
+            '</div>';
+          }).join('') + '</div>';
     } else if (state.paymentsTab === 'ledger') {
       var isAdminUser = state.user && state.user.isAdmin;
       tabHtml = data.recentTransactions.length === 0
         ? UI.emptyState('receipt', 'No transactions yet', 'Recorded payments, advance deposits, and refunds appear here.')
-        : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>Patient</th><th>Type</th><th>Mode</th><th>Amount</th><th>Notes</th>' + (isAdminUser ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
+        : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>Patient</th><th>Type</th><th>Mode</th><th>Amount</th><th>Notes</th>' + (isAdminUser ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
           data.recentTransactions.map(function (tx) {
-            return '<tr><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
+            var isVoid = tx.Correction_Status === 'Voided';
+            return '<tr style="' + (isVoid ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
               '<td class="mono">' + UI.esc(tx.Transaction_ID) + '</td>' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(tx.Patient_ID) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(tx.Patient_Name) + '</a></td>' +
               '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
               '<td>' + UI.esc(tx.Payment_Mode) + '</td>' +
               '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
               '<td>' + UI.esc(tx.Notes || '—') + '</td>' +
-              (isAdminUser ? '<td><button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void</button></td>' : '') +
+              (isAdminUser ? '<td>' + (!isVoid ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void</button>' : 'Voided') + '</td>' : '') +
             '</tr>';
-          }).join('') + '</tbody></table></div>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="mobile-cards">' +
+          data.recentTransactions.map(function (tx) {
+            var isVoid = tx.Correction_Status === 'Voided';
+            return '<div class="mobile-card" style="' + (isVoid ? 'opacity:0.55;' : '') + '">' +
+              '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+                '<div onclick="App.openProfile(\'' + UI.esc(tx.Patient_ID) + '\', \'payments\')"><strong>' + UI.esc(tx.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(tx.Transaction_ID) + '</span>' +
+                '<div class="help-text">' + UI.esc(tx.Transaction_Date) + ' • ' + UI.esc(tx.Transaction_Type) + ' (' + UI.esc(tx.Payment_Mode) + ')</div></div>' +
+                '<strong class="mono">' + UI.money(tx.Amount) + '</strong>' +
+              '</div>' +
+              (tx.Notes ? '<div class="help-text">' + UI.esc(tx.Notes) + '</div>' : '') +
+              (isAdminUser && !isVoid ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void Transaction</button>' : '') +
+            '</div>';
+          }).join('') + '</div>';
     }
 
     document.getElementById('mainContent').innerHTML =
@@ -1863,7 +1984,10 @@ var App = (function () {
   function searchPayModalPatient(q) {
     var box = document.getElementById('payPatientSuggestions');
     if (q.trim().length < 2) { box.innerHTML = ''; return; }
-    callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 5 }).then(function (res) {
+    var pPromise = Store.hasSnapshot()
+      ? Promise.resolve(Store.searchPatients(q.trim(), { page: 1, pageSize: 5 }))
+      : callApi('apiSearchPatients', q.trim(), { page: 1, pageSize: 5 });
+    pPromise.then(function (res) {
       box.innerHTML = res.items.map(function (pt) {
         return '<button type="button" class="btn btn-secondary btn-sm" style="margin:2px;" onclick="App.selectPayModalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
           UI.esc(pt.Patient_Name) + ' (' + UI.esc(pt.Patient_ID) + ') • Due ' + UI.money(pt.Outstanding_Dues) + '</button>';
@@ -1880,7 +2004,9 @@ var App = (function () {
   function loadPayModalPatientInfo(pid) {
     var clean = (pid || '').trim();
     if (!clean) return;
-    callApi('apiGetPatientProfile', clean).then(function (prof) {
+    var localProf = Store.getPatientProfile(clean);
+    var pPromise = localProf ? Promise.resolve(localProf) : callApi('apiGetPatientProfile', clean);
+    pPromise.then(function (prof) {
       var fin = prof.financialSummary;
       document.getElementById('payPatientLedgerInfo').innerHTML =
         '<div class="alert alert-info" style="margin-bottom:0;"><div><strong>' + UI.esc(prof.patient.Patient_Name) + '</strong> (' + UI.esc(prof.patient.Fee_Type) + ') • Outstanding Dues: <strong>' + UI.money(fin.outstandingDues) + '</strong> • Available Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong></div></div>';
@@ -2184,11 +2310,13 @@ var App = (function () {
   /* ================== 8. REPORTS ================== */
   function loadReports() {
     if (state.reportsTab === 'daily') {
+      if (Store.hasSnapshot()) { renderDailyReport(Store.getDailyReport(state.reportDate)); return; }
       callApi('apiGetDailyReport', state.reportDate).then(renderDailyReport);
     } else {
       var params = (state.reportStartDate && state.reportEndDate)
         ? { startDate: state.reportStartDate, endDate: state.reportEndDate }
         : { yearMonth: state.reportMonth };
+      if (Store.hasSnapshot()) { renderMonthlyReport(Store.getMonthlyReport(params)); return; }
       callApi('apiGetMonthlyReport', params).then(renderMonthlyReport);
     }
   }
@@ -2347,7 +2475,18 @@ var App = (function () {
 
   /* ================== 9. SETTINGS & BACKUP ================== */
   function loadSettings() {
-    callApi('apiGetSettings').then(renderSettingsView);
+    var snap = Store.getSnapshot();
+    if (snap && snap.settings && snap.dbStatus) {
+      renderSettingsView({
+        spreadsheetId: '',
+        validation: snap.dbStatus,
+        settingsList: snap.settingsList || [],
+        settingsMap: snap.settings
+      });
+    }
+    callApi('apiGetSettings').then(function (res) {
+      if (state.page === 'settings') renderSettingsView(res);
+    });
   }
 
   function renderSettingsView(res) {
@@ -2521,6 +2660,7 @@ var App = (function () {
 
   return {
     navigate: navigate,
+    syncNow: syncNow,
     submitUnlock: submitUnlock,
     lockClinic: lockClinic,
     toggleMobileSidebar: toggleMobileSidebar,
