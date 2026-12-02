@@ -72,6 +72,13 @@ jobs:
         if: steps.check_secrets.outputs.configured == 'true'
         run: clasp push --force
 
-      - name: Create new Apps Script deployment version
+      - name: Update existing Apps Script deployment (or create new)
         if: steps.check_secrets.outputs.configured == 'true'
-        run: clasp deploy --description "GitHub Actions deploy ${{ github.sha }}"
+        env:
+          DEPLOYMENT_ID: ${{ secrets.APPS_SCRIPT_DEPLOYMENT_ID }}
+        run: |
+          if [ -n "$DEPLOYMENT_ID" ]; then
+            clasp redeploy "$DEPLOYMENT_ID" -d "GitHub Actions deploy ${{ github.sha }}"
+          else
+            clasp deploy --description "GitHub Actions deploy ${{ github.sha }}"
+          fi
