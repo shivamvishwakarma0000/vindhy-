@@ -1,0 +1,21 @@
+# Local clasp credentials and project binding (never commit real IDs or tokens)
+.clasp.json
+.clasprc.json
+~/.clasprc.json
+
+# Node / OS / Editor artifacts
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local environment & test outputs
+.env
+.env.local
+*.local.json
+backups/
+exports/
+*.csv
+tmp/

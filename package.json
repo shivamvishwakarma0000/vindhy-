@@ -1,0 +1,22 @@
+{
+  "name": "vindhy-clinic-management",
+  "version": "1.0.0",
+  "description": "Vindhy Physiotherapy & Rehab Center - Patient Registration, Attendance, Follow-up & Payment Management System (Google Apps Script + Google Sheets)",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:verbose": "node --test --test-reporter=spec tests/*.test.js",
+    "preview": "node scripts/local-preview.js",
+    "lint:syntax": "node -e \"const fs=require('fs'),vm=require('vm');for(const f of fs.readdirSync('src').filter(x=>x.endsWith('.gs'))){new vm.Script(fs.readFileSync('src/'+f,'utf8'),{filename:f});console.log('OK',f);}\""
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "physiotherapy",
+    "clinic-management",
+    "google-apps-script",
+    "google-sheets",
+    "clasp"
+  ]
+}

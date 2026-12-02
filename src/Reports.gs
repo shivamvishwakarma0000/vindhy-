@@ -1,0 +1,475 @@
+/**
+ * Reports.gs
+ * Live dashboard KPIs, daily reports, monthly/date-range reports, and CSV exports.
+ * Clearly separates money collected, charges generated, outstanding receivables,
+ * advance deposits, and refunds.
+ */
+
+var ReportsService = (function () {
+  function initPaymentModesMap() {
+    var map = {};
+    for (var i = 0; i < CONFIG.ENUMS.PAYMENT_MODES.length; i++) {
+      map[CONFIG.ENUMS.PAYMENT_MODES[i]] = 0;
+    }
+    return map;
+  }
+
+  function getDashboardSummary(dateStr) {
+    Security.requirePermission('dashboard.read');
+    var date = Validation.assertOptionalDate(dateStr, 'Date') || Validation.todayIST();
+    var upcomingEnd = Validation.addDaysIST(date, 7);
+
+    var patients = Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
+    var appointments = Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS);
+    var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+
+    var totalRegistered = patients.length;
+    var activePatients = 0;
+    for (var p = 0; p < patients.length; p++) {
+      if (patients[p].Patient_Status === 'Active') activePatients++;
+    }
+
+    var board = AttendanceService.getDailyAttendanceBoard(date);
+
+    // Selected date collections (Payment + Advance Deposit, excluding Refunds & Voided)
+    var directCollectedPaise = 0;
+    var advanceCollectedPaise = 0;
+    var refundsPaise = 0;
+    var modePaise = {};
+
+    for (var t = 0; t < payments.length; t++) {
+      var tx = payments[t];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      var amtP = Validation.toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') {
+        directCollectedPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advanceCollectedPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refundsPaise += amtP;
+      }
+    }
+
+    var totalOutstandingDuesPaise = 0;
+    for (var c = 0; c < charges.length; c++) {
+      if (charges[c].Charge_Status !== 'Cancelled') {
+        totalOutstandingDuesPaise += Validation.toPaise(charges[c].Remaining_Due);
+      }
+    }
+
+    // Upcoming & overdue follow-ups relative to `date`
+    var upcomingFollowups = 0;
+    var overdueFollowups = 0;
+    for (var a = 0; a < appointments.length; a++) {
+      var ap = appointments[a];
+      if (ap.Appointment_Status !== 'Scheduled') continue;
+      if (ap.Appointment_Date > date && ap.Appointment_Date <= upcomingEnd) {
+        upcomingFollowups++;
+      } else if (ap.Appointment_Date < date) {
+        overdueFollowups++;
+      }
+    }
+
+    var modeBreakdown = initPaymentModesMap();
+    for (var mk in modePaise) {
+      if (modePaise.hasOwnProperty(mk)) {
+        modeBreakdown[mk] = Validation.fromPaise(modePaise[mk]);
+      }
+    }
+
+    return {
+      date: date,
+      totalRegisteredPatients: totalRegistered,
+      activePatients: activePatients,
+      newPatientsToday: board.summary.newPatientsPresent,
+      existingPatientsToday: board.summary.existingPatientsPresent,
+      totalScheduledToday: board.summary.totalScheduled,
+      presentToday: board.summary.present,
+      absentToday: board.summary.absent,
+      pendingAttendance: board.summary.pending,
+      walkInsToday: board.summary.walkIns,
+      todayPaymentCollection: Validation.fromPaise(directCollectedPaise + advanceCollectedPaise),
+      todayDirectPayments: Validation.fromPaise(directCollectedPaise),
+      todayAdvanceDeposits: Validation.fromPaise(advanceCollectedPaise),
+      todayRefunds: Validation.fromPaise(refundsPaise),
+      outstandingPatientDues: Validation.fromPaise(totalOutstandingDuesPaise),
+      upcomingFollowups: upcomingFollowups,
+      overdueFollowups: overdueFollowups,
+      paymentModesBreakdown: modeBreakdown,
+      todayScheduleRows: board.rows.slice(0, 12)
+    };
+  }
+
+  function getDailyReport(dateStr) {
+    Security.requirePermission('reports.read');
+    var date = Validation.assertValidDate(dateStr || Validation.todayIST(), 'Report Date');
+    var board = AttendanceService.getDailyAttendanceBoard(date);
+    var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+    var patientsMap = PatientsService.getAllPatientsMap();
+
+    var chargesGeneratedPaise = 0;
+    var newDuesPaise = 0;
+    var dayCharges = [];
+    for (var c = 0; c < charges.length; c++) {
+      var ch = charges[c];
+      if (ch.Charge_Status === 'Cancelled' || ch.Charge_Date !== date) continue;
+      chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
+      newDuesPaise += Validation.toPaise(ch.Remaining_Due);
+      dayCharges.push(ch);
+    }
+
+    var directCollectedPaise = 0;
+    var advanceDepositsPaise = 0;
+    var refundsPaise = 0;
+    var modePaise = {};
+    var dayTransactions = [];
+
+    for (var p = 0; p < payments.length; p++) {
+      var tx = payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      var amtP = Validation.toPaise(tx.Amount);
+      var pt = patientsMap[tx.Patient_ID] || {};
+      if (tx.Transaction_Type === 'Payment') {
+        directCollectedPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advanceDepositsPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refundsPaise += amtP;
+      }
+      dayTransactions.push({
+        Transaction_ID: tx.Transaction_ID,
+        Patient_ID: tx.Patient_ID,
+        Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Transaction_Type: tx.Transaction_Type,
+        Amount: Validation.roundMoney(tx.Amount),
+        Payment_Mode: tx.Payment_Mode,
+        Notes: tx.Notes || ''
+      });
+    }
+
+    var modeBreakdown = initPaymentModesMap();
+    for (var m in modePaise) {
+      if (modePaise.hasOwnProperty(m)) {
+        modeBreakdown[m] = Validation.fromPaise(modePaise[m]);
+      }
+    }
+
+    var presentPatients = board.rows.filter(function (r) { return r.Attendance_Status === 'Present'; });
+    var absentPatients = board.rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
+    var pendingPatients = board.rows.filter(function (r) { return r.Attendance_Status === 'Pending'; });
+
+    return {
+      date: date,
+      counts: {
+        totalScheduled: board.summary.totalScheduled,
+        present: board.summary.present,
+        absent: board.summary.absent,
+        pending: board.summary.pending,
+        walkIns: board.summary.walkIns,
+        newPatients: board.summary.newPatientsPresent,
+        existingPatients: board.summary.existingPatientsPresent
+      },
+      financials: {
+        totalCollected: Validation.fromPaise(directCollectedPaise + advanceDepositsPaise),
+        directPaymentsCollected: Validation.fromPaise(directCollectedPaise),
+        advanceDepositsCollected: Validation.fromPaise(advanceDepositsPaise),
+        refundsIssued: Validation.fromPaise(refundsPaise),
+        totalChargesGenerated: Validation.fromPaise(chargesGeneratedPaise),
+        newDues: Validation.fromPaise(newDuesPaise),
+        paymentModesBreakdown: modeBreakdown
+      },
+      presentPatients: presentPatients,
+      absentPatients: absentPatients,
+      pendingPatients: pendingPatients,
+      transactions: dayTransactions,
+      charges: dayCharges
+    };
+  }
+
+  function resolveDateRange_(params) {
+    var p = params || {};
+    if (p.startDate && p.endDate) {
+      var start = Validation.assertValidDate(p.startDate, 'Start date');
+      var end = Validation.assertValidDate(p.endDate, 'End date');
+      if (end < start) throw new Error('End date cannot be earlier than start date.');
+      return { startDate: start, endDate: end, label: start + ' to ' + end };
+    }
+    var ym = Validation.cleanText(p.yearMonth || Validation.monthKeyFromDate(Validation.todayIST()), 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) {
+      throw new Error('Month must be in YYYY-MM format.');
+    }
+    var parts = ym.split('-').map(Number);
+    var lastDayDate = new Date(Date.UTC(parts[0], parts[1], 0, 12, 0, 0));
+    var lastDay = String(lastDayDate.getUTCDate()).padStart(2, '0');
+    return {
+      startDate: ym + '-01',
+      endDate: ym + '-' + lastDay,
+      yearMonth: ym,
+      label: ym
+    };
+  }
+
+  function getMonthlyReport(params) {
+    Security.requirePermission('reports.read');
+    var range = resolveDateRange_(params);
+
+    var patients = Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
+    var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+    var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+
+    var ptMap = {};
+    var completedTreatmentPatients = [];
+    var activePatientsList = [];
+    for (var i = 0; i < patients.length; i++) {
+      var pt = patients[i];
+      ptMap[pt.Patient_ID] = pt;
+      if (pt.Patient_Status === 'Completed') {
+        completedTreatmentPatients.push({
+          Patient_ID: pt.Patient_ID,
+          Patient_Name: pt.Patient_Name,
+          Phone_Number: pt.Phone_Number,
+          Primary_Reason: pt.Primary_Reason,
+          First_Visit_Date: pt.First_Visit_Date
+        });
+      } else if (pt.Patient_Status === 'Active') {
+        activePatientsList.push({
+          Patient_ID: pt.Patient_ID,
+          Patient_Name: pt.Patient_Name,
+          Phone_Number: pt.Phone_Number,
+          Primary_Reason: pt.Primary_Reason,
+          Next_Followup_Date: pt.Next_Followup_Date
+        });
+      }
+    }
+
+    var totalPresent = 0;
+    var totalAbsent = 0;
+    var uniquePresentPatients = {};
+    var newPatientsInPeriod = {};
+    var existingPatientsInPeriod = {};
+
+    for (var a = 0; a < attendance.length; a++) {
+      var att = attendance[a];
+      if (att.Visit_Date < range.startDate || att.Visit_Date > range.endDate) continue;
+      if (att.Attendance_Status === 'Present') {
+        totalPresent++;
+        uniquePresentPatients[att.Patient_ID] = true;
+        var ptObj = ptMap[att.Patient_ID];
+        if (att.Visit_Type === 'New' || (ptObj && ptObj.First_Visit_Date >= range.startDate && ptObj.First_Visit_Date <= range.endDate)) {
+          newPatientsInPeriod[att.Patient_ID] = true;
+        } else {
+          existingPatientsInPeriod[att.Patient_ID] = true;
+        }
+      } else if (att.Attendance_Status === 'Absent') {
+        totalAbsent++;
+      }
+    }
+
+    // Ensure no patient is counted in both new and existing
+    for (var nid in newPatientsInPeriod) {
+      if (newPatientsInPeriod.hasOwnProperty(nid)) {
+        delete existingPatientsInPeriod[nid];
+      }
+    }
+
+    // Financial calculations separated cleanly:
+    // 1. Money collected (cash/UPI/etc. inflows)
+    // 2. Charges generated (earned billable fees)
+    // 3. Outstanding receivables
+    // 4. Advance deposits (separate liability until used)
+    // 5. Refunds
+    var directPaymentsPaise = 0;
+    var advanceDepositsPaise = 0;
+    var refundsPaise = 0;
+    var modePaise = {};
+
+    for (var p = 0; p < payments.length; p++) {
+      var tx = payments[p];
+      if (tx.Correction_Status === 'Voided') continue;
+      if (tx.Transaction_Date < range.startDate || tx.Transaction_Date > range.endDate) continue;
+      var amtP = Validation.toPaise(tx.Amount);
+      if (tx.Transaction_Type === 'Payment') {
+        directPaymentsPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advanceDepositsPaise += amtP;
+        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refundsPaise += amtP;
+      }
+    }
+
+    var chargesGeneratedPaise = 0;
+    var periodReceivablesPaise = 0;
+    var totalClinicOutstandingPaise = 0;
+
+    for (var c = 0; c < charges.length; c++) {
+      var ch = charges[c];
+      if (ch.Charge_Status === 'Cancelled') continue;
+      totalClinicOutstandingPaise += Validation.toPaise(ch.Remaining_Due);
+      if (ch.Charge_Date >= range.startDate && ch.Charge_Date <= range.endDate) {
+        chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
+        periodReceivablesPaise += Validation.toPaise(ch.Remaining_Due);
+      }
+    }
+
+    var advanceUtilizedPaise = 0;
+    for (var al = 0; al < allocations.length; al++) {
+      var alloc = allocations[al];
+      var allocDate = String(alloc.Created_At || '').substring(0, 10);
+      if (alloc.Source_Type === 'Advance Credit' && allocDate >= range.startDate && allocDate <= range.endDate) {
+        advanceUtilizedPaise += Validation.toPaise(alloc.Amount);
+      }
+    }
+
+    var modeBreakdown = initPaymentModesMap();
+    for (var mk in modePaise) {
+      if (modePaise.hasOwnProperty(mk)) {
+        modeBreakdown[mk] = Validation.fromPaise(modePaise[mk]);
+      }
+    }
+
+    return {
+      range: range,
+      attendance: {
+        totalVisits: totalPresent,
+        uniquePatients: Object.keys(uniquePresentPatients).length,
+        newPatients: Object.keys(newPatientsInPeriod).length,
+        existingPatients: Object.keys(existingPatientsInPeriod).length,
+        totalAttendance: totalPresent,
+        totalAbsences: totalAbsent
+      },
+      financials: {
+        moneyCollected: Validation.fromPaise(directPaymentsPaise + advanceDepositsPaise),
+        directPaymentsCollected: Validation.fromPaise(directPaymentsPaise),
+        advanceDeposits: Validation.fromPaise(advanceDepositsPaise),
+        advanceUtilized: Validation.fromPaise(advanceUtilizedPaise),
+        chargesGenerated: Validation.fromPaise(chargesGeneratedPaise),
+        outstandingReceivablesInPeriod: Validation.fromPaise(periodReceivablesPaise),
+        totalClinicOutstandingDues: Validation.fromPaise(totalClinicOutstandingPaise),
+        refunds: Validation.fromPaise(refundsPaise),
+        cashCollection: modeBreakdown.Cash || 0,
+        upiCollection: modeBreakdown.UPI || 0,
+        paymentModesBreakdown: modeBreakdown
+      },
+      treatmentStatus: {
+        completedTreatmentCount: completedTreatmentPatients.length,
+        activePatientsCount: activePatientsList.length,
+        completedPatients: completedTreatmentPatients,
+        activePatients: activePatientsList
+      }
+    };
+  }
+
+  function exportReportCsv(reportType, params) {
+    Security.requirePermission('reports.export');
+    var lines = [];
+    var filename = 'vindhy-report.csv';
+
+    if (reportType === 'daily') {
+      var dRep = getDailyReport(params && params.date);
+      filename = 'vindhy-daily-report-' + dRep.date + '.csv';
+      lines.push(['Daily Report', dRep.date].map(Validation.csvCell).join(','));
+      lines.push('');
+      lines.push(['Metric', 'Value'].map(Validation.csvCell).join(','));
+      lines.push(['Total Scheduled', dRep.counts.totalScheduled].map(Validation.csvCell).join(','));
+      lines.push(['Present', dRep.counts.present].map(Validation.csvCell).join(','));
+      lines.push(['Absent', dRep.counts.absent].map(Validation.csvCell).join(','));
+      lines.push(['Pending', dRep.counts.pending].map(Validation.csvCell).join(','));
+      lines.push(['Walk-ins', dRep.counts.walkIns].map(Validation.csvCell).join(','));
+      lines.push(['New Patients', dRep.counts.newPatients].map(Validation.csvCell).join(','));
+      lines.push(['Existing Patients', dRep.counts.existingPatients].map(Validation.csvCell).join(','));
+      lines.push(['Total Collected (INR)', dRep.financials.totalCollected].map(Validation.csvCell).join(','));
+      lines.push(['Direct Payments (INR)', dRep.financials.directPaymentsCollected].map(Validation.csvCell).join(','));
+      lines.push(['Advance Deposits (INR)', dRep.financials.advanceDepositsCollected].map(Validation.csvCell).join(','));
+      lines.push(['Total Charges Generated (INR)', dRep.financials.totalChargesGenerated].map(Validation.csvCell).join(','));
+      lines.push(['New Dues (INR)', dRep.financials.newDues].map(Validation.csvCell).join(','));
+      lines.push(['Refunds (INR)', dRep.financials.refundsIssued].map(Validation.csvCell).join(','));
+      lines.push('');
+      lines.push(['Attendance List', 'Patient ID', 'Patient Name', 'Phone', 'Status', 'New/Existing', 'Arrival Time', 'Notes'].map(Validation.csvCell).join(','));
+      var combined = dRep.presentPatients.concat(dRep.absentPatients, dRep.pendingPatients);
+      for (var i = 0; i < combined.length; i++) {
+        var r = combined[i];
+        lines.push([
+          'Attendance', r.Patient_ID, r.Patient_Name, r.Phone_Number, r.Attendance_Status, r.Visit_Type, r.Arrival_Time, r.Session_Notes
+        ].map(Validation.csvCell).join(','));
+      }
+      lines.push('');
+      lines.push(['Transactions', 'Transaction ID', 'Patient ID', 'Patient Name', 'Type', 'Mode', 'Amount (INR)', 'Notes'].map(Validation.csvCell).join(','));
+      for (var t = 0; t < dRep.transactions.length; t++) {
+        var tx = dRep.transactions[t];
+        lines.push([
+          'Transaction', tx.Transaction_ID, tx.Patient_ID, tx.Patient_Name, tx.Transaction_Type, tx.Payment_Mode, tx.Amount, tx.Notes
+        ].map(Validation.csvCell).join(','));
+      }
+    } else if (reportType === 'monthly') {
+      var mRep = getMonthlyReport(params);
+      filename = 'vindhy-monthly-report-' + mRep.range.label.replace(/\s+/g, '_') + '.csv';
+      lines.push(['Monthly / Date-Range Report', mRep.range.startDate + ' to ' + mRep.range.endDate].map(Validation.csvCell).join(','));
+      lines.push('');
+      lines.push(['Metric', 'Value'].map(Validation.csvCell).join(','));
+      lines.push(['Total Visits (Present)', mRep.attendance.totalVisits].map(Validation.csvCell).join(','));
+      lines.push(['Unique Patients', mRep.attendance.uniquePatients].map(Validation.csvCell).join(','));
+      lines.push(['New Patients', mRep.attendance.newPatients].map(Validation.csvCell).join(','));
+      lines.push(['Existing Patients', mRep.attendance.existingPatients].map(Validation.csvCell).join(','));
+      lines.push(['Total Absences', mRep.attendance.totalAbsences].map(Validation.csvCell).join(','));
+      lines.push(['Money Collected (INR)', mRep.financials.moneyCollected].map(Validation.csvCell).join(','));
+      lines.push(['Direct Payments (INR)', mRep.financials.directPaymentsCollected].map(Validation.csvCell).join(','));
+      lines.push(['Advance Deposits (INR)', mRep.financials.advanceDeposits].map(Validation.csvCell).join(','));
+      lines.push(['Advance Utilized (INR)', mRep.financials.advanceUtilized].map(Validation.csvCell).join(','));
+      lines.push(['Charges Generated (INR)', mRep.financials.chargesGenerated].map(Validation.csvCell).join(','));
+      lines.push(['Period Receivables (INR)', mRep.financials.outstandingReceivablesInPeriod].map(Validation.csvCell).join(','));
+      lines.push(['Total Clinic Outstanding Dues (INR)', mRep.financials.totalClinicOutstandingDues].map(Validation.csvCell).join(','));
+      lines.push(['Refunds (INR)', mRep.financials.refunds].map(Validation.csvCell).join(','));
+      lines.push(['Cash Collection (INR)', mRep.financials.cashCollection].map(Validation.csvCell).join(','));
+      lines.push(['UPI Collection (INR)', mRep.financials.upiCollection].map(Validation.csvCell).join(','));
+      lines.push(['Active Patients', mRep.treatmentStatus.activePatientsCount].map(Validation.csvCell).join(','));
+      lines.push(['Completed Treatment Patients', mRep.treatmentStatus.completedTreatmentCount].map(Validation.csvCell).join(','));
+    } else if (reportType === 'patient') {
+      var prof = PatientsService.getPatientProfile(params && params.patientId);
+      var pt = prof.patient;
+      filename = 'vindhy-patient-' + pt.Patient_ID + '.csv';
+      lines.push(['VINDHY PHYSIOTHERAPY AND REHAB CENTER - PATIENT SUMMARY'].map(Validation.csvCell).join(','));
+      lines.push(['Patient ID', pt.Patient_ID, 'Name', pt.Patient_Name, 'Phone', pt.Phone_Number].map(Validation.csvCell).join(','));
+      lines.push(['Status', pt.Patient_Status, 'Registration Date', pt.Registration_Date, 'First Visit', pt.First_Visit_Date].map(Validation.csvCell).join(','));
+      lines.push(['Fee Arrangement', pt.Fee_Type, 'Agreed Fee (INR)', pt.Agreed_Fee, 'Completed Sessions', prof.sessionStats.completedSessions].map(Validation.csvCell).join(','));
+      lines.push(['Total Charges (INR)', prof.financialSummary.totalCharges, 'Total Direct Payments (INR)', prof.financialSummary.totalDirectPayments, 'Outstanding Dues (INR)', prof.financialSummary.outstandingDues, 'Available Advance (INR)', prof.financialSummary.availableAdvance].map(Validation.csvCell).join(','));
+      lines.push('');
+      lines.push(['Attendance History', 'Date', 'Status', 'Visit Type', 'Session #', 'Notes'].map(Validation.csvCell).join(','));
+      for (var ai = 0; ai < prof.attendanceHistory.length; ai++) {
+        var ah = prof.attendanceHistory[ai];
+        lines.push(['Attendance', ah.Visit_Date, ah.Attendance_Status, ah.Visit_Type, ah.Session_Number, ah.Session_Notes].map(Validation.csvCell).join(','));
+      }
+      lines.push('');
+      lines.push(['Transactions', 'Transaction ID', 'Date', 'Type', 'Mode', 'Amount (INR)', 'Notes'].map(Validation.csvCell).join(','));
+      for (var pi = 0; pi < prof.payments.length; pi++) {
+        var py = prof.payments[pi];
+        lines.push(['Payment', py.Transaction_ID, py.Transaction_Date, py.Transaction_Type, py.Payment_Mode, py.Amount, py.Notes].map(Validation.csvCell).join(','));
+      }
+    } else {
+      throw new Error('Unknown report export type: ' + reportType);
+    }
+
+    return {
+      filename: filename,
+      mimeType: 'text/csv;charset=utf-8;',
+      csvContent: lines.join('\r\n')
+    };
+  }
+
+  return {
+    getDashboardSummary: getDashboardSummary,
+    getDailyReport: getDailyReport,
+    getMonthlyReport: getMonthlyReport,
+    exportReportCsv: exportReportCsv
+  };
+})();

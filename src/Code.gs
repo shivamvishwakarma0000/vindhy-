@@ -1,0 +1,265 @@
+/**
+ * Code.gs
+ * Web App entry point (doGet) and secure server RPC endpoints called via google.script.run.
+ */
+
+function doGet(e) {
+  var template = HtmlService.createTemplateFromFile('Index');
+  template.appName = CONFIG.APP_NAME;
+  template.clinicName = CONFIG.CLINIC_NAME;
+  template.clinicTagline = CONFIG.CLINIC_TAGLINE;
+  return template
+    .evaluate()
+    .setTitle(CONFIG.APP_NAME + ' — ' + CONFIG.CLINIC_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5');
+}
+
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/**
+ * Central API wrapper enforcing authentication, permission validation, and safe error formatting.
+ */
+function executeApi_(permissionAction, fn) {
+  try {
+    if (permissionAction) {
+      Security.requirePermission(permissionAction);
+    }
+    var result = fn();
+    return { ok: true, data: result };
+  } catch (err) {
+    Logger.log('API Error [' + (permissionAction || 'public') + ']: ' + err.message + '\n' + (err.stack || ''));
+    return {
+      ok: false,
+      error: err && err.message ? err.message : 'An unexpected error occurred. Please try again.'
+    };
+  }
+}
+
+function apiGetBootstrapData(selectedDate) {
+  return executeApi_('app.bootstrap', function () {
+    var ctx = Security.getUserContext();
+    var configured = Database.isConfigured();
+    var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
+    var settings = SettingsService.getAllSettingsMapSafe();
+    var dashboard = configured && dbStatus.valid ? ReportsService.getDashboardSummary(selectedDate) : null;
+
+    return {
+      user: ctx,
+      configured: configured,
+      dbStatus: dbStatus,
+      today: Validation.todayIST(),
+      currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
+      settings: settings,
+      enums: CONFIG.ENUMS,
+      dashboard: dashboard
+    };
+  });
+}
+
+function apiSetSpreadsheetId(spreadsheetId) {
+  return executeApi_('database.setup', function () {
+    var conn = Database.setSpreadsheetId(spreadsheetId);
+    var setup = Database.setupDatabase();
+    return { connection: conn, setup: setup };
+  });
+}
+
+function apiRunSetupDatabase() {
+  return executeApi_('database.setup', function () {
+    return Database.setupDatabase();
+  });
+}
+
+function apiValidateDatabase() {
+  return executeApi_('database.setup', function () {
+    return Database.validateDatabase();
+  });
+}
+
+function apiGetDashboard(dateStr) {
+  return executeApi_('dashboard.read', function () {
+    return ReportsService.getDashboardSummary(dateStr);
+  });
+}
+
+function apiSearchPatients(query, options) {
+  return executeApi_('patient.read', function () {
+    return PatientsService.searchPatients(query, options);
+  });
+}
+
+function apiCheckDuplicatePatient(phone, alternatePhone, name, excludeId) {
+  return executeApi_('patient.read', function () {
+    return PatientsService.checkDuplicatePatient(phone, alternatePhone, name, excludeId);
+  });
+}
+
+function apiRegisterPatient(payload) {
+  return executeApi_('patient.write', function () {
+    return PatientsService.registerPatient(payload);
+  });
+}
+
+function apiUpdatePatient(patientId, payload) {
+  return executeApi_('patient.write', function () {
+    return PatientsService.updatePatient(patientId, payload);
+  });
+}
+
+function apiGetPatientProfile(patientId) {
+  return executeApi_('patient.read', function () {
+    return PatientsService.getPatientProfile(patientId);
+  });
+}
+
+function apiGetDailyAttendance(dateStr) {
+  return executeApi_('attendance.read', function () {
+    return AttendanceService.getDailyAttendanceBoard(dateStr);
+  });
+}
+
+function apiGetAttendanceBillingPreview(patientId, dateStr) {
+  return executeApi_('attendance.read', function () {
+    return AttendanceService.getAttendanceBillingPreview(patientId, dateStr);
+  });
+}
+
+function apiMarkAttendance(payload) {
+  return executeApi_('attendance.mark', function () {
+    return AttendanceService.markAttendance(payload);
+  });
+}
+
+function apiCorrectAttendance(attendanceId, newStatus, reason) {
+  return executeApi_('attendance.correct', function () {
+    return AttendanceService.correctAttendance(attendanceId, newStatus, reason);
+  });
+}
+
+function apiCloseDay(dateStr, action, appointmentIds, reason) {
+  return executeApi_('attendance.close_day', function () {
+    return AttendanceService.closeDay(dateStr, action, appointmentIds, reason);
+  });
+}
+
+function apiGetFollowups(referenceDate) {
+  return executeApi_('appointment.read', function () {
+    return AppointmentsService.getFollowupsDashboard(referenceDate);
+  });
+}
+
+function apiCreateAppointment(payload) {
+  return executeApi_('appointment.write', function () {
+    return AppointmentsService.createAppointment(payload);
+  });
+}
+
+function apiRescheduleAppointment(appointmentId, newDate, notes) {
+  return executeApi_('appointment.write', function () {
+    return AppointmentsService.rescheduleAppointment(appointmentId, newDate, notes);
+  });
+}
+
+function apiSchedulePatientFollowup(patientId, newDate, notes) {
+  return executeApi_('appointment.write', function () {
+    return AppointmentsService.schedulePatientFollowup(patientId, newDate, notes);
+  });
+}
+
+function apiCancelAppointment(appointmentId, reason) {
+  return executeApi_('appointment.write', function () {
+    return AppointmentsService.cancelAppointment(appointmentId, reason);
+  });
+}
+
+function apiGetPaymentsOverview(filters) {
+  return executeApi_('payment.read', function () {
+    return PaymentsService.getPaymentsAndDuesOverview(filters);
+  });
+}
+
+function apiRecordPayment(payload) {
+  return executeApi_('payment.record', function () {
+    return PaymentsService.recordPayment(payload);
+  });
+}
+
+function apiCreateMonthlyCharge(payload) {
+  return executeApi_('payment.record', function () {
+    return PaymentsService.createMonthlyChargeAction(payload);
+  });
+}
+
+function apiAdjustCharge(chargeId, params) {
+  return executeApi_('charge.adjust', function () {
+    return ChargesService.adjustCharge(chargeId, params);
+  });
+}
+
+function apiCreateSessionPackage(payload) {
+  return executeApi_('package.write', function () {
+    return PackagesService.createSessionPackage(payload);
+  });
+}
+
+function apiGetDailyReport(dateStr) {
+  return executeApi_('reports.read', function () {
+    return ReportsService.getDailyReport(dateStr);
+  });
+}
+
+function apiGetMonthlyReport(params) {
+  return executeApi_('reports.read', function () {
+    return ReportsService.getMonthlyReport(params);
+  });
+}
+
+function apiExportReportCsv(reportType, params) {
+  return executeApi_('reports.export', function () {
+    return ReportsService.exportReportCsv(reportType, params);
+  });
+}
+
+function apiGetSettings() {
+  return executeApi_('settings.read', function () {
+    return {
+      spreadsheetId: Database.getSpreadsheetId(),
+      validation: Database.isConfigured() ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured.'] },
+      settingsList: SettingsService.getSettingsList(),
+      settingsMap: SettingsService.getAllSettingsMapSafe()
+    };
+  });
+}
+
+function apiSaveSettings(updatesMap) {
+  return executeApi_('settings.write', function () {
+    return SettingsService.saveSettings(updatesMap);
+  });
+}
+
+function apiRunManualBackup() {
+  return executeApi_('backup.run', function () {
+    return BackupService.createManualBackup(false);
+  });
+}
+
+function apiConfigureScheduledBackup(enabled, frequencyDays) {
+  return executeApi_('settings.write', function () {
+    return BackupService.configureScheduledBackup(enabled, frequencyDays);
+  });
+}
+
+function apiExportAllCsv() {
+  return executeApi_('reports.export', function () {
+    return BackupService.exportAllSheetsCsv();
+  });
+}
+
+function apiGetAuditLogs(limit) {
+  return executeApi_('audit.read', function () {
+    var logs = Database.readSheetObjects(CONFIG.SHEETS.AUDIT_LOGS);
+    return logs.slice().reverse().slice(0, limit || 100);
+  });
+}

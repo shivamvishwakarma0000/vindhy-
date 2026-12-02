@@ -1,0 +1,77 @@
+name: Vindhy Clinic CI & Optional Apps Script Deploy
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Syntax Check & Automated Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Apps Script & Frontend JS syntax
+        run: |
+          npm run lint:syntax
+          node -e "const fs=require('fs'),vm=require('vm');for(const f of ['Components.html','JavaScript.html']){const s=fs.readFileSync('src/'+f,'utf8').replace(/^<script>/,'').replace(/<\/script>\s*$/,'');new vm.Script(s,{filename:f});}"
+
+      - name: Run Automated Test Suite (20 Scenarios)
+        run: npm run test:verbose
+
+  deploy-apps-script:
+    name: Push & Deploy to Google Apps Script (when secrets configured)
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check if clasp secrets are configured
+        id: check_secrets
+        env:
+          CLASP_CLASPRC: ${{ secrets.CLASP_CLASPRC }}
+          APPS_SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+        run: |
+          if [ -n "$CLASP_CLASPRC" ] && [ -n "$APPS_SCRIPT_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping clasp deploy: configure CLASP_CLASPRC and APPS_SCRIPT_ID secrets in GitHub to enable auto-deploy."
+          fi
+
+      - name: Setup Node.js
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install clasp
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: npm install -g @google/clasp
+
+      - name: Write clasp config from GitHub Secrets (never committed)
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          CLASP_CLASPRC: ${{ secrets.CLASP_CLASPRC }}
+          APPS_SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+        run: |
+          echo "$CLASP_CLASPRC" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"src"}\n' "$APPS_SCRIPT_ID" > .clasp.json
+
+      - name: Push source to Google Apps Script
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: clasp push --force
+
+      - name: Create new Apps Script deployment version
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: clasp deploy --description "GitHub Actions deploy ${{ github.sha }}"

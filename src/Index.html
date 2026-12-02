@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title><?= appName ?> — <?= clinicName ?></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="loadingBar" class="loading-bar"></div>
+  <div id="sidebarOverlay" class="sidebar-overlay" onclick="App.toggleMobileSidebar(false)"></div>
+
+  <div class="app-shell">
+    <!-- Fixed Left Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <div class="brand-badge">VP</div>
+          <div>
+            <div class="brand-title" id="brandClinicName">Vindhy Clinic</div>
+            <div class="brand-sub" id="brandClinicTagline">MOVE BETTER • FEEL BETTER</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <button class="nav-item active" data-page="dashboard" onclick="App.navigate('dashboard')">
+          <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-page="patients" onclick="App.navigate('patients')">
+          <i data-lucide="users"></i><span>Patients</span>
+        </button>
+        <button class="nav-item" data-page="register" onclick="App.navigate('register')">
+          <i data-lucide="user-plus"></i><span>Register Patient</span>
+        </button>
+        <button class="nav-item" data-page="attendance" onclick="App.navigate('attendance')">
+          <i data-lucide="calendar-check"></i><span>Attendance</span>
+        </button>
+        <button class="nav-item" data-page="followups" onclick="App.navigate('followups')">
+          <i data-lucide="calendar-clock"></i><span>Follow-ups</span>
+        </button>
+        <button class="nav-item" data-page="payments" onclick="App.navigate('payments')">
+          <i data-lucide="indian-rupee"></i><span>Payments &amp; Dues</span>
+        </button>
+        <button class="nav-item" data-page="reports" onclick="App.navigate('reports')">
+          <i data-lucide="bar-chart-3"></i><span>Reports</span>
+        </button>
+        <button class="nav-item" data-page="settings" onclick="App.navigate('settings')">
+          <i data-lucide="settings"></i><span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div style="font-weight:600; color:#fff;">Vindhy Physiotherapy &amp; Rehab</div>
+        <div style="margin-top:2px;">Internal Clinic Operations</div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" onclick="App.toggleMobileSidebar(true)" aria-label="Open menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <div class="page-heading-wrap">
+            <h1 class="page-heading" id="topbarTitle">Dashboard</h1>
+            <div class="page-date-sub" id="topbarDateLabel">Loading clinic data...</div>
+          </div>
+        </div>
+
+        <div class="topbar-search">
+          <i data-lucide="search" class="topbar-search-icon"></i>
+          <input
+            type="search"
+            id="globalSearchInput"
+            class="topbar-search-input"
+            placeholder="Search patient by name, phone, or ID..."
+            autocomplete="off"
+            aria-label="Global Patient Search"
+          >
+          <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="user-pill" title="Signed-in Google Account">
+            <i data-lucide="shield-check" style="width:14px;height:14px;color:var(--teal);"></i>
+            <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
+            <span class="role-tag" id="topbarUserRole">...</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content" id="mainContent">
+        <div class="card">
+          <div class="card-body" style="text-align:center; padding:48px 20px;">
+            <div style="font-weight:600; color:var(--navy); font-size:15px;">Loading Vindhy Clinic Management...</div>
+            <div class="help-text" style="margin-top:6px;">Connecting securely to Google Sheets</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
+    <button class="bottom-nav-btn active" data-page="dashboard" onclick="App.navigate('dashboard')">
+      <i data-lucide="layout-dashboard"></i><span>Home</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="attendance" onclick="App.navigate('attendance')">
+      <i data-lucide="calendar-check"></i><span>Attendance</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="register" onclick="App.navigate('register')">
+      <i data-lucide="user-plus"></i><span>Register</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="patients" onclick="App.navigate('patients')">
+      <i data-lucide="users"></i><span>Patients</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="payments" onclick="App.navigate('payments')">
+      <i data-lucide="indian-rupee"></i><span>Payments</span>
+    </button>
+  </nav>
+
+  <!-- Reusable Modal Shell -->
+  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div id="modalBox" class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modalTitle">Modal</h3>
+        <button class="btn btn-secondary btn-sm" onclick="App.closeModal()" aria-label="Close modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <?!= include('Components'); ?>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

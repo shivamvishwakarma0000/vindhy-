@@ -1,0 +1,77 @@
+<script>
+/**
+ * Components.html
+ * Reusable UI formatting helpers, badges, empty states, CSV download, and modal builders.
+ */
+var UI = (function () {
+  function esc(val) {
+    if (val === null || val === undefined) return '';
+    return String(val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function money(val) {
+    var num = Number(val || 0);
+    if (!isFinite(num)) num = 0;
+    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: num % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+  }
+
+  function statusBadge(status) {
+    var s = String(status || '');
+    var cls = 'badge-muted';
+    if (s === 'Present' || s === 'Paid' || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
+    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled') cls = 'badge-warning';
+    else if (s === 'New') cls = 'badge-teal';
+    else if (s === 'Existing') cls = 'badge-navy';
+    return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
+  }
+
+  function emptyState(icon, title, subtitle, actionHtml) {
+    return (
+      '<div class="empty-state">' +
+      '<i data-lucide="' + esc(icon) + '" style="width:32px;height:32px;color:var(--text-muted);"></i>' +
+      '<h4>' + esc(title) + '</h4>' +
+      '<p style="margin:0 0 14px; font-size:13px;">' + esc(subtitle) + '</p>' +
+      (actionHtml || '') +
+      '</div>'
+    );
+  }
+
+  function downloadTextFile(filename, content, mimeType) {
+    var blob = new Blob([content], { type: mimeType || 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function generateIdempotencyKey(prefix) {
+    return (prefix || 'KEY') + '_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
+  }
+
+  function refreshIcons() {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  }
+
+  return {
+    esc: esc,
+    money: money,
+    statusBadge: statusBadge,
+    emptyState: emptyState,
+    downloadTextFile: downloadTextFile,
+    generateIdempotencyKey: generateIdempotencyKey,
+    refreshIcons: refreshIcons
+  };
+})();
+</script>
