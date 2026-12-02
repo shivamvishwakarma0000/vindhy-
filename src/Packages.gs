@@ -158,10 +158,58 @@ var PackagesService = (function () {
     });
   }
 
+  function updateSessionPackage(packageId, payload) {
+    return Database.withLock(function () {
+      Security.requirePermission('package.write');
+      var pkgs = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+      var target = null;
+      for (var i = 0; i < pkgs.length; i++) {
+        if (pkgs[i].Package_ID === packageId) {
+          target = pkgs[i];
+          break;
+        }
+      }
+      if (!target) throw new Error('Package "' + packageId + '" was not found.');
+
+      var patch = {};
+      if (payload.packageName !== undefined) {
+        var pn = Validation.cleanText(payload.packageName, 100);
+        if (!pn) throw new Error('Package name cannot be empty.');
+        patch.Package_Name = pn;
+      }
+      if (payload.expiryDate !== undefined) {
+        patch.Expiry_Date = Validation.assertOptionalDate(payload.expiryDate, 'Expiry date');
+      }
+      if (payload.packageStatus !== undefined) {
+        patch.Package_Status = Validation.assertEnum(payload.packageStatus, CONFIG.ENUMS.PACKAGE_STATUS, 'Package Status');
+      }
+      if (payload.sessionsUsed !== undefined && payload.sessionsUsed !== '') {
+        var used = parseInt(payload.sessionsUsed, 10);
+        var total = Number(target.Total_Sessions || 0);
+        if (isNaN(used) || used < 0 || used > total) {
+          throw new Error('Sessions used must be between 0 and ' + total + '.');
+        }
+        patch.Sessions_Used = used;
+        patch.Sessions_Remaining = total - used;
+        if (patch.Sessions_Remaining === 0 && patch.Package_Status === undefined) {
+          patch.Package_Status = 'Completed';
+        }
+      }
+      if (payload.notes !== undefined) {
+        patch.Notes = Validation.cleanText(payload.notes, 250);
+      }
+
+      var updated = Database.updateRowById(CONFIG.SHEETS.PACKAGES, 'Package_ID', packageId, patch);
+      Security.logAudit('Package', packageId, 'UPDATE_PACKAGE', 'Updated session package', target, updated);
+      return updated;
+    });
+  }
+
   return {
     getPatientPackages: getPatientPackages,
     findActiveEligiblePackage: findActiveEligiblePackage,
     createSessionPackage: createSessionPackage,
+    updateSessionPackage: updateSessionPackage,
     consumePackageSession: consumePackageSession,
     restorePackageSession: restorePackageSession
   };

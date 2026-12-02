@@ -522,12 +522,72 @@ var PatientsService = (function () {
     };
   }
 
+  function saveTreatmentRecord(payload) {
+    return Database.withLock(function () {
+      var ctx = Security.requirePermission('patient.write');
+      if (!ctx.permissions.canViewClinicalNotes) {
+        throw new Error('Access denied: You do not have permission to edit clinical treatment records.');
+      }
+      var patientId = Validation.cleanText(payload.patientId, 30);
+      var pt = getPatientByIdOrThrow(patientId);
+      var recDate = Validation.assertValidDate(payload.recordDate || Validation.todayIST(), 'Record date');
+      var reason = Validation.cleanText(payload.reasonForVisit || pt.Primary_Reason || '', 200);
+      var treatment = Validation.cleanMultilineText(payload.treatmentProvided || '', 400);
+      var exercise = Validation.cleanMultilineText(payload.exerciseNotes || '', 400);
+      var progress = Validation.cleanMultilineText(payload.progressNotes || '', 400);
+      var nextPlan = Validation.cleanMultilineText(payload.nextPlan || '', 300);
+
+      if (!treatment && !exercise && !progress && !nextPlan) {
+        throw new Error('Please enter treatment, exercise, progress, or next plan details.');
+      }
+
+      var now = Validation.nowTimestampIST();
+      var trId = Validation.cleanText(payload.treatmentRecordId || '', 40);
+      if (trId) {
+        var existingRows = Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS).filter(function (t) {
+          return t.Treatment_Record_ID === trId && t.Patient_ID === patientId;
+        });
+        if (!existingRows.length) throw new Error('Treatment record "' + trId + '" not found.');
+        var updated = Database.updateRowById(CONFIG.SHEETS.TREATMENT_RECORDS, 'Treatment_Record_ID', trId, {
+          Record_Date: recDate,
+          Reason_For_Visit: reason,
+          Treatment_Provided: treatment,
+          Exercise_Notes: exercise,
+          Progress_Notes: progress,
+          Next_Plan: nextPlan,
+          Updated_At: now
+        });
+        Security.logAudit('TreatmentRecord', trId, 'UPDATE_TREATMENT_RECORD', 'Updated treatment note for ' + patientId, existingRows[0], updated);
+        return updated;
+      }
+
+      var newId = Database.generateNextId('TRT', CONFIG.SHEETS.TREATMENT_RECORDS, 'Treatment_Record_ID', 5);
+      var rec = {
+        Treatment_Record_ID: newId,
+        Patient_ID: patientId,
+        Attendance_ID: Validation.cleanText(payload.attendanceId || '', 40),
+        Record_Date: recDate,
+        Reason_For_Visit: reason,
+        Treatment_Provided: treatment,
+        Exercise_Notes: exercise,
+        Progress_Notes: progress,
+        Next_Plan: nextPlan,
+        Created_At: now,
+        Updated_At: now
+      };
+      Database.appendRowObject(CONFIG.SHEETS.TREATMENT_RECORDS, rec);
+      Security.logAudit('TreatmentRecord', newId, 'CREATE_TREATMENT_RECORD', 'Added treatment note for ' + patientId, null, rec);
+      return rec;
+    });
+  }
+
   return {
     getAllPatientsMap: getAllPatientsMap,
     getPatientByIdOrThrow: getPatientByIdOrThrow,
     checkDuplicatePatient: checkDuplicatePatient,
     registerPatient: registerPatient,
     updatePatient: updatePatient,
+    saveTreatmentRecord: saveTreatmentRecord,
     recalculatePatientVisitMetrics: recalculatePatientVisitMetrics,
     searchPatients: searchPatients,
     getPatientProfile: getPatientProfile

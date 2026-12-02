@@ -108,6 +108,12 @@ function apiUpdatePatient(patientId, payload) {
   });
 }
 
+function apiSaveTreatmentRecord(payload) {
+  return executeApi_('patient.write', function () {
+    return PatientsService.saveTreatmentRecord(payload);
+  });
+}
+
 function apiGetPatientProfile(patientId) {
   return executeApi_('patient.read', function () {
     return PatientsService.getPatientProfile(patientId);
@@ -132,9 +138,9 @@ function apiMarkAttendance(payload) {
   });
 }
 
-function apiCorrectAttendance(attendanceId, newStatus, reason) {
+function apiCorrectAttendance(attendanceId, newStatus, reason, extraFields) {
   return executeApi_('attendance.correct', function () {
-    return AttendanceService.correctAttendance(attendanceId, newStatus, reason);
+    return AttendanceService.correctAttendance(attendanceId, newStatus, reason, extraFields);
   });
 }
 
@@ -186,9 +192,21 @@ function apiRecordPayment(payload) {
   });
 }
 
+function apiVoidPayment(transactionId, reason) {
+  return executeApi_('charge.adjust', function () {
+    return PaymentsService.voidPaymentTransaction(transactionId, reason);
+  });
+}
+
 function apiCreateMonthlyCharge(payload) {
   return executeApi_('payment.record', function () {
     return PaymentsService.createMonthlyChargeAction(payload);
+  });
+}
+
+function apiCreateCustomCharge(payload) {
+  return executeApi_('payment.record', function () {
+    return ChargesService.createCustomCharge(payload);
   });
 }
 
@@ -201,6 +219,12 @@ function apiAdjustCharge(chargeId, params) {
 function apiCreateSessionPackage(payload) {
   return executeApi_('package.write', function () {
     return PackagesService.createSessionPackage(payload);
+  });
+}
+
+function apiUpdateSessionPackage(packageId, payload) {
+  return executeApi_('package.write', function () {
+    return PackagesService.updateSessionPackage(packageId, payload);
   });
 }
 

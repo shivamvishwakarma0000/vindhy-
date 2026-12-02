@@ -603,6 +603,76 @@ var PaymentsService = (function () {
     };
   }
 
+  /**
+   * Traceably voids an erroneous payment/deposit transaction without deleting history.
+   * Reverses its allocations and recalculates affected charge balances.
+   */
+  function voidPaymentTransaction(transactionId, reason) {
+    return Database.withLock(function () {
+      var ctx = Security.requirePermission('charge.adjust');
+      var cleanReason = Validation.cleanText(reason, 200);
+      if (!cleanReason) throw new Error('Please provide a reason for voiding this transaction.');
+
+      var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+      var target = null;
+      for (var i = 0; i < payments.length; i++) {
+        if (payments[i].Transaction_ID === transactionId) {
+          target = payments[i];
+          break;
+        }
+      }
+      if (!target) throw new Error('Transaction "' + transactionId + '" was not found.');
+      if (target.Correction_Status === 'Voided') {
+        throw new Error('This transaction is already marked Voided.');
+      }
+
+      // Guard against voiding an Advance Deposit if its advance credit has already been spent
+      if (target.Transaction_Type === 'Advance Deposit') {
+        var sumBefore = computePatientFinancialSummary(target.Patient_ID);
+        if (Validation.toPaise(target.Amount) > Validation.toPaise(sumBefore.availableAdvance)) {
+          throw new Error(
+            'Cannot void this Advance Deposit of ₹' + target.Amount +
+            ' because only ₹' + sumBefore.availableAdvance + ' advance remains unused.'
+          );
+        }
+      }
+
+      var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS).filter(function (a) {
+        return a.Transaction_ID === transactionId && Validation.toPaise(a.Amount) > 0;
+      });
+
+      var affectedCharges = {};
+      for (var j = 0; j < allocations.length; j++) {
+        var al = allocations[j];
+        affectedCharges[al.Charge_ID] = true;
+        Database.updateRowById(CONFIG.SHEETS.ALLOCATIONS, 'Allocation_ID', al.Allocation_ID, {
+          Amount: 0,
+          Notes: Validation.cleanText((al.Notes ? al.Notes + ' | ' : '') + 'Voided by ' + ctx.email + ': ' + cleanReason, 200)
+        });
+      }
+
+      var updatedTx = Database.updateRowById(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', transactionId, {
+        Correction_Status: 'Voided',
+        Notes: Validation.cleanText((target.Notes ? target.Notes + ' | ' : '') + '[VOIDED by ' + ctx.email + ': ' + cleanReason + ']', 250)
+      });
+
+      for (var chargeId in affectedCharges) {
+        if (affectedCharges.hasOwnProperty(chargeId)) {
+          ChargesService.recalculateChargeFromAllocations(chargeId);
+        }
+      }
+      syncPackagePaymentTotals_(target.Patient_ID);
+
+      var summaryAfter = computePatientFinancialSummary(target.Patient_ID);
+      Security.logAudit('Payment', transactionId, 'VOID_PAYMENT', cleanReason, target, {
+        Correction_Status: 'Voided',
+        outstandingDues: summaryAfter.outstandingDues
+      });
+
+      return { transaction: updatedTx, financialSummary: summaryAfter };
+    });
+  }
+
   return {
     computePatientFinancialSummary: computePatientFinancialSummary,
     getMonthlyBillingStatus: getMonthlyBillingStatus,
@@ -610,6 +680,7 @@ var PaymentsService = (function () {
     reverseAdvanceAllocationsForChargeInternal: reverseAdvanceAllocationsForChargeInternal,
     recordPaymentInternal: recordPaymentInternal,
     recordPayment: recordPayment,
+    voidPaymentTransaction: voidPaymentTransaction,
     createMonthlyChargeAction: createMonthlyChargeAction,
     getPaymentsAndDuesOverview: getPaymentsAndDuesOverview
   };

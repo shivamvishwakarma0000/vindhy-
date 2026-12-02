@@ -233,4 +233,85 @@ test('Session Package tracking & decimal precision checks', () => {
   assert.equal(att.ok, true);
   assert.equal(att.data.packageUsed.Sessions_Remaining, 4);
   assert.equal(att.data.charge, null);
+
+  // Update package sessions/notes/status via CRUD edit
+  const pkgEdit = env.apiUpdateSessionPackage(pkg.data.pkg.Package_ID, {
+    packageName: '5-Session Rehab Updated',
+    sessionsUsed: 2,
+    notes: 'Manual session sync'
+  });
+  assert.equal(pkgEdit.ok, true);
+  assert.equal(pkgEdit.data.Sessions_Remaining, 3);
+});
+
+test('CRUD operations: custom charge, charge discount/cancel, void payment, and treatment record edit', () => {
+  const env = createGasTestEnv();
+  const pid = env.apiRegisterPatient({
+    patientName: 'CRUD Patient',
+    phoneNumber: '9811100099',
+    age: 37,
+    primaryReason: 'Cervical pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  }).data.patient.Patient_ID;
+
+  // Create custom charge
+  const chg = env.apiCreateCustomCharge({
+    patientId: pid,
+    chargeType: 'Other agreed fee',
+    chargeDate: '2026-12-02',
+    grossAmount: 500,
+    discount: 50,
+    description: 'Home visit assessment'
+  });
+  assert.equal(chg.ok, true);
+  assert.equal(chg.data.Net_Amount, 450);
+
+  // Adjust charge discount
+  const adj = env.apiAdjustCharge(chg.data.Charge_ID, {
+    actionType: 'discount',
+    grossAmount: 500,
+    discount: 100,
+    reason: 'Senior citizen discount'
+  });
+  assert.equal(adj.ok, true);
+  assert.equal(adj.data.Remaining_Due, 400);
+
+  // Pay ₹400 then void payment traceably
+  const pay = env.apiRecordPayment({
+    patientId: pid,
+    transactionType: 'Payment',
+    paymentMode: 'UPI',
+    amount: 400,
+    transactionDate: '2026-12-02',
+    idempotencyKey: 'CRUD_PAY_1'
+  });
+  assert.equal(pay.ok, true);
+  assert.equal(pay.data.financialSummary.outstandingDues, 0);
+
+  const voidRes = env.apiVoidPayment(pay.data.transaction.Transaction_ID, 'Wrongly recorded against this patient');
+  assert.equal(voidRes.ok, true);
+  assert.equal(voidRes.data.transaction.Correction_Status, 'Voided');
+  assert.equal(voidRes.data.financialSummary.outstandingDues, 400);
+
+  // Create & edit treatment record
+  const trCreate = env.apiSaveTreatmentRecord({
+    patientId: pid,
+    recordDate: '2026-12-02',
+    treatmentProvided: 'IFT 15 mins',
+    exerciseNotes: 'Chin tucks 3x10',
+    progressNotes: 'Mild relief'
+  });
+  assert.equal(trCreate.ok, true);
+
+  const trEdit = env.apiSaveTreatmentRecord({
+    patientId: pid,
+    treatmentRecordId: trCreate.data.Treatment_Record_ID,
+    recordDate: '2026-12-02',
+    treatmentProvided: 'IFT 15 mins + Ultrasound',
+    exerciseNotes: 'Chin tucks + scapular retraction',
+    progressNotes: 'Good improvement'
+  });
+  assert.equal(trEdit.ok, true);
+  assert.equal(trEdit.data.Treatment_Provided, 'IFT 15 mins + Ultrasound');
 });

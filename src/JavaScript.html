@@ -29,7 +29,8 @@ var App = (function () {
     patientsStatus: 'All',
     patientsFeeType: 'All',
     patientsPage: 1,
-    activeModalSubmitLock: false
+    activeModalSubmitLock: false,
+    activeProfileData: null
   };
 
   var _activeRequests = 0;
@@ -115,6 +116,15 @@ var App = (function () {
 
   function init() {
     setupGlobalSearch();
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeModal();
+    });
+    var backdrop = document.getElementById('modalBackdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop && !state.activeModalSubmitLock) closeModal();
+      });
+    }
     callApi('apiGetBootstrapData', null).then(function (data) {
       state.user = data.user;
       state.settings = data.settings || {};
@@ -397,8 +407,9 @@ var App = (function () {
               (Number(pt.Outstanding_Dues) === 0 && Number(pt.Available_Advance) === 0 ? '<span class="help-text">Clear</span>' : '') +
             '</td>' +
             '<td>' + UI.statusBadge(pt.Patient_Status) + '</td>' +
-            '<td><div style="display:flex;gap:6px;">' +
+            '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div></td>' +
           '</tr>';
@@ -420,8 +431,9 @@ var App = (function () {
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
             '</div>' +
             '<div style="display:flex;gap:8px;">' +
-              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Open Profile</button>' +
-              '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Mark Present</button>' +
+              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
+              '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div>' +
           '</div>';
         }).join('') +
@@ -622,13 +634,16 @@ var App = (function () {
   }
 
   function renderPatientProfile(prof) {
+    state.activeProfileData = prof;
     var pt = prof.patient;
     var fin = prof.financialSummary;
     var ss = prof.sessionStats;
+    var isAdmin = state.user && state.user.isAdmin;
 
     var tabButtons = [
       { id: 'overview', label: 'Overview & Treatment' },
-      { id: 'attendance', label: 'Attendance History (' + prof.attendanceHistory.length + ')' },
+      { id: 'attendance', label: 'Attendance (' + prof.attendanceHistory.length + ')' },
+      { id: 'appointments', label: 'Appointments (' + (prof.appointments ? prof.appointments.length : 0) + ')' },
       { id: 'payments', label: 'Payments & Charges (' + prof.payments.length + ')' },
       { id: 'clinical', label: 'Treatment Records (' + prof.treatmentRecords.length + ')' }
     ].map(function (t) {
@@ -639,7 +654,7 @@ var App = (function () {
     if (state.profileTab === 'overview') {
       tabBody =
         '<div class="grid-2">' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3></div><div class="card-body">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Patient ID', pt.Patient_ID) +
             profileRow('Name', pt.Patient_Name) +
             profileRow('Phone', pt.Phone_Number || 'Not provided') +
@@ -651,7 +666,7 @@ var App = (function () {
             profileRow('First Visited Date', pt.First_Visit_Date || 'Not visited yet') +
             profileRow('Classification', prof.classification) +
           '</div></div>' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Treatment &amp; Plan</h3></div><div class="card-body">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Treatment &amp; Plan</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Reason for Visit', pt.Primary_Reason) +
             profileRow('Diagnosis', pt.Diagnosis || '—') +
             profileRow('Treatment Plan', pt.Treatment_Plan || '—') +
@@ -665,7 +680,7 @@ var App = (function () {
           '</div></div>' +
         '</div>';
     } else if (state.profileTab === 'attendance') {
-      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Attendance History</h3></div><div class="card-body" style="padding:0;">' +
+      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Attendance History</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
         (prof.attendanceHistory.length === 0
           ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the button above.')
           : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
@@ -678,10 +693,33 @@ var App = (function () {
                 '<td class="mono">' + UI.esc(a.Arrival_Time || '—') + '</td>' +
                 '<td>' + UI.esc(a.Session_Notes || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Followup_Date || '—') + '</td>' +
-                '<td><button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct</button></td>' +
+                '<td><button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct / Edit</button></td>' +
               '</tr>';
             }).join('') +
             '</tbody></table></div>') +
+        '</div></div>';
+    } else if (state.profileTab === 'appointments') {
+      var apps = prof.appointments || [];
+      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Appointments &amp; Follow-up History</h3>' +
+        '<button class="btn btn-teal btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Schedule Follow-up</button></div>' +
+        '<div class="card-body" style="padding:0;">' +
+        (apps.length === 0 ? UI.emptyState('calendar-clock', 'No appointments yet', 'Schedule a follow-up visit for this patient.') :
+          '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead><tbody>' +
+          apps.map(function (ap) {
+            return '<tr>' +
+              '<td class="mono">' + UI.esc(ap.Appointment_Date) + '</td>' +
+              '<td>' + UI.esc(ap.Appointment_Type) + '</td>' +
+              '<td>' + UI.statusBadge(ap.Appointment_Status) + '</td>' +
+              '<td>' + UI.esc(ap.Notes || '—') + '</td>' +
+              '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                (ap.Appointment_Status === 'Scheduled'
+                  ? '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(ap.Appointment_ID) + '\', \'\', \'' + UI.esc(ap.Appointment_Date) + '\', false)">Present</button>' +
+                    '<button class="btn btn-secondary btn-sm" onclick="App.openRescheduleModal(\'' + UI.esc(ap.Appointment_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(ap.Appointment_Date) + '\')">Reschedule</button>' +
+                    '<button class="btn btn-danger-outline btn-sm" onclick="App.openCancelAppointmentModal(\'' + UI.esc(ap.Appointment_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(ap.Appointment_Date) + '\')">Cancel</button>'
+                  : '<span class="help-text">Archived</span>') +
+              '</div></td>' +
+            '</tr>';
+          }).join('') + '</tbody></table></div>') +
         '</div></div>';
     } else if (state.profileTab === 'payments') {
       tabBody =
@@ -696,52 +734,58 @@ var App = (function () {
           '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(prof.currentMonthStatus.billingPeriod) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
 
         (prof.packages && prof.packages.length > 0 ?
-          '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Session Packages</h3></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Dates</th><th>Sessions</th><th>Amount / Paid</th><th>Status</th></tr></thead><tbody>' +
+          '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Session Packages</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Package</button></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Dates</th><th>Sessions</th><th>Amount / Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
           prof.packages.map(function (pk) {
             return '<tr><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + '</div></td>' +
               '<td class="mono">' + UI.esc(pk.Start_Date) + (pk.Expiry_Date ? ' to ' + UI.esc(pk.Expiry_Date) : '') + '</td>' +
               '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')</td>' +
               '<td class="mono">' + UI.money(pk.Package_Amount) + ' / Paid ' + UI.money(pk.Amount_Paid) + '</td>' +
-              '<td>' + UI.statusBadge(pk.Package_Status) + '</td></tr>';
+              '<td>' + UI.statusBadge(pk.Package_Status) + '</td>' +
+              '<td><button class="btn btn-secondary btn-sm" onclick="App.openEditPackageModal(\'' + UI.esc(pk.Package_ID) + '\')">Edit</button></td></tr>';
           }).join('') +
           '</tbody></table></div></div></div>' : '') +
 
         '<div class="grid-2">' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Charges Ledger</h3></div><div class="card-body" style="padding:0;">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Charges Ledger</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreateCustomChargeModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Charge</button></div><div class="card-body" style="padding:0;">' +
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
-              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody>' +
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net / Paid / Due</th><th>Status</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.charges.map(function (c) {
                 return '<tr><td class="mono">' + UI.esc(c.Charge_Date) + '</td>' +
                   '<td>' + UI.esc(c.Description) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
-                  '<td class="mono">' + UI.money(c.Net_Amount) + '</td>' +
-                  '<td class="mono">' + UI.money(c.Amount_Paid) + '</td>' +
-                  '<td class="mono">' + UI.money(c.Remaining_Due) + '</td>' +
-                  '<td>' + UI.statusBadge(c.Charge_Status) + '</td></tr>';
+                  '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
+                  '<td>' + UI.statusBadge(c.Charge_Status) + '</td>' +
+                  (isAdmin ? '<td>' + (c.Charge_Status !== 'Cancelled' ? '<button class="btn btn-secondary btn-sm" onclick="App.openAdjustChargeModal(\'' + UI.esc(c.Charge_ID) + '\')">Adjust</button>' : '—') + '</td>' : '') +
+                '</tr>';
               }).join('') + '</tbody></table></div>') +
           '</div></div>' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Complete Transaction History</h3></div><div class="card-body" style="padding:0;">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Complete Transaction History</h3><button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">+ Payment / Deposit</button></div><div class="card-body" style="padding:0;">' +
             (prof.payments.length === 0 ? UI.emptyState('indian-rupee', 'No transactions yet', 'Record a payment or advance deposit above.') :
-              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>ID / Mode</th><th>Type</th><th>Amount</th><th>Notes</th></tr></thead><tbody>' +
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>ID / Mode</th><th>Type</th><th>Amount</th><th>Notes</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.payments.map(function (tx) {
-                return '<tr><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
-                  '<td><strong>' + UI.esc(tx.Transaction_ID) + '</strong><div class="help-text">' + UI.esc(tx.Payment_Mode) + '</div></td>' +
+                var isVoided = tx.Correction_Status === 'Voided';
+                return '<tr style="' + (isVoided ? 'opacity:0.55;' : '') + '"><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
+                  '<td><strong>' + UI.esc(tx.Transaction_ID) + '</strong><div class="help-text">' + UI.esc(tx.Payment_Mode) + (isVoided ? ' • Voided' : '') + '</div></td>' +
                   '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
                   '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
-                  '<td>' + UI.esc(tx.Notes || '—') + '</td></tr>';
+                  '<td>' + UI.esc(tx.Notes || '—') + '</td>' +
+                  (isAdmin ? '<td>' + (!isVoided ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Void</button>' : 'Voided') + '</td>' : '') +
+                '</tr>';
               }).join('') + '</tbody></table></div>') +
           '</div></div>' +
         '</div>';
     } else if (state.profileTab === 'clinical') {
-      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Treatment &amp; Progress Records</h3></div><div class="card-body" style="padding:0;">' +
+      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Treatment &amp; Progress Records</h3>' +
+        '<button class="btn btn-teal btn-sm" onclick="App.openTreatmentRecordModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\')">+ Add Treatment Note</button></div><div class="card-body" style="padding:0;">' +
         (prof.treatmentRecords.length === 0
-          ? UI.emptyState('clipboard-list', 'No treatment notes yet', 'Treatment notes can be added whenever marking attendance.')
-          : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Reason</th><th>Treatment Provided</th><th>Exercises</th><th>Progress / Next Plan</th></tr></thead><tbody>' +
+          ? UI.emptyState('clipboard-list', 'No treatment notes yet', 'Click "+ Add Treatment Note" or add notes while marking attendance.')
+          : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Reason</th><th>Treatment Provided</th><th>Exercises</th><th>Progress / Next Plan</th><th>Action</th></tr></thead><tbody>' +
             prof.treatmentRecords.map(function (tr) {
               return '<tr><td class="mono">' + UI.esc(tr.Record_Date) + '</td>' +
                 '<td>' + UI.esc(tr.Reason_For_Visit) + '</td>' +
                 '<td>' + UI.esc(tr.Treatment_Provided || '—') + '</td>' +
                 '<td>' + UI.esc(tr.Exercise_Notes || '—') + '</td>' +
-                '<td><div>' + UI.esc(tr.Progress_Notes || '—') + '</div><div class="help-text">' + UI.esc(tr.Next_Plan || '') + '</div></td></tr>';
+                '<td><div>' + UI.esc(tr.Progress_Notes || '—') + '</div><div class="help-text">' + UI.esc(tr.Next_Plan || '') + '</div></td>' +
+                '<td><button class="btn btn-secondary btn-sm" onclick="App.openTreatmentRecordModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(tr.Treatment_Record_ID) + '\')">Edit</button></td></tr>';
             }).join('') + '</tbody></table></div>') +
         '</div></div>';
     }
@@ -806,10 +850,22 @@ var App = (function () {
           '<div class="form-group"><label>Patient Name *</label><input id="edName" class="input" value="' + UI.esc(pt.Patient_Name) + '"></div>' +
           '<div class="form-group"><label>Phone Number</label><input id="edPhone" class="input" value="' + UI.esc(pt.Phone_Number) + '"></div>' +
           '<div class="form-group"><label>Alternate Phone</label><input id="edAltPhone" class="input" value="' + UI.esc(pt.Alternate_Phone) + '"></div>' +
-          '<div class="form-group"><label>Age</label><input id="edAge" type="number" class="input" value="' + UI.esc(pt.Age) + '"></div>' +
+          '<div class="form-group"><label>Age</label><input id="edAge" type="number" min="0" max="130" class="input" value="' + UI.esc(pt.Age) + '"></div>' +
+          '<div class="form-group"><label>Date of Birth</label><input id="edDob" type="date" class="input" value="' + UI.esc(pt.Date_of_Birth || '') + '"></div>' +
+          '<div class="form-group"><label>Gender</label><select id="edGender" class="select">' +
+            ['', 'Male', 'Female', 'Other'].map(function (g) {
+              return '<option value="' + g + '"' + (pt.Gender === g ? ' selected' : '') + '>' + (g || 'Optional') + '</option>';
+            }).join('') +
+          '</select></div>' +
+          '<div class="form-group full"><label>Address</label><input id="edAddress" class="input" value="' + UI.esc(pt.Address || '') + '"></div>' +
           '<div class="form-group"><label>Status</label><select id="edStatus" class="select">' +
             ['Active', 'Completed', 'Paused', 'Inactive'].map(function (s) {
               return '<option' + (pt.Patient_Status === s ? ' selected' : '') + '>' + s + '</option>';
+            }).join('') +
+          '</select></div>' +
+          '<div class="form-group"><label>Visit Frequency</label><select id="edFreq" class="select">' +
+            ['', 'Daily', 'Alternate Days', '3 times/week', '2 times/week', 'Weekly', 'As needed'].map(function (fr) {
+              return '<option value="' + fr + '"' + (pt.Preferred_Frequency === fr ? ' selected' : '') + '>' + (fr || 'Optional') + '</option>';
             }).join('') +
           '</select></div>' +
           '<div class="form-group"><label>Fee Arrangement</label><select id="edFeeType" class="select">' +
@@ -819,6 +875,7 @@ var App = (function () {
           '</select></div>' +
           '<div class="form-group"><label>Agreed Fee (₹)</label><input id="edFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
           '<div class="form-group"><label>Planned Sessions</label><input id="edPlanned" type="number" min="0" class="input" value="' + UI.esc(pt.Total_Planned_Sessions) + '"></div>' +
+          '<div class="form-group"><label>Next Follow-up Date</label><input id="edFollowup" type="date" class="input" value="' + UI.esc(pt.Next_Followup_Date || '') + '"></div>' +
           '<div class="form-group full"><label>Reason for Visit *</label><input id="edReason" class="input" value="' + UI.esc(pt.Primary_Reason) + '"></div>' +
           '<div class="form-group full"><label>Diagnosis</label><input id="edDiag" class="input" value="' + UI.esc(pt.Diagnosis === '[Restricted]' ? '' : pt.Diagnosis) + '"></div>' +
           '<div class="form-group full"><label>Treatment Plan</label><textarea id="edPlan" class="textarea">' + UI.esc(pt.Treatment_Plan === '[Restricted]' ? '' : pt.Treatment_Plan) + '</textarea></div>' +
@@ -838,10 +895,15 @@ var App = (function () {
       phoneNumber: document.getElementById('edPhone').value.trim(),
       alternatePhone: document.getElementById('edAltPhone').value.trim(),
       age: document.getElementById('edAge').value.trim(),
+      dateOfBirth: document.getElementById('edDob').value.trim(),
+      gender: document.getElementById('edGender').value,
+      address: document.getElementById('edAddress').value.trim(),
       patientStatus: document.getElementById('edStatus').value,
+      preferredFrequency: document.getElementById('edFreq').value,
       feeType: document.getElementById('edFeeType').value,
       agreedFee: document.getElementById('edFee').value,
       totalPlannedSessions: document.getElementById('edPlanned').value.trim(),
+      nextFollowupDate: document.getElementById('edFollowup').value.trim(),
       primaryReason: document.getElementById('edReason').value.trim(),
       diagnosis: document.getElementById('edDiag').value.trim(),
       treatmentPlan: document.getElementById('edPlan').value.trim(),
@@ -850,7 +912,8 @@ var App = (function () {
     callApi('apiUpdatePatient', patientId, payload).then(function () {
       closeModal();
       toast('Patient record updated.', 'success');
-      openProfile(patientId);
+      if (state.page === 'patients') loadPatients();
+      else openProfile(patientId);
     }).catch(function () {
       state.activeModalSubmitLock = false;
     });
@@ -1131,6 +1194,13 @@ var App = (function () {
   }
 
   function openCorrectAttendanceModal(attendanceId, currentStatus, patientId) {
+    var existingAtt = null;
+    if (state.activeProfileData && state.activeProfileData.attendanceHistory) {
+      existingAtt = state.activeProfileData.attendanceHistory.find(function (x) { return x.Attendance_ID === attendanceId; }) || null;
+    }
+    var notesVal = existingAtt && existingAtt.Session_Notes !== '[Restricted]' ? (existingAtt.Session_Notes || '') : '';
+    var fuVal = existingAtt ? (existingAtt.Followup_Date || '') : '';
+
     var body =
       '<div class="alert alert-warning">Historical attendance corrections are logged in the Audit Log and automatically recalculate session counts, First Visit Date, and unpaid/advance charges.</div>' +
       '<div class="form-grid">' +
@@ -1140,11 +1210,13 @@ var App = (function () {
             return '<option' + (s === currentStatus ? ' selected' : '') + '>' + s + '</option>';
           }).join('') +
         '</select></div>' +
-        '<div class="form-group full"><label>Reason for Correction *</label><input id="corrReason" class="input" required placeholder="e.g., Marked absent by mistake, patient arrived later"></div>' +
+        '<div class="form-group"><label>Follow-up Date</label><input id="corrFollowup" type="date" class="input" value="' + UI.esc(fuVal) + '"></div>' +
+        '<div class="form-group"><label>Session Notes</label><input id="corrNotes" class="input" value="' + UI.esc(notesVal) + '" placeholder="Optional session notes"></div>' +
+        '<div class="form-group full"><label>Reason for Correction *</label><input id="corrReason" class="input" required placeholder="e.g., Marked absent by mistake, updated session notes"></div>' +
       '</div>';
     var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
       '<button class="btn btn-primary" onclick="App.submitCorrectAttendance(\'' + UI.esc(attendanceId) + '\', \'' + UI.esc(patientId) + '\')">Save Correction</button>';
-    openModal('Correct Attendance Record', body, footer, false);
+    openModal('Correct / Edit Attendance Record', body, footer, true);
   }
 
   function submitCorrectAttendance(attendanceId, patientId) {
@@ -1152,7 +1224,11 @@ var App = (function () {
     if (!reason) { toast('Correction reason is required.', 'warning'); return; }
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
-    callApi('apiCorrectAttendance', attendanceId, document.getElementById('corrStatus').value, reason).then(function () {
+    var extraFields = {
+      sessionNotes: document.getElementById('corrNotes').value.trim(),
+      followupDate: document.getElementById('corrFollowup').value.trim()
+    };
+    callApi('apiCorrectAttendance', attendanceId, document.getElementById('corrStatus').value, reason, extraFields).then(function () {
       closeModal();
       toast('Attendance corrected and recalculated.', 'success');
       if (state.page === 'profile') openProfile(patientId);
@@ -1327,9 +1403,10 @@ var App = (function () {
             '<td>' + UI.esc(a.Appointment_Type) + '</td>' +
             '<td>' + UI.statusBadge(a.Appointment_Status) + '</td>' +
             '<td>' + UI.esc(a.Notes || '—') + '</td>' +
-            '<td><div style="display:flex;gap:6px;">' +
+            '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openRescheduleModal(\'' + UI.esc(a.Appointment_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_Date) + '\')">Reschedule</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\', false)">Present</button>' +
+              (a.Appointment_Status === 'Scheduled' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openCancelAppointmentModal(\'' + UI.esc(a.Appointment_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_Date) + '\')">Cancel</button>' : '') +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -1375,7 +1452,31 @@ var App = (function () {
     callApi('apiRescheduleAppointment', appointmentId, newDate, document.getElementById('reschedNotes').value.trim()).then(function () {
       closeModal();
       toast('Follow-up rescheduled. History preserved.', 'success');
-      loadFollowups();
+      if (state.page === 'profile') openProfile(state.selectedPatientId, 'appointments');
+      else loadFollowups();
+    });
+  }
+
+  function openCancelAppointmentModal(appointmentId, patientName, appDate) {
+    var body =
+      '<div class="alert alert-warning">Cancel the scheduled appointment for <strong>' + UI.esc(patientName) + '</strong> on <strong>' + UI.esc(appDate) + '</strong>? History will be preserved as Cancelled.</div>' +
+      '<div class="form-group"><label>Cancellation Reason</label><input id="cancelAppReason" class="input" placeholder="e.g., Patient cancelled over phone"></div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Keep Appointment</button>' +
+      '<button class="btn btn-danger-outline" onclick="App.submitCancelAppointment(\'' + UI.esc(appointmentId) + '\')">Confirm Cancel</button>';
+    openModal('Cancel Appointment', body, footer, false);
+  }
+
+  function submitCancelAppointment(appointmentId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    var reason = document.getElementById('cancelAppReason').value.trim();
+    callApi('apiCancelAppointment', appointmentId, reason).then(function () {
+      closeModal();
+      toast('Appointment cancelled.', 'success');
+      if (state.page === 'profile') openProfile(state.selectedPatientId, 'appointments');
+      else loadFollowups();
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
     });
   }
 
@@ -1461,9 +1562,10 @@ var App = (function () {
             '</tr>';
           }).join('') + '</tbody></table></div>';
     } else if (state.paymentsTab === 'ledger') {
+      var isAdminUser = state.user && state.user.isAdmin;
       tabHtml = data.recentTransactions.length === 0
         ? UI.emptyState('receipt', 'No transactions yet', 'Recorded payments, advance deposits, and refunds appear here.')
-        : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>Patient</th><th>Type</th><th>Mode</th><th>Amount</th><th>Notes</th></tr></thead><tbody>' +
+        : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Transaction ID</th><th>Patient</th><th>Type</th><th>Mode</th><th>Amount</th><th>Notes</th>' + (isAdminUser ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
           data.recentTransactions.map(function (tx) {
             return '<tr><td class="mono">' + UI.esc(tx.Transaction_Date) + '</td>' +
               '<td class="mono">' + UI.esc(tx.Transaction_ID) + '</td>' +
@@ -1471,7 +1573,9 @@ var App = (function () {
               '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
               '<td>' + UI.esc(tx.Payment_Mode) + '</td>' +
               '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
-              '<td>' + UI.esc(tx.Notes || '—') + '</td></tr>';
+              '<td>' + UI.esc(tx.Notes || '—') + '</td>' +
+              (isAdminUser ? '<td><button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void</button></td>' : '') +
+            '</tr>';
           }).join('') + '</tbody></table></div>';
     }
 
@@ -1479,6 +1583,7 @@ var App = (function () {
       '<div class="toolbar">' +
         '<div class="toolbar-group"><h2 style="margin:0;font-size:17px;color:var(--navy);">Financial Overview</h2></div>' +
         '<div class="toolbar-group">' +
+          '<button class="btn btn-secondary" onclick="App.openCreateCustomChargeModal(\'\', \'\')"><i data-lucide="file-plus"></i> Add Charge</button>' +
           '<button class="btn btn-secondary" onclick="App.openMonthlyChargeModal()"><i data-lucide="calendar-range"></i> Generate Monthly Charge</button>' +
           '<button class="btn btn-teal" onclick="App.openRecordPaymentModal()"><i data-lucide="plus"></i> Record Payment / Advance</button>' +
         '</div>' +
@@ -1669,6 +1774,195 @@ var App = (function () {
       closeModal();
       toast('Session package created.', 'success');
       openProfile(patientId, 'payments');
+    });
+  }
+
+  function openCreateCustomChargeModal(patientId, patientName) {
+    var body =
+      '<div class="form-grid">' +
+        '<div class="form-group"><label>Patient ID *</label><input id="ccPatientId" class="input" value="' + UI.esc(patientId || '') + '" placeholder="e.g., VPH0001"></div>' +
+        '<div class="form-group"><label>Charge Type *</label><select id="ccType" class="select"><option>Other agreed fee</option><option>Per-session</option><option>Package</option></select></div>' +
+        '<div class="form-group"><label>Charge Date *</label><input id="ccDate" type="date" class="input" value="' + UI.esc(state.today) + '"></div>' +
+        '<div class="form-group"><label>Gross Amount (₹) *</label><input id="ccGross" type="number" min="1" step="0.01" class="input" placeholder="e.g., 500"></div>' +
+        '<div class="form-group"><label>Discount (₹)</label><input id="ccDiscount" type="number" min="0" step="0.01" class="input" value="0"></div>' +
+        '<div class="form-group full"><label>Description *</label><input id="ccDesc" class="input" placeholder="e.g., Home visit fee, Kinesio taping, Assessment fee"></div>' +
+      '</div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button class="btn btn-teal" onclick="App.submitCreateCustomCharge()">Create Charge</button>';
+    openModal('Add Charge' + (patientName ? ' — ' + patientName : ''), body, footer, false);
+  }
+
+  function submitCreateCustomCharge() {
+    var pid = document.getElementById('ccPatientId').value.trim();
+    var desc = document.getElementById('ccDesc').value.trim();
+    var gross = document.getElementById('ccGross').value;
+    if (!pid || !desc || !gross) { toast('Patient ID, Description, and Amount are required.', 'warning'); return; }
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    callApi('apiCreateCustomCharge', {
+      patientId: pid,
+      chargeType: document.getElementById('ccType').value,
+      chargeDate: document.getElementById('ccDate').value,
+      grossAmount: gross,
+      discount: document.getElementById('ccDiscount').value || 0,
+      description: desc
+    }).then(function () {
+      closeModal();
+      toast('Charge added.', 'success');
+      if (state.page === 'profile') openProfile(pid, 'payments');
+      else loadPayments();
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function openAdjustChargeModal(chargeId) {
+    var ch = null;
+    if (state.activeProfileData && state.activeProfileData.charges) {
+      ch = state.activeProfileData.charges.find(function (x) { return x.Charge_ID === chargeId; }) || null;
+    }
+    if (!ch) return;
+    var body =
+      '<div class="alert alert-info"><strong>' + UI.esc(ch.Charge_ID) + '</strong> — ' + UI.esc(ch.Description) + ' (Already Paid: ' + UI.money(ch.Amount_Paid) + ')</div>' +
+      '<div class="form-grid">' +
+        '<div class="form-group full"><label>Action *</label><select id="adjAction" class="select" onchange="document.getElementById(\'adjAmountsBox\').style.display=(this.value===\'cancel\'?\'none\':\'grid\')">' +
+          '<option value="discount">Adjust Fee / Discount</option>' +
+          '<option value="cancel">Cancel Unpaid Charge</option>' +
+        '</select></div>' +
+      '</div>' +
+      '<div id="adjAmountsBox" class="form-grid" style="margin-top:10px;">' +
+        '<div class="form-group"><label>Gross Fee (₹)</label><input id="adjGross" type="number" min="0" step="0.01" class="input" value="' + UI.esc(ch.Gross_Amount) + '"></div>' +
+        '<div class="form-group"><label>Discount (₹)</label><input id="adjDiscount" type="number" min="0" step="0.01" class="input" value="' + UI.esc(ch.Discount) + '"></div>' +
+      '</div>' +
+      '<div class="form-group" style="margin-top:10px;"><label>Reason for Adjustment *</label><input id="adjReason" class="input" placeholder="e.g., Discount approved, billed in error"></div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button class="btn btn-primary" onclick="App.submitAdjustCharge(\'' + UI.esc(chargeId) + '\', \'' + UI.esc(ch.Patient_ID) + '\')">Save Adjustment</button>';
+    openModal('Adjust / Cancel Charge', body, footer, false);
+  }
+
+  function submitAdjustCharge(chargeId, patientId) {
+    var reason = document.getElementById('adjReason').value.trim();
+    if (!reason) { toast('Reason is required.', 'warning'); return; }
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    var actionType = document.getElementById('adjAction').value;
+    callApi('apiAdjustCharge', chargeId, {
+      actionType: actionType,
+      grossAmount: document.getElementById('adjGross').value,
+      discount: document.getElementById('adjDiscount').value,
+      reason: reason
+    }).then(function () {
+      closeModal();
+      toast('Charge updated.', 'success');
+      openProfile(patientId, 'payments');
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function openVoidPaymentModal(transactionId, amount, patientId) {
+    var body =
+      '<div class="alert alert-warning">Voiding transaction <strong>' + UI.esc(transactionId) + '</strong> (' + UI.money(amount) + ') preserves the record for audit history, reverses its charge allocations, and recalculates patient dues.</div>' +
+      '<div class="form-group"><label>Reason for Voiding *</label><input id="voidPayReason" class="input" placeholder="e.g., Entered wrong amount or wrong patient"></div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Keep Transaction</button>' +
+      '<button class="btn btn-danger-outline" onclick="App.submitVoidPayment(\'' + UI.esc(transactionId) + '\', \'' + UI.esc(patientId) + '\')">Confirm Void</button>';
+    openModal('Void Transaction', body, footer, false);
+  }
+
+  function submitVoidPayment(transactionId, patientId) {
+    var reason = document.getElementById('voidPayReason').value.trim();
+    if (!reason) { toast('Please provide a reason.', 'warning'); return; }
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    callApi('apiVoidPayment', transactionId, reason).then(function () {
+      closeModal();
+      toast('Transaction voided and balances recalculated.', 'success');
+      if (state.page === 'profile') openProfile(patientId, 'payments');
+      else loadPayments();
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function openEditPackageModal(packageId) {
+    var pk = null;
+    if (state.activeProfileData && state.activeProfileData.packages) {
+      pk = state.activeProfileData.packages.find(function (x) { return x.Package_ID === packageId; }) || null;
+    }
+    if (!pk) return;
+    var body =
+      '<div class="form-grid">' +
+        '<div class="form-group full"><label>Package Name *</label><input id="epName" class="input" value="' + UI.esc(pk.Package_Name) + '"></div>' +
+        '<div class="form-group"><label>Sessions Used (of ' + pk.Total_Sessions + ')</label><input id="epUsed" type="number" min="0" max="' + pk.Total_Sessions + '" class="input" value="' + UI.esc(pk.Sessions_Used) + '"></div>' +
+        '<div class="form-group"><label>Status</label><select id="epStatus" class="select">' +
+          ['Active', 'Completed', 'Expired', 'Cancelled'].map(function (s) {
+            return '<option' + (pk.Package_Status === s ? ' selected' : '') + '>' + s + '</option>';
+          }).join('') +
+        '</select></div>' +
+        '<div class="form-group"><label>Expiry Date</label><input id="epExpiry" type="date" class="input" value="' + UI.esc(pk.Expiry_Date || '') + '"></div>' +
+        '<div class="form-group"><label>Notes</label><input id="epNotes" class="input" value="' + UI.esc(pk.Notes || '') + '"></div>' +
+      '</div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button class="btn btn-teal" onclick="App.submitEditPackage(\'' + UI.esc(packageId) + '\', \'' + UI.esc(pk.Patient_ID) + '\')">Save Package</button>';
+    openModal('Edit Session Package — ' + packageId, body, footer, false);
+  }
+
+  function submitEditPackage(packageId, patientId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    callApi('apiUpdateSessionPackage', packageId, {
+      packageName: document.getElementById('epName').value.trim(),
+      sessionsUsed: document.getElementById('epUsed').value,
+      packageStatus: document.getElementById('epStatus').value,
+      expiryDate: document.getElementById('epExpiry').value,
+      notes: document.getElementById('epNotes').value.trim()
+    }).then(function () {
+      closeModal();
+      toast('Session package updated.', 'success');
+      openProfile(patientId, 'payments');
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function openTreatmentRecordModal(patientId, treatmentRecordId) {
+    var existing = null;
+    if (treatmentRecordId && state.activeProfileData && state.activeProfileData.treatmentRecords) {
+      existing = state.activeProfileData.treatmentRecords.find(function (t) { return t.Treatment_Record_ID === treatmentRecordId; }) || null;
+    }
+    var ptReason = state.activeProfileData && state.activeProfileData.patient ? state.activeProfileData.patient.Primary_Reason : '';
+    var body =
+      '<div class="form-grid">' +
+        '<div class="form-group"><label>Record Date *</label><input id="trDate" type="date" class="input" value="' + UI.esc(existing ? existing.Record_Date : state.today) + '"></div>' +
+        '<div class="form-group"><label>Reason for Visit</label><input id="trReason" class="input" value="' + UI.esc(existing ? existing.Reason_For_Visit : ptReason) + '"></div>' +
+        '<div class="form-group full"><label>Treatment Provided</label><textarea id="trTreatment" class="textarea" placeholder="Modalities, manual therapy, mobilization">' + UI.esc(existing ? existing.Treatment_Provided : '') + '</textarea></div>' +
+        '<div class="form-group full"><label>Exercise Notes</label><textarea id="trExercise" class="textarea" placeholder="Clinic & home exercises">' + UI.esc(existing ? existing.Exercise_Notes : '') + '</textarea></div>' +
+        '<div class="form-group full"><label>Progress Notes</label><textarea id="trProgress" class="textarea" placeholder="Pain score, ROM, recovery progress">' + UI.esc(existing ? existing.Progress_Notes : '') + '</textarea></div>' +
+        '<div class="form-group full"><label>Next Plan</label><input id="trNext" class="input" value="' + UI.esc(existing ? existing.Next_Plan : '') + '" placeholder="Plan for next visit"></div>' +
+      '</div>';
+    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button class="btn btn-teal" onclick="App.submitTreatmentRecord(\'' + UI.esc(patientId) + '\', \'' + UI.esc(treatmentRecordId || '') + '\')">Save Note</button>';
+    openModal(treatmentRecordId ? 'Edit Treatment Record' : 'Add Treatment Record', body, footer, true);
+  }
+
+  function submitTreatmentRecord(patientId, treatmentRecordId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    callApi('apiSaveTreatmentRecord', {
+      patientId: patientId,
+      treatmentRecordId: treatmentRecordId,
+      recordDate: document.getElementById('trDate').value,
+      reasonForVisit: document.getElementById('trReason').value.trim(),
+      treatmentProvided: document.getElementById('trTreatment').value.trim(),
+      exerciseNotes: document.getElementById('trExercise').value.trim(),
+      progressNotes: document.getElementById('trProgress').value.trim(),
+      nextPlan: document.getElementById('trNext').value.trim()
+    }).then(function () {
+      closeModal();
+      toast('Treatment record saved.', 'success');
+      openProfile(patientId, 'clinical');
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
     });
   }
 
@@ -1913,9 +2207,30 @@ var App = (function () {
             '<div class="form-group"><label>Staff Can Issue Refunds</label><select id="setStaffRefund" class="select"><option value="false"' + (map.staff_can_refund !== 'true' ? ' selected' : '') + '>No (Admin Only)</option><option value="true"' + (map.staff_can_refund === 'true' ? ' selected' : '') + '>Yes</option></select></div>' +
           '</div>' +
         '</div>' +
-      '</div>';
+      '</div>' +
+      (isAdmin ? '<div class="card" style="margin-top:18px;"><div class="card-header"><h3 class="card-title">Audit Trail (Change History)</h3><button class="btn btn-secondary btn-sm" onclick="App.loadAuditLogsView()">Load Recent Logs</button></div><div class="card-body" id="auditLogsContainer"><div class="help-text">Click "Load Recent Logs" to review traceable edits, voids, and attendance corrections.</div></div></div>' : '');
 
     UI.refreshIcons();
+  }
+
+  function loadAuditLogsView() {
+    callApi('apiGetAuditLogs', 60).then(function (logs) {
+      var box = document.getElementById('auditLogsContainer');
+      if (!box) return;
+      if (!logs || !logs.length) {
+        box.innerHTML = '<div class="help-text">No audit entries yet.</div>';
+        return;
+      }
+      box.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead><tbody>' +
+        logs.map(function (l) {
+          return '<tr><td class="mono">' + UI.esc(l.Timestamp) + '</td>' +
+            '<td>' + UI.esc(l.User_Email) + ' <span class="badge badge-navy">' + UI.esc(l.User_Role) + '</span></td>' +
+            '<td><strong>' + UI.esc(l.Action) + '</strong></td>' +
+            '<td class="mono">' + UI.esc(l.Entity_Type) + ' ' + UI.esc(l.Entity_ID) + '</td>' +
+            '<td>' + UI.esc(l.Details) + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>';
+    });
   }
 
   function saveSpreadsheetConnection() {
@@ -2025,6 +2340,8 @@ var App = (function () {
     switchFollowupTab: switchFollowupTab,
     openRescheduleModal: openRescheduleModal,
     submitReschedule: submitReschedule,
+    openCancelAppointmentModal: openCancelAppointmentModal,
+    submitCancelAppointment: submitCancelAppointment,
     openScheduleFollowupModal: openScheduleFollowupModal,
     submitScheduleFollowup: submitScheduleFollowup,
     openScheduleFollowupPickerModal: openScheduleFollowupPickerModal,
@@ -2039,6 +2356,17 @@ var App = (function () {
     submitMonthlyCharge: submitMonthlyCharge,
     openCreatePackageModal: openCreatePackageModal,
     submitCreatePackage: submitCreatePackage,
+    openCreateCustomChargeModal: openCreateCustomChargeModal,
+    submitCreateCustomCharge: submitCreateCustomCharge,
+    openAdjustChargeModal: openAdjustChargeModal,
+    submitAdjustCharge: submitAdjustCharge,
+    openVoidPaymentModal: openVoidPaymentModal,
+    submitVoidPayment: submitVoidPayment,
+    openEditPackageModal: openEditPackageModal,
+    submitEditPackage: submitEditPackage,
+    openTreatmentRecordModal: openTreatmentRecordModal,
+    submitTreatmentRecord: submitTreatmentRecord,
+    loadAuditLogsView: loadAuditLogsView,
     switchReportsTab: switchReportsTab,
     setReportDate: setReportDate,
     exportDailyCsv: exportDailyCsv,

@@ -226,9 +226,35 @@ var ChargesService = (function () {
     });
   }
 
+  function createCustomCharge(payload) {
+    return Database.withLock(function () {
+      Security.requirePermission('payment.record');
+      var patientId = Validation.cleanText(payload.patientId, 30);
+      PatientsService.getPatientByIdOrThrow(patientId);
+      var chargeType = Validation.assertEnum(
+        payload.chargeType || 'Other agreed fee',
+        CONFIG.ENUMS.CHARGE_TYPES,
+        'Charge Type'
+      );
+      var res = createCharge({
+        patientId: patientId,
+        chargeDate: payload.chargeDate || Validation.todayIST(),
+        chargeType: chargeType,
+        billingPeriod: payload.billingPeriod || '',
+        description: Validation.cleanText(payload.description || (chargeType + ' charge'), 200),
+        grossAmount: Validation.assertPositiveMoney(payload.grossAmount, 'Charge amount'),
+        discount: payload.discount || 0
+      });
+      Security.logAudit('Charge', res.charge.Charge_ID, 'CREATE_CUSTOM_CHARGE',
+        'Created ' + chargeType + ' charge of ₹' + res.charge.Net_Amount + ' for ' + patientId, null, res.charge);
+      return res.charge;
+    });
+  }
+
   return {
     computeChargeStatus: computeChargeStatus,
     createCharge: createCharge,
+    createCustomCharge: createCustomCharge,
     findActiveMonthlyCharge: findActiveMonthlyCharge,
     ensureMonthlyCharge: ensureMonthlyCharge,
     recalculateChargeFromAllocations: recalculateChargeFromAllocations,

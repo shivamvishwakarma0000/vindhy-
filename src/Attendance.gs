@@ -521,7 +521,7 @@ var AttendanceService = (function () {
    * reverses linked unpaid/advance charges when changing Present -> Absent/Pending,
    * and recalculates First_Visit_Date & Session_Number.
    */
-  function correctAttendance(attendanceId, newStatus, correctionReason) {
+  function correctAttendance(attendanceId, newStatus, correctionReason, extraFields) {
     return Database.withLock(function () {
       var ctx = Security.requirePermission('attendance.correct');
       var status = Validation.assertEnum(newStatus, CONFIG.ENUMS.ATTENDANCE_STATUS, 'Attendance Status');
@@ -543,17 +543,27 @@ var AttendanceService = (function () {
       var prevSnapshot = {
         Attendance_Status: target.Attendance_Status,
         Visit_Type: target.Visit_Type,
-        Session_Number: target.Session_Number
+        Session_Number: target.Session_Number,
+        Session_Notes: target.Session_Notes
       };
 
+      var extras = extraFields || {};
       var now = Validation.nowTimestampIST();
-      var updated = Database.updateRowById(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', attendanceId, {
+      var patch = {
         Attendance_Status: status,
-        Arrival_Time: status === 'Present' ? (target.Arrival_Time || Validation.currentTimeIST()) : '',
+        Arrival_Time: status === 'Present' ? (extras.arrivalTime || target.Arrival_Time || Validation.currentTimeIST()) : '',
         Corrected_By: ctx.email,
         Correction_Reason: reason,
         Updated_At: now
-      });
+      };
+      if (extras.sessionNotes !== undefined) {
+        patch.Session_Notes = Validation.cleanMultilineText(extras.sessionNotes, 400);
+      }
+      if (extras.followupDate !== undefined) {
+        patch.Followup_Date = Validation.assertOptionalDate(extras.followupDate, 'Follow-up date');
+      }
+
+      var updated = Database.updateRowById(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', attendanceId, patch);
 
       if (target.Appointment_ID) {
         Database.updateRowById(CONFIG.SHEETS.APPOINTMENTS, 'Appointment_ID', target.Appointment_ID, {
