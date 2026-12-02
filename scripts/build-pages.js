@@ -48,4 +48,12 @@ let html = indexRaw
   .replace('</body>', swBootScript);
 
 fs.writeFileSync(path.join(docsDir, 'index.html'), html, 'utf8');
-console.log('Built docs/index.html (' + html.length + ' bytes)');
+
+// Also output to repo root + .nojekyll so GitHub Pages on root (/) works without manual settings change
+const pwaAssets = ['index.html', 'manifest.json', 'sw.js', 'favicon.svg', 'icon-192.png', 'icon-512.png'];
+for (const asset of pwaAssets) {
+  fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
+}
+fs.writeFileSync(path.join(rootDir, '.nojekyll'), '', 'utf8');
+
+console.log('Built docs/index.html & root PWA files (' + html.length + ' bytes)');
