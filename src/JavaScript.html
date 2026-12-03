@@ -959,6 +959,7 @@ var App = (function () {
               '</select></div>' +
               '<div class="form-group"><label>Agreed Fee (₹) <span class="req">*</span></label><input id="regAgreedFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(defaultFee) + '" required></div>' +
               '<div class="form-group"><label>Total Planned Sessions (optional)</label><input id="regPlannedSessions" type="number" min="0" class="input" placeholder="e.g., 10"></div>' +
+              '<div class="form-group"><label>Registration Date (defaults to Today)</label><input id="regRegDate" type="date" class="input" value="' + UI.esc(state.today) + '"><div class="help-text">Default is Today. Pick an earlier date if registering an old missed patient.</div></div>' +
               '<div class="form-group"><label>Next Follow-up / First Visit Date (optional)</label><input id="regFollowup" type="date" class="input" value="' + UI.esc(addDaysISO(state.today, 1)) + '">' + renderDateQuickChips('regFollowup', true) + '</div>' +
               '<div class="form-group full"><label>General Notes</label><textarea id="regNotes" class="textarea" placeholder="Any important patient notes"></textarea></div>' +
             '</div>' +
@@ -1038,6 +1039,7 @@ var App = (function () {
       feeType: document.getElementById('regFeeType').value,
       agreedFee: document.getElementById('regAgreedFee').value,
       totalPlannedSessions: document.getElementById('regPlannedSessions').value.trim(),
+      registrationDate: document.getElementById('regRegDate').value.trim(),
       nextFollowupDate: document.getElementById('regFollowup').value.trim(),
       generalNotes: document.getElementById('regNotes').value.trim(),
       allowDuplicatePhone: allowDupEl ? allowDupEl.checked : false
@@ -1326,6 +1328,7 @@ var App = (function () {
           '</select></div>' +
           '<div class="form-group"><label>Agreed Fee (₹)</label><input id="edFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
           '<div class="form-group"><label>Planned Sessions</label><input id="edPlanned" type="number" min="0" class="input" value="' + UI.esc(pt.Total_Planned_Sessions) + '"></div>' +
+          '<div class="form-group"><label>Registration Date</label><input id="edRegDate" type="date" class="input" value="' + UI.esc(pt.Registration_Date || state.today) + '"></div>' +
           '<div class="form-group"><label>Next Follow-up Date</label><input id="edFollowup" type="date" class="input" value="' + UI.esc(pt.Next_Followup_Date || '') + '"></div>' +
           '<div class="form-group full"><label>Reason for Visit *</label><input id="edReason" class="input" value="' + UI.esc(pt.Primary_Reason) + '"></div>' +
           '<div class="form-group full"><label>Diagnosis</label><input id="edDiag" class="input" value="' + UI.esc(pt.Diagnosis === '[Restricted]' ? '' : pt.Diagnosis) + '"></div>' +
@@ -1354,6 +1357,7 @@ var App = (function () {
       feeType: document.getElementById('edFeeType').value,
       agreedFee: document.getElementById('edFee').value,
       totalPlannedSessions: document.getElementById('edPlanned').value.trim(),
+      registrationDate: document.getElementById('edRegDate').value.trim(),
       nextFollowupDate: document.getElementById('edFollowup').value.trim(),
       primaryReason: document.getElementById('edReason').value.trim(),
       diagnosis: document.getElementById('edDiag').value.trim(),
@@ -1558,6 +1562,7 @@ var App = (function () {
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
+          '<div class="form-group"><label>Visit Date * (defaults to Present / Selected Date)</label><input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '"></div>' +
           '<div class="form-group"><label>Next Follow-up Date (optional)</label><input id="presNextFollowup" type="date" class="input">' + renderDateQuickChips('presNextFollowup', true) + '</div>' +
           '<div class="form-group"><label>Treatment Provided</label><input id="presTreatment" class="input" placeholder="e.g., IFT, Ultrasound, Manual therapy"></div>' +
           '<div class="form-group"><label>Exercise Notes</label><input id="presExercise" class="input" placeholder="Home / clinic exercises"></div>' +
@@ -1592,11 +1597,12 @@ var App = (function () {
     var unpaidReasonSel = document.getElementById('presUnpaidReason').value;
     var unpaidCustom = document.getElementById('presUnpaidCustom').value.trim();
 
+    var chosenVisitDate = (document.getElementById('presVisitDate') && document.getElementById('presVisitDate').value) ? document.getElementById('presVisitDate').value.trim() : visitDate;
     var payload = {
       patientId: patientId,
       appointmentId: appointmentId,
       attendanceId: attendanceId,
-      visitDate: visitDate,
+      visitDate: chosenVisitDate,
       status: 'Present',
       isWalkIn: !!isWalkIn,
       isUpdatingPending: !!appointmentId || !!attendanceId,

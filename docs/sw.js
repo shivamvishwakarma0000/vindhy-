@@ -1,10 +1,13 @@
 /* Lightweight PWA Service Worker for Vindhy Clinic Launcher */
-const CACHE_NAME = 'vindhy-pwa-shell-v1';
+const CACHE_NAME = 'vindhy-pwa-shell-v2';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './favicon.svg',
+  './favicon.ico',
+  './favicon-16.png',
+  './favicon-32.png',
+  './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png'
 ];

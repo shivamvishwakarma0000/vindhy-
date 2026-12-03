@@ -24,7 +24,7 @@ var UI = (function () {
     if (!val) return '';
     var s = String(val).trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
-    if (m) return m[3] + '-' + m[2] + '-' + m[1] + m[4];
+    if (m) return m[3] + '/' + m[2] + '/' + m[1] + m[4];
     return s;
   }
 

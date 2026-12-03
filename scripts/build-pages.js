@@ -23,9 +23,11 @@ const pwaHeadTags = [
   '  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
   '  <meta name="apple-mobile-web-app-title" content="Vindhy">',
   '  <link rel="manifest" href="./manifest.json">',
-  '  <link rel="icon" type="image/svg+xml" href="./favicon.svg">',
+  '  <link rel="icon" href="./favicon.ico" sizes="any">',
+  '  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">',
+  '  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16.png">',
   '  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">',
-  '  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">'
+  '  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">'
 ].join('\n');
 
 const swBootScript = `
@@ -50,7 +52,7 @@ let html = indexRaw
 fs.writeFileSync(path.join(docsDir, 'index.html'), html, 'utf8');
 
 // Also output to repo root + .nojekyll so GitHub Pages on root (/) works without manual settings change
-const pwaAssets = ['index.html', 'manifest.json', 'sw.js', 'favicon.svg', 'icon-192.png', 'icon-512.png'];
+const pwaAssets = ['index.html', 'manifest.json', 'sw.js', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 for (const asset of pwaAssets) {
   fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
 }

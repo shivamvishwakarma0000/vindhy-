@@ -9,9 +9,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Vindhy">
   <link rel="manifest" href="./manifest.json">
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <title>Vindhy — VINDHY PHYSIOTHERAPY AND REHAB CENTER</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1219,7 +1221,9 @@
   <div id="lockOverlay" class="lock-overlay">
     <div class="lock-card">
       <div class="lock-brand">
-        <div class="brand-badge" style="width:42px;height:42px;font-size:16px;">VP</div>
+        <div class="brand-badge" style="width:44px;height:44px;background:#fff;padding:3px;border:1px solid var(--border);overflow:hidden;">
+          <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy" style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
+        </div>
         <div>
           <div style="font-size:15px;font-weight:700;color:var(--navy);line-height:1.25;">VINDHY PHYSIOTHERAPY AND REHAB CENTER</div>
           <div style="font-size:11px;color:var(--text-muted);letter-spacing:0.04em;margin-top:2px;">MOVE BETTER • FEEL BETTER • LIVE BETTER</div>
@@ -1266,7 +1270,9 @@
     <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
       <div class="sidebar-brand">
         <div class="brand-mark">
-          <div class="brand-badge">VP</div>
+          <div class="brand-badge" style="background:#fff;padding:2px;overflow:hidden;">
+            <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy" style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
+          </div>
           <div>
             <div class="brand-title" id="brandClinicName">Vindhy Clinic</div>
             <div class="brand-sub" id="brandClinicTagline">MOVE BETTER • FEEL BETTER</div>
@@ -1424,7 +1430,7 @@ var UI = (function () {
     if (!val) return '';
     var s = String(val).trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
-    if (m) return m[3] + '-' + m[2] + '-' + m[1] + m[4];
+    if (m) return m[3] + '/' + m[2] + '/' + m[1] + m[4];
     return s;
   }
 
@@ -3283,6 +3289,7 @@ var App = (function () {
               '</select></div>' +
               '<div class="form-group"><label>Agreed Fee (₹) <span class="req">*</span></label><input id="regAgreedFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(defaultFee) + '" required></div>' +
               '<div class="form-group"><label>Total Planned Sessions (optional)</label><input id="regPlannedSessions" type="number" min="0" class="input" placeholder="e.g., 10"></div>' +
+              '<div class="form-group"><label>Registration Date (defaults to Today)</label><input id="regRegDate" type="date" class="input" value="' + UI.esc(state.today) + '"><div class="help-text">Default is Today. Pick an earlier date if registering an old missed patient.</div></div>' +
               '<div class="form-group"><label>Next Follow-up / First Visit Date (optional)</label><input id="regFollowup" type="date" class="input" value="' + UI.esc(addDaysISO(state.today, 1)) + '">' + renderDateQuickChips('regFollowup', true) + '</div>' +
               '<div class="form-group full"><label>General Notes</label><textarea id="regNotes" class="textarea" placeholder="Any important patient notes"></textarea></div>' +
             '</div>' +
@@ -3362,6 +3369,7 @@ var App = (function () {
       feeType: document.getElementById('regFeeType').value,
       agreedFee: document.getElementById('regAgreedFee').value,
       totalPlannedSessions: document.getElementById('regPlannedSessions').value.trim(),
+      registrationDate: document.getElementById('regRegDate').value.trim(),
       nextFollowupDate: document.getElementById('regFollowup').value.trim(),
       generalNotes: document.getElementById('regNotes').value.trim(),
       allowDuplicatePhone: allowDupEl ? allowDupEl.checked : false
@@ -3650,6 +3658,7 @@ var App = (function () {
           '</select></div>' +
           '<div class="form-group"><label>Agreed Fee (₹)</label><input id="edFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
           '<div class="form-group"><label>Planned Sessions</label><input id="edPlanned" type="number" min="0" class="input" value="' + UI.esc(pt.Total_Planned_Sessions) + '"></div>' +
+          '<div class="form-group"><label>Registration Date</label><input id="edRegDate" type="date" class="input" value="' + UI.esc(pt.Registration_Date || state.today) + '"></div>' +
           '<div class="form-group"><label>Next Follow-up Date</label><input id="edFollowup" type="date" class="input" value="' + UI.esc(pt.Next_Followup_Date || '') + '"></div>' +
           '<div class="form-group full"><label>Reason for Visit *</label><input id="edReason" class="input" value="' + UI.esc(pt.Primary_Reason) + '"></div>' +
           '<div class="form-group full"><label>Diagnosis</label><input id="edDiag" class="input" value="' + UI.esc(pt.Diagnosis === '[Restricted]' ? '' : pt.Diagnosis) + '"></div>' +
@@ -3678,6 +3687,7 @@ var App = (function () {
       feeType: document.getElementById('edFeeType').value,
       agreedFee: document.getElementById('edFee').value,
       totalPlannedSessions: document.getElementById('edPlanned').value.trim(),
+      registrationDate: document.getElementById('edRegDate').value.trim(),
       nextFollowupDate: document.getElementById('edFollowup').value.trim(),
       primaryReason: document.getElementById('edReason').value.trim(),
       diagnosis: document.getElementById('edDiag').value.trim(),
@@ -3882,6 +3892,7 @@ var App = (function () {
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
+          '<div class="form-group"><label>Visit Date * (defaults to Present / Selected Date)</label><input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '"></div>' +
           '<div class="form-group"><label>Next Follow-up Date (optional)</label><input id="presNextFollowup" type="date" class="input">' + renderDateQuickChips('presNextFollowup', true) + '</div>' +
           '<div class="form-group"><label>Treatment Provided</label><input id="presTreatment" class="input" placeholder="e.g., IFT, Ultrasound, Manual therapy"></div>' +
           '<div class="form-group"><label>Exercise Notes</label><input id="presExercise" class="input" placeholder="Home / clinic exercises"></div>' +
@@ -3916,11 +3927,12 @@ var App = (function () {
     var unpaidReasonSel = document.getElementById('presUnpaidReason').value;
     var unpaidCustom = document.getElementById('presUnpaidCustom').value.trim();
 
+    var chosenVisitDate = (document.getElementById('presVisitDate') && document.getElementById('presVisitDate').value) ? document.getElementById('presVisitDate').value.trim() : visitDate;
     var payload = {
       patientId: patientId,
       appointmentId: appointmentId,
       attendanceId: attendanceId,
-      visitDate: visitDate,
+      visitDate: chosenVisitDate,
       status: 'Present',
       isWalkIn: !!isWalkIn,
       isUpdatingPending: !!appointmentId || !!attendanceId,

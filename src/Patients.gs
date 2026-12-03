@@ -253,6 +253,9 @@ var PatientsService = (function () {
       if (payload.nextFollowupDate !== undefined) {
         patch.Next_Followup_Date = Validation.assertOptionalDate(payload.nextFollowupDate, 'Next follow-up date');
       }
+      if (payload.registrationDate !== undefined && payload.registrationDate !== '') {
+        patch.Registration_Date = Validation.assertValidDate(payload.registrationDate, 'Registration date');
+      }
 
       var updated = Database.updateRowById(CONFIG.SHEETS.PATIENTS, 'Patient_ID', patientId, patch);
       Security.logAudit('Patient', patientId, 'UPDATE_PATIENT', 'Updated patient details', {

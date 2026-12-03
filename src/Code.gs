@@ -11,7 +11,7 @@ function doGet(e) {
   return template
     .evaluate()
     .setTitle('Vindhy — ' + CONFIG.CLINIC_NAME)
-    .setFaviconUrl('https://raw.githubusercontent.com/shivamvishwakarma0000/vindhy-/main/docs/icon-192.png')
+    .setFaviconUrl('https://shivamvishwakarma0000.github.io/vindhy-/favicon-32.png')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5');
 }
