@@ -76,6 +76,8 @@
     z-index: 40;
     border-right: 1px solid rgba(255,255,255,0.08);
     transition: transform 0.2s ease;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .sidebar-brand {
@@ -181,10 +183,10 @@
     position: sticky;
     top: 0;
     z-index: 30;
-    height: var(--topbar-h);
+    min-height: var(--topbar-h);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 0 24px;
+    padding: env(safe-area-inset-top, 0px) 24px 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -922,7 +924,95 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+
+  /* Loading, Sync Skeleton & Refresh Button Animations */
+  @keyframes vindhySpin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes shimmerBg {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes syncBarFlow {
+    0% { width: 12%; }
+    45% { width: 68%; }
+    100% { width: 92%; }
+  }
+  .spin-icon {
+    animation: vindhySpin 0.8s linear infinite;
+  }
+  .btn-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255,255,255,0.35);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: vindhySpin 0.7s linear infinite;
+    vertical-align: -2px;
+  }
+  .sync-hero-card {
+    background: linear-gradient(135deg, #FFFFFF 0%, #F2FBF9 100%);
+    border: 1px solid #BCE4E2;
+    border-radius: var(--radius-lg);
+    padding: 26px 20px;
+    text-align: center;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .sync-logo-ring {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    padding: 4px;
+    background: conic-gradient(from 0deg, var(--teal), #38BDF8, var(--navy), var(--teal));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: vindhySpin 2s linear infinite;
+  }
+  .sync-logo-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #fff;
+    padding: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: vindhySpin 2s linear infinite reverse;
+  }
+  .sync-progress-track {
+    width: 100%;
+    max-width: 320px;
+    height: 6px;
+    background: #E2E8F0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 14px auto 6px;
+  }
+  .sync-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--teal), #22C55E);
+    border-radius: 999px;
+    animation: syncBarFlow 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  }
+  .skeleton-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+  }
+  .skeleton-line {
+    height: 12px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #EEF2F7 25%, #F8FAFC 50%, #EEF2F7 75%);
+    background-size: 200% 100%;
+    animation: shimmerBg 1.3s ease-in-out infinite;
   }
   .lock-card {
     background: var(--surface);
@@ -964,11 +1054,11 @@
   @media (max-width: 900px) {
     .sidebar { transform: translateX(-100%); }
     .sidebar.open { transform: translateX(0); }
-    .main-wrapper { margin-left: 0; padding-bottom: 74px; width: 100%; overflow-x: hidden; }
+    .main-wrapper { margin-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); width: 100%; overflow-x: hidden; }
     .mobile-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex-shrink: 0; }
     .topbar {
       height: auto;
-      padding: 10px 14px 12px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 12px;
       flex-wrap: wrap;
       gap: 10px;
     }
@@ -1027,7 +1117,8 @@
       bottom: 0;
       left: 0;
       right: 0;
-      height: 60px;
+      height: calc(60px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       background: var(--surface);
       border-top: 1px solid var(--border);
       z-index: 38;

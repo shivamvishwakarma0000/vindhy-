@@ -165,10 +165,23 @@ var App = (function () {
 
   function updateLockDownloadVisibility() {
     var dlWrap = document.getElementById('lockDownloadWrap');
+    var dlBtn = document.getElementById('lockDownloadBtn');
     var overlay = document.getElementById('lockOverlay');
     var pwaLink = document.getElementById('pwaOpenLink');
     if (pwaLink && typeof window !== 'undefined' && window.location && /github\.io$/i.test(window.location.hostname || '')) {
       pwaLink.style.display = 'none';
+    }
+    if (dlBtn) {
+      if (_deferredInstallPrompt) {
+        dlBtn.className = 'btn btn-teal';
+        dlBtn.style.cssText = 'width:100%;height:38px;';
+        dlBtn.innerHTML = '<i data-lucide="download"></i><span>Download Vindhy App (1-Tap Install)</span>';
+      } else {
+        dlBtn.className = 'btn btn-secondary';
+        dlBtn.style.cssText = 'width:100%;height:38px;border-color:rgba(22,140,137,0.4);color:var(--teal);';
+        dlBtn.innerHTML = '<i data-lucide="download"></i><span>Download / Add App Shortcut</span>';
+      }
+      UI.refreshIcons();
     }
     if (dlWrap && overlay && overlay.style.display !== 'none') {
       dlWrap.style.display = isAppStandaloneOrFramed() ? 'none' : 'block';
@@ -345,11 +358,19 @@ var App = (function () {
   var _syncTimer = null;
 
   function syncNow(quiet) {
-    if (!state.configured || !_authToken) return;
+    if (!state.configured || !_authToken) return Promise.resolve();
     var btn = document.getElementById('syncBtn');
-    if (btn && !quiet) btn.disabled = true;
-    callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', []).then(function (res) {
-      if (btn) btn.disabled = false;
+    if (btn && !quiet) {
+      btn.disabled = true;
+      var ic = btn.querySelector('svg');
+      if (ic) ic.classList.add('spin-icon');
+    }
+    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', []).then(function (res) {
+      if (btn) {
+        btn.disabled = false;
+        var icDone = btn.querySelector('svg');
+        if (icDone) icDone.classList.remove('spin-icon');
+      }
       if (res && res.ok && res.data) {
         Store.setSnapshot(res.data);
         invalidateViewCache();
@@ -377,8 +398,57 @@ var App = (function () {
         showLockScreen('Session expired. Please enter clinic password.');
       }
     }, function () {
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        var icErr = btn.querySelector('svg');
+        if (icErr) icErr.classList.remove('spin-icon');
+      }
     });
+  }
+
+  function refreshSection(sectionName, btnEl) {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<i data-lucide="refresh-cw" class="spin-icon"></i> Syncing...';
+      UI.refreshIcons();
+    }
+    syncNow(true).then(function () {
+      state.justRefreshedSection = sectionName;
+      toast('Refreshed! Latest clinic data loaded.', 'success');
+      if (sectionName === 'dashboard') loadDashboard();
+      else if (sectionName === 'attendance') loadAttendance();
+      else if (sectionName === 'eod') loadEndOfDay();
+      setTimeout(function () {
+        if (state.justRefreshedSection === sectionName) {
+          state.justRefreshedSection = '';
+          if (state.page === 'dashboard' && sectionName === 'dashboard') loadDashboard();
+          else if (state.page === 'attendance' && sectionName === 'attendance') loadAttendance();
+        }
+      }, 1500);
+    });
+  }
+
+  function renderLoadingDashboardSkeleton() {
+    updateChrome('dashboard', 'Dashboard');
+    document.getElementById('mainContent').innerHTML =
+      '<div class="sync-hero-card">' +
+        '<div class="sync-logo-ring"><div class="sync-logo-inner">' +
+          '<img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy" style="width:100%;height:100%;object-fit:contain;">' +
+        '</div></div>' +
+        '<div style="font-weight:700;color:var(--navy);font-size:16px;">Fetching Latest Clinic Records...</div>' +
+        '<div class="help-text" style="margin-top:4px;">Connecting to Google Sheets (Patients, Attendance &amp; Payments)</div>' +
+        '<div class="sync-progress-track"><div class="sync-progress-fill"></div></div>' +
+      '</div>' +
+      '<div class="kpi-grid">' +
+        [1, 2, 3, 4].map(function () {
+          return '<div class="skeleton-card"><div class="skeleton-line" style="width:55%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:40%;height:22px;margin-bottom:8px;"></div><div class="skeleton-line" style="width:70%;"></div></div>';
+        }).join('') +
+      '</div>' +
+      '<div class="grid-2">' +
+        [1, 2].map(function () {
+          return '<div class="skeleton-card"><div class="skeleton-line" style="width:45%;height:15px;margin-bottom:16px;"></div><div class="skeleton-line" style="width:100%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:88%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:76%;"></div></div>';
+        }).join('') +
+      '</div>';
   }
 
   function applyBootstrapData(data, fromLocalCache) {
@@ -414,12 +484,7 @@ var App = (function () {
     } else if (Store.hasSnapshot()) {
       renderDashboardFromData(Store.getDashboardSummary(state.dashboardDate));
     } else {
-      updateChrome('dashboard', 'Dashboard');
-      document.getElementById('mainContent').innerHTML =
-        '<div class="card"><div class="card-body" style="text-align:center;padding:42px 20px;">' +
-          '<div style="font-weight:700;color:var(--navy);font-size:16px;">Unlocked! Loading latest clinic records...</div>' +
-          '<div class="help-text" style="margin-top:6px;">Syncing Patients, Attendance &amp; Payments from Google Sheets</div>' +
-        '</div></div>';
+      renderLoadingDashboardSkeleton();
     }
 
     if (!fromLocalCache && !data.fastDeferred) {
@@ -445,7 +510,7 @@ var App = (function () {
     }
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Unlocking...';
+      btn.innerHTML = '<span class="btn-spinner"></span> Unlocking Clinic...';
     }
     if (errEl) errEl.textContent = '';
 
@@ -750,7 +815,9 @@ var App = (function () {
           (!isToday ? '<button class="btn btn-secondary btn-sm" onclick="App.onDashboardDateChange(\'' + UI.esc(state.today) + '\')">Back to Today</button>' : '<span class="badge badge-teal">Today</span>') +
         '</div>' +
         '<div class="toolbar-group">' +
-          '<button class="btn btn-secondary btn-sm" onclick="App.loadDashboard()"><i data-lucide="refresh-cw"></i> Refresh</button>' +
+          '<button class="btn ' + (state.justRefreshedSection === 'dashboard' ? 'btn-confirm-pulse' : 'btn-secondary') + ' btn-sm" onclick="App.refreshSection(\'dashboard\', this)">' +
+            (state.justRefreshedSection === 'dashboard' ? '<i data-lucide="check"></i> Refreshed' : '<i data-lucide="refresh-cw"></i> Refresh') +
+          '</button>' +
         '</div>' +
       '</div>' +
 
@@ -1469,7 +1536,9 @@ var App = (function () {
         '<div class="toolbar-group">' +
           '<label for="attDatePicker" style="margin:0;">Date:</label>' +
           '<input id="attDatePicker" type="date" class="input" style="width:170px;" value="' + UI.esc(board.date) + '" onchange="App.onAttendanceDateChange(this.value)">' +
-          '<button class="btn btn-secondary btn-sm" onclick="App.loadAttendance()"><i data-lucide="refresh-cw"></i> Refresh</button>' +
+          '<button class="btn ' + (state.justRefreshedSection === 'attendance' ? 'btn-confirm-pulse' : 'btn-secondary') + ' btn-sm" onclick="App.refreshSection(\'attendance\', this)">' +
+            (state.justRefreshedSection === 'attendance' ? '<i data-lucide="check"></i> Refreshed' : '<i data-lucide="refresh-cw"></i> Refresh') +
+          '</button>' +
         '</div>' +
         '<div class="toolbar-group">' +
           '<button class="btn btn-teal" onclick="App.openWalkInModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="user-plus"></i> Add Walk-in Patient</button>' +
@@ -3258,6 +3327,7 @@ var App = (function () {
   return {
     navigate: navigate,
     syncNow: syncNow,
+    refreshSection: refreshSection,
     submitUnlock: submitUnlock,
     lockClinic: lockClinic,
     toggleLockInstallGuide: toggleLockInstallGuide,
