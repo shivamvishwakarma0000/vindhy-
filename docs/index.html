@@ -259,13 +259,45 @@
   .topbar-search-input {
     width: 100%;
     height: 38px;
-    padding: 0 12px 0 36px;
+    padding: 0 40px 0 36px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg);
     color: var(--text);
     outline: none;
     transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .search-mic-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: #E8F6F5;
+    color: var(--teal);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .search-mic-btn:hover { background: var(--teal); color: #fff; }
+  .search-mic-btn svg { width: 15px; height: 15px; }
+
+  @keyframes micPulse {
+    0% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0.45); }
+    70% { box-shadow: 0 0 0 8px rgba(217, 45, 32, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0); }
+  }
+  .mic-listening {
+    background: var(--danger) !important;
+    color: #fff !important;
+    border-color: var(--danger) !important;
+    animation: micPulse 1.2s infinite;
   }
 
   .topbar-search-input:focus {
@@ -1035,6 +1067,102 @@
     background-size: 200% 100%;
     animation: shimmerBg 1.3s ease-in-out infinite;
   }
+
+  /* AI Assistant UI */
+  .ai-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  .ai-header-card {
+    background: linear-gradient(135deg, #142B45 0%, #165B6B 100%);
+    color: #fff;
+    border-radius: var(--radius-lg);
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: var(--shadow-sm);
+  }
+  .ai-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 58vh;
+    overflow-y: auto;
+    padding: 4px 2px;
+  }
+  .ai-msg {
+    border-radius: 12px;
+    padding: 13px 16px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    max-width: 100%;
+  }
+  .ai-msg-user {
+    align-self: flex-end;
+    background: var(--navy);
+    color: #fff;
+    max-width: 85%;
+    border-bottom-right-radius: 4px;
+  }
+  .ai-msg-bot {
+    align-self: stretch;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--teal);
+    box-shadow: var(--shadow-sm);
+  }
+  .ai-bot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--teal);
+  }
+  .ai-analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .ai-stat-pill {
+    background: #F6FAFC;
+    border: 1px solid #DCE7F0;
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-width: 0;
+  }
+  .ai-stat-pill .lbl { font-size: 11px; color: var(--text-muted); }
+  .ai-stat-pill .val { font-size: 14px; font-weight: 700; color: var(--navy); margin-top: 2px; }
+  .ai-composer-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+  }
+  .ai-composer-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+  }
+  @media (max-width: 680px) {
+    .ai-analysis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ai-messages { max-height: none; }
+    .ai-msg-user { max-width: 92%; }
+  }
+  @media (max-width: 420px) {
+    .hide-xs { display: none; }
+  }
   .lock-card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1375,6 +1503,9 @@
         <button class="nav-item active" data-page="dashboard" onclick="App.navigate('dashboard')">
           <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
         </button>
+        <button class="nav-item" data-page="ai" onclick="App.navigate('ai')">
+          <i data-lucide="sparkles"></i><span>Clinic AI Assistant</span>
+        </button>
         <button class="nav-item" data-page="patients" onclick="App.navigate('patients')">
           <i data-lucide="users"></i><span>Patients</span>
         </button>
@@ -1426,10 +1557,20 @@
             type="search"
             id="globalSearchInput"
             class="topbar-search-input"
-            placeholder="Search patient by name, phone, or ID..."
+            placeholder="Search or speak name, phone, or ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
           >
+          <button
+            type="button"
+            id="globalSearchMicBtn"
+            class="search-mic-btn"
+            onclick="App.toggleSearchVoice()"
+            title="Voice search patient by name, phone, or ID"
+            aria-label="Voice search patient"
+          >
+            <i data-lucide="mic"></i>
+          </button>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
         </div>
 
@@ -1439,6 +1580,9 @@
             <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
             <span class="role-tag" id="topbarUserRole">...</span>
           </div>
+          <button class="btn btn-teal btn-sm" id="topbarAiBtn" onclick="App.navigate('ai')" title="Open Vindhy Clinic AI Assistant">
+            <i data-lucide="sparkles"></i><span class="hide-xs">AI</span>
+          </button>
           <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow()" title="Sync latest data from Google Sheets">
             <i data-lucide="refresh-cw"></i>
           </button>
@@ -2432,6 +2576,249 @@ var Store = (function () {
     getEndOfDaySummary: getEndOfDaySummary
   };
 })();
+
+/**
+ * ClinicAI: Zero-latency local intelligent assistant powered by live clinic snapshot.
+ * Understands patient name/ID/phone lookups, voice commands, financial filters,
+ * attendance/end-of-day summaries, follow-ups, and patient outcomes without hallucinating.
+ */
+var ClinicAI = (function () {
+  function shiftIsoDate(dateStr, delta) {
+    var parts = String(dateStr).split('-').map(Number);
+    var d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + (delta || 0), 12, 0, 0));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+
+  function extractPatientCandidate(rawQuery) {
+    var cleaned = String(rawQuery || '')
+      .toLowerCase()
+      .replace(/\b(analyze|analyse|analysis|patient|details|detail|profile|history|summary|report|show|tell|me|about|check|find|search|call|dial|open|for|of|the|a|an|status|dues|payment|payments|attendance|please|ai)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned;
+  }
+
+  function analyzePatient(profile) {
+    var pt = profile.patient;
+    var fin = profile.financialSummary;
+    var ss = profile.sessionStats;
+    var attHist = profile.attendanceHistory || [];
+    var absCount = 0;
+    for (var i = 0; i < attHist.length; i++) {
+      if (attHist[i].Attendance_Status === 'Absent') absCount++;
+    }
+    var totalAttempts = ss.completedSessions + absCount;
+    var regularityPct = totalAttempts > 0 ? Math.round((ss.completedSessions / totalAttempts) * 100) : null;
+    var latestNote = (profile.treatmentRecords && profile.treatmentRecords.length > 0) ? profile.treatmentRecords[0] : null;
+    var activePkg = null;
+    for (var k = 0; k < (profile.packages || []).length; k++) {
+      if (profile.packages[k].Package_Status === 'Active') {
+        activePkg = profile.packages[k];
+        break;
+      }
+    }
+    var lastVisit = attHist.length > 0 ? attHist[0].Visit_Date : '';
+
+    var lines = [];
+    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is currently ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
+    if (ss.completedSessions > 0) {
+      lines.push('Completed ' + ss.completedSessions + (ss.plannedSessions ? ' of ' + ss.plannedSessions : '') + ' sessions' + (regularityPct !== null ? ' with ' + regularityPct + '% attendance regularity' : '') + '.');
+    } else {
+      lines.push('No attended sessions recorded yet.');
+    }
+    if (fin.outstandingDues > 0) {
+      lines.push('Pending dues: ' + UI.money(fin.outstandingDues) + '.');
+    } else if (fin.availableAdvance > 0) {
+      lines.push('No dues; available advance balance is ' + UI.money(fin.availableAdvance) + '.');
+    } else {
+      lines.push('All charges are settled with zero dues.');
+    }
+    if (pt.Next_Followup_Date) {
+      lines.push('Next follow-up scheduled for ' + UI.date(pt.Next_Followup_Date) + '.');
+    }
+
+    return {
+      type: 'patient',
+      patient: pt,
+      profile: profile,
+      absentCount: absCount,
+      regularityPct: regularityPct,
+      lastVisit: lastVisit,
+      latestNote: latestNote,
+      activePkg: activePkg,
+      summaryText: lines.join(' ')
+    };
+  }
+
+  function answer(rawQuery) {
+    if (!Store.hasSnapshot()) {
+      return {
+        type: 'text',
+        title: 'Syncing Clinic Data',
+        summaryText: 'Clinic data is still loading from Google Sheets. Please try again in a moment.'
+      };
+    }
+
+    var snap = Store.getSnapshot();
+    var qRaw = String(rawQuery || '').trim();
+    var q = qRaw.toLowerCase();
+
+    // 1. Voice navigation intents
+    if (/^(open|go to|show)\s+(dashboard|patients|register|attendance|end of day|follow[\s-]?ups?|payments?|reports?|settings?)\s*$/i.test(q)) {
+      var navMap = {
+        dashboard: 'dashboard', patients: 'patients', register: 'register',
+        attendance: 'attendance', 'end of day': 'eod', followup: 'followups',
+        followups: 'followups', 'follow-up': 'followups', 'follow-ups': 'followups',
+        payment: 'payments', payments: 'payments', report: 'reports', reports: 'reports',
+        setting: 'settings', settings: 'settings'
+      };
+      var targetWord = q.replace(/^(open|go to|show)\s+/i, '').trim();
+      var dest = navMap[targetWord];
+      if (dest) {
+        return { type: 'navigate', page: dest, summaryText: 'Opening ' + targetWord + '...' };
+      }
+    }
+
+    // 2. Check explicit VPH/ID code or phone digits or patient lookup
+    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
+    if (idMatch) {
+      var idSearch = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
+      if (idSearch.items.length > 0) {
+        var profById = Store.getPatientProfile(idSearch.items[0].Patient_ID);
+        if (profById) {
+          var resById = analyzePatient(profById);
+          resById.matches = idSearch.items;
+          return resById;
+        }
+      }
+    }
+
+    var isTopicKeywordOnly = /\b(today|yesterday|end of day|eod|close day|due|dues|unpaid|earning|income|revenue|collection|upi|cash|card|month|follow[\s-]?up|tomorrow|upcoming|overdue|missed|inactive|complete|completed|drop|dropped|overview|summary|report|how many)\b/i.test(q);
+    var candidate = extractPatientCandidate(qRaw);
+
+    if (candidate && candidate.length >= 2) {
+      var ptSearch = Store.searchPatients(candidate, { page: 1, pageSize: 6 });
+      if (ptSearch.items && ptSearch.items.length > 0) {
+        var topProf = Store.getPatientProfile(ptSearch.items[0].Patient_ID);
+        if (topProf) {
+          var ptAnalysis = analyzePatient(topProf);
+          ptAnalysis.matches = ptSearch.items;
+          return ptAnalysis;
+        }
+      }
+      if (!isTopicKeywordOnly) {
+        return {
+          type: 'text',
+          title: 'Patient Not Found',
+          summaryText: 'No patient matched "' + candidate + '". Try searching by full name, mobile digits, or Patient ID.'
+        };
+      }
+    }
+
+    // 3. Financial / Dues / UPI / Cash / N-Days questions
+    if (/\b(due|dues|unpaid|earning|income|revenue|collection|payment|payments|upi|cash|card|bank|refund|advance|money|days?)\b/i.test(q)) {
+      var daysMatch = /(\d+)\s*days?/i.exec(q);
+      var filterOpts = { month: snap.currentMonth, days: 10, endDate: snap.today };
+      var rangeLabel = 'Last 10 Days';
+      if (daysMatch) {
+        var nDays = Math.max(1, Math.min(3650, parseInt(daysMatch[1], 10) || 10));
+        filterOpts = { month: snap.currentMonth, days: nDays, endDate: snap.today };
+        rangeLabel = 'Last ' + nDays + ' Days';
+      } else if (/\btoday\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, days: 1, startDate: snap.today, endDate: snap.today };
+        rangeLabel = 'Today (' + UI.date(snap.today) + ')';
+      } else if (/\byesterday\b/.test(q)) {
+        var yest = shiftIsoDate(snap.today, -1);
+        filterOpts = { month: snap.currentMonth, days: 1, startDate: yest, endDate: yest };
+        rangeLabel = 'Yesterday (' + UI.date(yest) + ')';
+      } else if (/\bthis month|month|monthly\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, startDate: snap.today.slice(0, 7) + '-01', endDate: snap.today };
+        rangeLabel = 'This Month (' + snap.currentMonth + ')';
+      }
+      var ov = getPaymentsAndDuesOverview(filterOpts);
+      var ps = ov.periodSummary;
+      var ms = ov.monthSummary;
+      var summary = rangeLabel + ' total earning is ' + UI.money(ps.totalEarning) +
+        ' (UPI: ' + UI.money(ps.modeBreakdown.UPI) + ', Cash: ' + UI.money(ps.modeBreakdown.Cash) + ', Card: ' + UI.money(ps.modeBreakdown.Card) + '). ' +
+        'Total clinic outstanding dues: ' + UI.money(ov.totals.totalOutstandingDues) + ' across ' + ov.totals.patientsWithDuesCount + ' patient(s). ' +
+        'Month (' + ms.month + ') total earning is ' + UI.money(ms.totalEarning) + '.';
+      return {
+        type: 'finance',
+        rangeLabel: rangeLabel,
+        overview: ov,
+        summaryText: summary
+      };
+    }
+
+    // 4. End of Day / Today / Yesterday Attendance Summary
+    if (/\b(today|yesterday|end of day|eod|present|absent|pending|registered|attendance|summary)\b/i.test(q) && !/\bfollow/i.test(q)) {
+      var targetDate = /\byesterday\b/.test(q) ? shiftIsoDate(snap.today, -1) : snap.today;
+      var eod = getEndOfDaySummary(targetDate);
+      var sumTxt = 'Summary for ' + UI.date(targetDate) + ': ' + eod.counts.registeredToday + ' registered, ' +
+        eod.counts.present + ' present, ' + eod.counts.absent + ' absent, ' + eod.counts.pending + ' pending. ' +
+        'Total collection: ' + UI.money(eod.financials.totalCollected) + ' (UPI: ' + UI.money(eod.financials.upi) + ', Cash: ' + UI.money(eod.financials.cash) + ').';
+      return {
+        type: 'day_summary',
+        eod: eod,
+        summaryText: sumTxt
+      };
+    }
+
+    // 5. Follow-ups / Overdue / Missed / Inactive
+    if (/\b(follow|tomorrow|upcoming|overdue|missed|inactive|no recent)\b/i.test(q)) {
+      var fu = getFollowupsDashboard(snap.today);
+      return {
+        type: 'followups',
+        followups: fu,
+        summaryText: 'Follow-ups status: ' + fu.today.length + ' today, ' + fu.tomorrow.length + ' tomorrow, ' +
+          fu.upcoming.length + ' upcoming, ' + fu.overdue.length + ' overdue, and ' + fu.noRecentVisits.length + ' with no recent visits.'
+      };
+    }
+
+    // 6. Outcomes (Completed / Dropped / Active / Total Patients)
+    if (/\b(complete|completed|drop|dropped|left|active|total patient|patients)\b/i.test(q)) {
+      var active = [], completed = [], dropped = [], paused = [];
+      for (var pIdx = 0; pIdx < snap.patients.length; pIdx++) {
+        var cur = snap.patients[pIdx];
+        if (cur.Patient_Status === 'Completed') completed.push(cur);
+        else if (cur.Patient_Status === 'Dropped') dropped.push(cur);
+        else if (cur.Patient_Status === 'Paused' || cur.Patient_Status === 'Inactive') paused.push(cur);
+        else active.push(cur);
+      }
+      return {
+        type: 'outcomes',
+        total: snap.patients.length,
+        active: active,
+        completed: completed,
+        dropped: dropped,
+        paused: paused,
+        summaryText: 'Total registered patients: ' + snap.patients.length + ' — ' + active.length + ' Active, ' +
+          completed.length + ' Completed, ' + dropped.length + ' Dropped early, ' + paused.length + ' Paused/Inactive.'
+      };
+    }
+
+    // 7. Full Clinic Overview Catch-All
+    var dash = getDashboardSummary(snap.today);
+    var ovAll = getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
+    var eodAll = getEndOfDaySummary(snap.today);
+    var fuAll = getFollowupsDashboard(snap.today);
+    return {
+      type: 'overview',
+      dash: dash,
+      overview: ovAll,
+      eod: eodAll,
+      followups: fuAll,
+      summaryText: 'Clinic overview for ' + UI.date(snap.today) + ': ' + dash.presentToday + ' present (' + eodAll.counts.registeredToday + ' registered today), ' +
+        UI.money(dash.todayPaymentCollection) + ' collected today, ' + UI.money(ovAll.monthSummary.totalEarning) + ' collected this month, ' +
+        UI.money(dash.outstandingPatientDues) + ' total dues, and ' + fuAll.tomorrow.length + ' follow-ups tomorrow.'
+    };
+  }
+
+  return {
+    answer: answer,
+    analyzePatient: analyzePatient
+  };
+})();
 </script>
 
   <script>
@@ -2453,6 +2840,8 @@ var App = (function () {
     reportEndDate: '',
     eodDate: '',
     eodTab: 'all',
+    aiMessages: [],
+    aiAutoSpeak: false,
     paySummaryMonth: '',
     payFilterPreset: '10d',
     payFilterDays: 10,
@@ -3041,6 +3430,7 @@ var App = (function () {
       return;
     }
     if (page === 'dashboard') { updateChrome('dashboard', 'Dashboard'); loadDashboard(); }
+    else if (page === 'ai') { updateChrome('ai', 'Clinic AI Assistant'); loadAiAssistant(); }
     else if (page === 'patients') { updateChrome('patients', 'Patients Directory'); loadPatients(); }
     else if (page === 'register') { updateChrome('register', 'Register Patient'); renderRegisterPatient(); }
     else if (page === 'attendance') { updateChrome('attendance', 'Daily Attendance'); loadAttendance(); }
@@ -3177,6 +3567,63 @@ var App = (function () {
     document.getElementById('globalSearchDropdown').classList.remove('open');
     document.getElementById('globalSearchInput').value = '';
     openProfile(patientId);
+  }
+
+  var _activeRecognition = null;
+  function startVoiceCapture(btnEl, onResult) {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast('Voice input works in Chrome, Edge, and Safari on supported devices.', 'warning');
+      return;
+    }
+    if (_activeRecognition) {
+      try { _activeRecognition.stop(); } catch (e) {}
+      _activeRecognition = null;
+      if (btnEl) btnEl.classList.remove('mic-listening');
+      return;
+    }
+    var rec = new SR();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    _activeRecognition = rec;
+    if (btnEl) btnEl.classList.add('mic-listening');
+    toast('Listening... speak patient name, phone, or command', 'info');
+
+    rec.onresult = function (evt) {
+      var transcript = (evt && evt.results && evt.results[0] && evt.results[0][0]) ? evt.results[0][0].transcript : '';
+      if (transcript && onResult) onResult(transcript.trim());
+    };
+    rec.onerror = function (err) {
+      var code = err && err.error ? err.error : 'mic_error';
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        toast('Microphone permission denied. Please allow mic access in browser settings.', 'warning');
+      } else if (code !== 'aborted') {
+        toast('Could not hear voice clearly. Please try again.', 'warning');
+      }
+    };
+    rec.onend = function () {
+      _activeRecognition = null;
+      if (btnEl) btnEl.classList.remove('mic-listening');
+    };
+    try {
+      rec.start();
+    } catch (startErr) {
+      _activeRecognition = null;
+      if (btnEl) btnEl.classList.remove('mic-listening');
+      toast('Unable to start microphone right now.', 'warning');
+    }
+  }
+
+  function toggleSearchVoice() {
+    var micBtn = document.getElementById('globalSearchMicBtn');
+    var input = document.getElementById('globalSearchInput');
+    startVoiceCapture(micBtn, function (spoken) {
+      if (!input) return;
+      input.value = spoken;
+      input.focus();
+      input.dispatchEvent(new Event('input'));
+    });
   }
 
   /* ================== 1. DASHBOARD ================== */
@@ -5765,6 +6212,263 @@ var App = (function () {
     UI.refreshIcons();
   }
 
+  /* ================== 11. CLINIC AI ASSISTANT ================== */
+  function loadAiAssistant() {
+    if (!state.aiMessages || state.aiMessages.length === 0) {
+      state.aiMessages = [{
+        role: 'bot',
+        query: 'overview',
+        reply: Store.hasSnapshot() ? ClinicAI.answer('overview') : { type: 'text', title: 'Vindhy AI Ready', summaryText: 'Loading clinic records... ask anything once synced!' }
+      }];
+    }
+    renderAiAssistant();
+  }
+
+  function speakAiText(text) {
+    if (!text || !window.speechSynthesis) {
+      toast('Voice playback is not supported on this browser.', 'warning');
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      var utt = new SpeechSynthesisUtterance(String(text));
+      utt.lang = 'en-IN';
+      utt.rate = 1.0;
+      window.speechSynthesis.speak(utt);
+    } catch (e) {
+      // ignore speech errors
+    }
+  }
+
+  function speakAiMessage(idx) {
+    var msg = state.aiMessages && state.aiMessages[idx];
+    if (msg && msg.reply && msg.reply.summaryText) speakAiText(msg.reply.summaryText);
+  }
+
+  function toggleAiAutoSpeak() {
+    state.aiAutoSpeak = !state.aiAutoSpeak;
+    renderAiAssistant();
+    toast(state.aiAutoSpeak ? 'AI voice replies enabled.' : 'AI voice replies muted.', 'info');
+  }
+
+  function clearAiChat() {
+    state.aiMessages = [];
+    loadAiAssistant();
+  }
+
+  function submitAiForm(e) {
+    if (e) e.preventDefault();
+    var inp = document.getElementById('aiQueryInput');
+    var q = inp ? inp.value.trim() : '';
+    if (!q) return;
+    inp.value = '';
+    askAi(q);
+  }
+
+  function askAi(queryText) {
+    var q = String(queryText || '').trim();
+    if (!q) return;
+    if (state.page !== 'ai') navigate('ai');
+    var reply = ClinicAI.answer(q);
+    if (reply && reply.type === 'navigate' && reply.page) {
+      toast(reply.summaryText, 'info');
+      navigate(reply.page);
+      return;
+    }
+    state.aiMessages.push({ role: 'user', text: q });
+    state.aiMessages.push({ role: 'bot', query: q, reply: reply });
+    if (state.aiMessages.length > 30) state.aiMessages = state.aiMessages.slice(state.aiMessages.length - 30);
+    renderAiAssistant();
+    if (state.aiAutoSpeak && reply && reply.summaryText) {
+      speakAiText(reply.summaryText);
+    }
+  }
+
+  function toggleAiVoice() {
+    var btn = document.getElementById('aiMicBtn');
+    startVoiceCapture(btn, function (spoken) {
+      var inp = document.getElementById('aiQueryInput');
+      if (inp) inp.value = spoken;
+      askAi(spoken);
+    });
+  }
+
+  function renderAiPatientChips(items, emptyText) {
+    if (!items || items.length === 0) return '<div class="help-text">' + UI.esc(emptyText || 'None') + '</div>';
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">' +
+      items.slice(0, 12).map(function (pt) {
+        var pid = pt.Patient_ID || pt.patientId;
+        var pnm = pt.Patient_Name || pt.patientName || pid;
+        return '<button type="button" class="chip-btn chip-teal" onclick="App.openProfile(\'' + UI.esc(pid) + '\')">' +
+          UI.esc(pnm) + ' (' + UI.esc(pid) + ')' +
+        '</button>';
+      }).join('') +
+    '</div>';
+  }
+
+  function renderAiReplyHtml(reply, idx) {
+    if (!reply) return '';
+    if (reply.type === 'patient' && reply.patient) {
+      var pt = reply.patient;
+      var fin = reply.profile.financialSummary;
+      var ss = reply.profile.sessionStats;
+      var callHref = UI.phoneHref(pt.Phone_Number || pt.Alternate_Phone);
+      var altMatches = (reply.matches || []).filter(function (m) { return m.Patient_ID !== pt.Patient_ID; });
+
+      return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
+          '<div><strong style="font-size:15px;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span> ' +
+          UI.statusBadge(pt.Patient_Status) + ' ' + UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
+          '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + '</div></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            (callHref ? '<a href="' + UI.esc(callHref) + '" class="btn btn-success-outline btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+            '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Open Profile</button>' +
+            (fin.outstandingDues > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Collect Due</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Sessions / Regularity</div><div class="val">' + ss.completedSessions + (ss.plannedSessions ? '/' + ss.plannedSessions : '') + (reply.regularityPct !== null ? ' (' + reply.regularityPct + '%)' : '') + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Total Paid</div><div class="val mono">' + UI.money(fin.totalDirectPayments + fin.totalAdvanceDeposits) + '</div></div>' +
+          '<div class="ai-stat-pill" style="' + (fin.outstandingDues > 0 ? 'background:#FEF6F6;border-color:#F4C4C4;' : '') + '"><div class="lbl">Pending Dues</div><div class="val mono" style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Available Advance</div><div class="val mono" style="color:var(--teal);">' + UI.money(fin.availableAdvance) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">' +
+          '<strong>Registered:</strong> ' + UI.esc(UI.date(pt.Registration_Date)) +
+          ' • <strong>Last Visit:</strong> ' + UI.esc(reply.lastVisit ? UI.date(reply.lastVisit) : 'Not visited yet') +
+          ' • <strong>Absences:</strong> ' + reply.absentCount +
+          (pt.Next_Followup_Date ? ' • <strong>Next Follow-up:</strong> ' + UI.esc(UI.date(pt.Next_Followup_Date)) : '') +
+        '</div>' +
+        (pt.Diagnosis && pt.Diagnosis !== '[Restricted]' ? '<div style="margin-top:6px;"><strong>Diagnosis:</strong> ' + UI.esc(pt.Diagnosis) + '</div>' : '') +
+        (reply.latestNote ? '<div style="margin-top:4px;"><strong>Latest Progress (' + UI.esc(UI.date(reply.latestNote.Record_Date)) + '):</strong> ' + UI.esc(reply.latestNote.Treatment_Provided || '') + (reply.latestNote.Progress_Notes ? ' — ' + UI.esc(reply.latestNote.Progress_Notes) : '') + '</div>' : '') +
+        (reply.activePkg ? '<div style="margin-top:4px;"><strong>Active Package:</strong> ' + UI.esc(reply.activePkg.Package_Name) + ' (' + reply.activePkg.Sessions_Remaining + ' left)</div>' : '') +
+        (altMatches.length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><span class="help-text">Other matches (tap to analyze):</span><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+          altMatches.map(function (m) {
+            return '<button type="button" class="chip-btn" onclick="App.askAi(\'' + UI.esc(m.Patient_ID) + '\')">' + UI.esc(m.Patient_Name) + ' (' + UI.esc(m.Patient_ID) + ')</button>';
+          }).join('') + '</div></div>' : '');
+    }
+
+    if (reply.type === 'finance') {
+      var ps = reply.overview.periodSummary;
+      var ms = reply.overview.monthSummary;
+      var duesTop = (reply.overview.duesList || []).slice(0, 6);
+      return '<div><strong>' + UI.esc(reply.rangeLabel) + ' Earning Analysis</strong> (' + UI.esc(UI.date(ps.startDate)) + ' to ' + UI.esc(UI.date(ps.endDate)) + ')</div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Total Earning</div><div class="val mono" style="color:var(--success);">' + UI.money(ps.totalEarning) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">UPI</div><div class="val mono">' + UI.money(ps.modeBreakdown.UPI) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Cash</div><div class="val mono">' + UI.money(ps.modeBreakdown.Cash) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Card / Bank</div><div class="val mono">' + UI.money((ps.modeBreakdown.Card || 0) + (ps.modeBreakdown['Bank Transfer'] || 0)) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">Month (' + UI.esc(ms.month) + ') Total: <strong>' + UI.money(ms.totalEarning) + '</strong> • Clinic Outstanding Dues: <strong style="color:var(--danger);">' + UI.money(reply.overview.totals.totalOutstandingDues) + '</strong> (' + reply.overview.totals.patientsWithDuesCount + ' patients)</div>' +
+        (duesTop.length > 0 ? '<div style="margin-top:8px;"><strong>Top Pending Dues:</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+          duesTop.map(function (d) {
+            return '<button type="button" class="chip-btn" style="border-color:#F4C4C4;background:#FEF6F6;color:var(--danger);" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')">' +
+              UI.esc(d.patientName) + ' — ' + UI.money(d.outstandingDues) + '</button>';
+          }).join('') + '</div></div>' : '');
+    }
+
+    if (reply.type === 'day_summary') {
+      var e = reply.eod;
+      return '<div><strong>Clinic Summary for ' + UI.esc(UI.date(e.date)) + '</strong></div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Registered</div><div class="val">' + e.counts.registeredToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Present</div><div class="val" style="color:var(--success);">' + e.counts.present + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Absent / Pending</div><div class="val" style="color:var(--danger);">' + e.counts.absent + ' / ' + e.counts.pending + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Collected</div><div class="val mono">' + UI.money(e.financials.totalCollected) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">UPI: ' + UI.money(e.financials.upi) + ' • Cash: ' + UI.money(e.financials.cash) + ' • Card: ' + UI.money(e.financials.card) + '</div>' +
+        (e.allDayPatients && e.allDayPatients.length ? '<div style="margin-top:8px;"><strong>Patients (tap for profile):</strong>' + renderAiPatientChips(e.allDayPatients, 'None') + '</div>' : '');
+    }
+
+    if (reply.type === 'followups') {
+      var f = reply.followups;
+      return '<div><strong>Follow-ups Overview</strong></div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Today</div><div class="val">' + f.today.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Tomorrow</div><div class="val" style="color:var(--teal);">' + f.tomorrow.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Overdue</div><div class="val" style="color:var(--danger);">' + f.overdue.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">No Recent Visits</div><div class="val">' + f.noRecentVisits.length + '</div></div>' +
+        '</div>' +
+        (f.tomorrow.length ? '<div><strong>Tomorrow:</strong>' + renderAiPatientChips(f.tomorrow) + '</div>' : '') +
+        (f.overdue.length ? '<div style="margin-top:6px;"><strong>Overdue:</strong>' + renderAiPatientChips(f.overdue) + '</div>' : '');
+    }
+
+    if (reply.type === 'outcomes') {
+      return '<div><strong>Patient Treatment Outcomes</strong></div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Total</div><div class="val">' + reply.total + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Active</div><div class="val" style="color:var(--teal);">' + reply.active.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Completed</div><div class="val" style="color:var(--success);">' + reply.completed.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Dropped Early</div><div class="val" style="color:var(--danger);">' + reply.dropped.length + '</div></div>' +
+        '</div>' +
+        (reply.completed.length ? '<div><strong>Completed Patients:</strong>' + renderAiPatientChips(reply.completed) + '</div>' : '') +
+        (reply.dropped.length ? '<div style="margin-top:6px;"><strong>Dropped Patients:</strong>' + renderAiPatientChips(reply.dropped) + '</div>' : '');
+    }
+
+    if (reply.type === 'overview') {
+      return '<div><strong>Complete Clinic Snapshot (' + UI.esc(UI.date(reply.eod.date)) + ')</strong></div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Present Today</div><div class="val" style="color:var(--success);">' + reply.dash.presentToday + ' / ' + reply.dash.totalScheduledToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Today Collection</div><div class="val mono">' + UI.money(reply.dash.todayPaymentCollection) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Month Earning</div><div class="val mono" style="color:var(--teal);">' + UI.money(reply.overview.monthSummary.totalEarning) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Total Dues</div><div class="val mono" style="color:var(--danger);">' + UI.money(reply.dash.outstandingPatientDues) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">Ask me by typing or speaking any <strong>patient name</strong>, <strong>"last 10 days UPI"</strong>, <strong>"pending dues"</strong>, <strong>"today summary"</strong>, <strong>"tomorrow follow-ups"</strong>, or <strong>"dropped patients"</strong>.</div>';
+    }
+
+    return '<div><strong>' + UI.esc(reply.title || 'Assistant') + '</strong><div style="margin-top:4px;">' + UI.esc(reply.summaryText || '') + '</div></div>';
+  }
+
+  function renderAiAssistant() {
+    updateChrome('ai', 'Clinic AI Assistant');
+    var msgsHtml = (state.aiMessages || []).map(function (m, idx) {
+      if (m.role === 'user') {
+        return '<div class="ai-msg ai-msg-user">' + UI.esc(m.text) + '</div>';
+      }
+      return '<div class="ai-msg ai-msg-bot">' +
+        '<div class="ai-bot-head">' +
+          '<span style="display:inline-flex;align-items:center;gap:5px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Vindhy AI Analysis</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="Read aloud"><i data-lucide="volume-2"></i> Listen</button>' +
+        '</div>' +
+        renderAiReplyHtml(m.reply, idx) +
+      '</div>';
+    }).join('');
+
+    document.getElementById('mainContent').innerHTML =
+      '<div class="ai-shell">' +
+        '<div class="ai-header-card">' +
+          '<div>' +
+            '<div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;"><i data-lucide="sparkles"></i> Vindhy Clinic AI Assistant</div>' +
+            '<div style="font-size:12px;color:#CBE4E9;margin-top:2px;">Ask by text or voice: analyze any patient, check UPI/Cash earnings, dues, or daily summaries</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-sm ' + (state.aiAutoSpeak ? 'btn-teal' : 'btn-secondary') + '" onclick="App.toggleAiAutoSpeak()"><i data-lucide="' + (state.aiAutoSpeak ? 'volume-2' : 'volume-x') + '"></i> Auto-Speak</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.clearAiChat()"><i data-lucide="trash-2"></i> Clear</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
+
+        '<div class="ai-composer-card">' +
+          '<div class="pay-preset-bar" style="margin-top:0;">' +
+            '<button type="button" class="chip-btn chip-teal" onclick="App.askAi(\'Today summary\')">Today Summary</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'Pending dues\')">Pending Dues</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'Last 10 days UPI and Cash earning\')">10-Day UPI &amp; Cash</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'This month financial summary\')">Month Summary</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'Completed and dropped patients\')">Outcomes</button>' +
+          '</div>' +
+          '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
+            '<input id="aiQueryInput" class="input" style="flex:1;" placeholder="Type or tap Mic: e.g. Shivam, pending dues, last 10 days earning..." autocomplete="off">' +
+            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
+            '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
+          '</form>' +
+        '</div>' +
+      '</div>';
+
+    var box = document.getElementById('aiMessagesBox');
+    if (box) box.scrollTop = box.scrollHeight;
+    UI.refreshIcons();
+  }
+
   document.addEventListener('DOMContentLoaded', init);
 
   return {
@@ -5779,6 +6483,14 @@ var App = (function () {
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
     runSetupOnly: runSetupOnly,
     selectGlobalPatient: selectGlobalPatient,
+    toggleSearchVoice: toggleSearchVoice,
+    loadAiAssistant: loadAiAssistant,
+    askAi: askAi,
+    submitAiForm: submitAiForm,
+    toggleAiVoice: toggleAiVoice,
+    speakAiMessage: speakAiMessage,
+    toggleAiAutoSpeak: toggleAiAutoSpeak,
+    clearAiChat: clearAiChat,
     loadDashboard: loadDashboard,
     onDashboardDateChange: onDashboardDateChange,
     loadPatients: loadPatients,

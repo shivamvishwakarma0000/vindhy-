@@ -79,6 +79,9 @@
         <button class="nav-item active" data-page="dashboard" onclick="App.navigate('dashboard')">
           <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
         </button>
+        <button class="nav-item" data-page="ai" onclick="App.navigate('ai')">
+          <i data-lucide="sparkles"></i><span>Clinic AI Assistant</span>
+        </button>
         <button class="nav-item" data-page="patients" onclick="App.navigate('patients')">
           <i data-lucide="users"></i><span>Patients</span>
         </button>
@@ -130,10 +133,20 @@
             type="search"
             id="globalSearchInput"
             class="topbar-search-input"
-            placeholder="Search patient by name, phone, or ID..."
+            placeholder="Search or speak name, phone, or ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
           >
+          <button
+            type="button"
+            id="globalSearchMicBtn"
+            class="search-mic-btn"
+            onclick="App.toggleSearchVoice()"
+            title="Voice search patient by name, phone, or ID"
+            aria-label="Voice search patient"
+          >
+            <i data-lucide="mic"></i>
+          </button>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
         </div>
 
@@ -143,6 +156,9 @@
             <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
             <span class="role-tag" id="topbarUserRole">...</span>
           </div>
+          <button class="btn btn-teal btn-sm" id="topbarAiBtn" onclick="App.navigate('ai')" title="Open Vindhy Clinic AI Assistant">
+            <i data-lucide="sparkles"></i><span class="hide-xs">AI</span>
+          </button>
           <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow()" title="Sync latest data from Google Sheets">
             <i data-lucide="refresh-cw"></i>
           </button>

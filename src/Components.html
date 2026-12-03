@@ -935,4 +935,247 @@ var Store = (function () {
     getEndOfDaySummary: getEndOfDaySummary
   };
 })();
+
+/**
+ * ClinicAI: Zero-latency local intelligent assistant powered by live clinic snapshot.
+ * Understands patient name/ID/phone lookups, voice commands, financial filters,
+ * attendance/end-of-day summaries, follow-ups, and patient outcomes without hallucinating.
+ */
+var ClinicAI = (function () {
+  function shiftIsoDate(dateStr, delta) {
+    var parts = String(dateStr).split('-').map(Number);
+    var d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + (delta || 0), 12, 0, 0));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+
+  function extractPatientCandidate(rawQuery) {
+    var cleaned = String(rawQuery || '')
+      .toLowerCase()
+      .replace(/\b(analyze|analyse|analysis|patient|details|detail|profile|history|summary|report|show|tell|me|about|check|find|search|call|dial|open|for|of|the|a|an|status|dues|payment|payments|attendance|please|ai)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned;
+  }
+
+  function analyzePatient(profile) {
+    var pt = profile.patient;
+    var fin = profile.financialSummary;
+    var ss = profile.sessionStats;
+    var attHist = profile.attendanceHistory || [];
+    var absCount = 0;
+    for (var i = 0; i < attHist.length; i++) {
+      if (attHist[i].Attendance_Status === 'Absent') absCount++;
+    }
+    var totalAttempts = ss.completedSessions + absCount;
+    var regularityPct = totalAttempts > 0 ? Math.round((ss.completedSessions / totalAttempts) * 100) : null;
+    var latestNote = (profile.treatmentRecords && profile.treatmentRecords.length > 0) ? profile.treatmentRecords[0] : null;
+    var activePkg = null;
+    for (var k = 0; k < (profile.packages || []).length; k++) {
+      if (profile.packages[k].Package_Status === 'Active') {
+        activePkg = profile.packages[k];
+        break;
+      }
+    }
+    var lastVisit = attHist.length > 0 ? attHist[0].Visit_Date : '';
+
+    var lines = [];
+    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is currently ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
+    if (ss.completedSessions > 0) {
+      lines.push('Completed ' + ss.completedSessions + (ss.plannedSessions ? ' of ' + ss.plannedSessions : '') + ' sessions' + (regularityPct !== null ? ' with ' + regularityPct + '% attendance regularity' : '') + '.');
+    } else {
+      lines.push('No attended sessions recorded yet.');
+    }
+    if (fin.outstandingDues > 0) {
+      lines.push('Pending dues: ' + UI.money(fin.outstandingDues) + '.');
+    } else if (fin.availableAdvance > 0) {
+      lines.push('No dues; available advance balance is ' + UI.money(fin.availableAdvance) + '.');
+    } else {
+      lines.push('All charges are settled with zero dues.');
+    }
+    if (pt.Next_Followup_Date) {
+      lines.push('Next follow-up scheduled for ' + UI.date(pt.Next_Followup_Date) + '.');
+    }
+
+    return {
+      type: 'patient',
+      patient: pt,
+      profile: profile,
+      absentCount: absCount,
+      regularityPct: regularityPct,
+      lastVisit: lastVisit,
+      latestNote: latestNote,
+      activePkg: activePkg,
+      summaryText: lines.join(' ')
+    };
+  }
+
+  function answer(rawQuery) {
+    if (!Store.hasSnapshot()) {
+      return {
+        type: 'text',
+        title: 'Syncing Clinic Data',
+        summaryText: 'Clinic data is still loading from Google Sheets. Please try again in a moment.'
+      };
+    }
+
+    var snap = Store.getSnapshot();
+    var qRaw = String(rawQuery || '').trim();
+    var q = qRaw.toLowerCase();
+
+    // 1. Voice navigation intents
+    if (/^(open|go to|show)\s+(dashboard|patients|register|attendance|end of day|follow[\s-]?ups?|payments?|reports?|settings?)\s*$/i.test(q)) {
+      var navMap = {
+        dashboard: 'dashboard', patients: 'patients', register: 'register',
+        attendance: 'attendance', 'end of day': 'eod', followup: 'followups',
+        followups: 'followups', 'follow-up': 'followups', 'follow-ups': 'followups',
+        payment: 'payments', payments: 'payments', report: 'reports', reports: 'reports',
+        setting: 'settings', settings: 'settings'
+      };
+      var targetWord = q.replace(/^(open|go to|show)\s+/i, '').trim();
+      var dest = navMap[targetWord];
+      if (dest) {
+        return { type: 'navigate', page: dest, summaryText: 'Opening ' + targetWord + '...' };
+      }
+    }
+
+    // 2. Check explicit VPH/ID code or phone digits or patient lookup
+    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
+    if (idMatch) {
+      var idSearch = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
+      if (idSearch.items.length > 0) {
+        var profById = Store.getPatientProfile(idSearch.items[0].Patient_ID);
+        if (profById) {
+          var resById = analyzePatient(profById);
+          resById.matches = idSearch.items;
+          return resById;
+        }
+      }
+    }
+
+    var isTopicKeywordOnly = /\b(today|yesterday|end of day|eod|close day|due|dues|unpaid|earning|income|revenue|collection|upi|cash|card|month|follow[\s-]?up|tomorrow|upcoming|overdue|missed|inactive|complete|completed|drop|dropped|overview|summary|report|how many)\b/i.test(q);
+    var candidate = extractPatientCandidate(qRaw);
+
+    if (candidate && candidate.length >= 2) {
+      var ptSearch = Store.searchPatients(candidate, { page: 1, pageSize: 6 });
+      if (ptSearch.items && ptSearch.items.length > 0) {
+        var topProf = Store.getPatientProfile(ptSearch.items[0].Patient_ID);
+        if (topProf) {
+          var ptAnalysis = analyzePatient(topProf);
+          ptAnalysis.matches = ptSearch.items;
+          return ptAnalysis;
+        }
+      }
+      if (!isTopicKeywordOnly) {
+        return {
+          type: 'text',
+          title: 'Patient Not Found',
+          summaryText: 'No patient matched "' + candidate + '". Try searching by full name, mobile digits, or Patient ID.'
+        };
+      }
+    }
+
+    // 3. Financial / Dues / UPI / Cash / N-Days questions
+    if (/\b(due|dues|unpaid|earning|income|revenue|collection|payment|payments|upi|cash|card|bank|refund|advance|money|days?)\b/i.test(q)) {
+      var daysMatch = /(\d+)\s*days?/i.exec(q);
+      var filterOpts = { month: snap.currentMonth, days: 10, endDate: snap.today };
+      var rangeLabel = 'Last 10 Days';
+      if (daysMatch) {
+        var nDays = Math.max(1, Math.min(3650, parseInt(daysMatch[1], 10) || 10));
+        filterOpts = { month: snap.currentMonth, days: nDays, endDate: snap.today };
+        rangeLabel = 'Last ' + nDays + ' Days';
+      } else if (/\btoday\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, days: 1, startDate: snap.today, endDate: snap.today };
+        rangeLabel = 'Today (' + UI.date(snap.today) + ')';
+      } else if (/\byesterday\b/.test(q)) {
+        var yest = shiftIsoDate(snap.today, -1);
+        filterOpts = { month: snap.currentMonth, days: 1, startDate: yest, endDate: yest };
+        rangeLabel = 'Yesterday (' + UI.date(yest) + ')';
+      } else if (/\bthis month|month|monthly\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, startDate: snap.today.slice(0, 7) + '-01', endDate: snap.today };
+        rangeLabel = 'This Month (' + snap.currentMonth + ')';
+      }
+      var ov = getPaymentsAndDuesOverview(filterOpts);
+      var ps = ov.periodSummary;
+      var ms = ov.monthSummary;
+      var summary = rangeLabel + ' total earning is ' + UI.money(ps.totalEarning) +
+        ' (UPI: ' + UI.money(ps.modeBreakdown.UPI) + ', Cash: ' + UI.money(ps.modeBreakdown.Cash) + ', Card: ' + UI.money(ps.modeBreakdown.Card) + '). ' +
+        'Total clinic outstanding dues: ' + UI.money(ov.totals.totalOutstandingDues) + ' across ' + ov.totals.patientsWithDuesCount + ' patient(s). ' +
+        'Month (' + ms.month + ') total earning is ' + UI.money(ms.totalEarning) + '.';
+      return {
+        type: 'finance',
+        rangeLabel: rangeLabel,
+        overview: ov,
+        summaryText: summary
+      };
+    }
+
+    // 4. End of Day / Today / Yesterday Attendance Summary
+    if (/\b(today|yesterday|end of day|eod|present|absent|pending|registered|attendance|summary)\b/i.test(q) && !/\bfollow/i.test(q)) {
+      var targetDate = /\byesterday\b/.test(q) ? shiftIsoDate(snap.today, -1) : snap.today;
+      var eod = getEndOfDaySummary(targetDate);
+      var sumTxt = 'Summary for ' + UI.date(targetDate) + ': ' + eod.counts.registeredToday + ' registered, ' +
+        eod.counts.present + ' present, ' + eod.counts.absent + ' absent, ' + eod.counts.pending + ' pending. ' +
+        'Total collection: ' + UI.money(eod.financials.totalCollected) + ' (UPI: ' + UI.money(eod.financials.upi) + ', Cash: ' + UI.money(eod.financials.cash) + ').';
+      return {
+        type: 'day_summary',
+        eod: eod,
+        summaryText: sumTxt
+      };
+    }
+
+    // 5. Follow-ups / Overdue / Missed / Inactive
+    if (/\b(follow|tomorrow|upcoming|overdue|missed|inactive|no recent)\b/i.test(q)) {
+      var fu = getFollowupsDashboard(snap.today);
+      return {
+        type: 'followups',
+        followups: fu,
+        summaryText: 'Follow-ups status: ' + fu.today.length + ' today, ' + fu.tomorrow.length + ' tomorrow, ' +
+          fu.upcoming.length + ' upcoming, ' + fu.overdue.length + ' overdue, and ' + fu.noRecentVisits.length + ' with no recent visits.'
+      };
+    }
+
+    // 6. Outcomes (Completed / Dropped / Active / Total Patients)
+    if (/\b(complete|completed|drop|dropped|left|active|total patient|patients)\b/i.test(q)) {
+      var active = [], completed = [], dropped = [], paused = [];
+      for (var pIdx = 0; pIdx < snap.patients.length; pIdx++) {
+        var cur = snap.patients[pIdx];
+        if (cur.Patient_Status === 'Completed') completed.push(cur);
+        else if (cur.Patient_Status === 'Dropped') dropped.push(cur);
+        else if (cur.Patient_Status === 'Paused' || cur.Patient_Status === 'Inactive') paused.push(cur);
+        else active.push(cur);
+      }
+      return {
+        type: 'outcomes',
+        total: snap.patients.length,
+        active: active,
+        completed: completed,
+        dropped: dropped,
+        paused: paused,
+        summaryText: 'Total registered patients: ' + snap.patients.length + ' — ' + active.length + ' Active, ' +
+          completed.length + ' Completed, ' + dropped.length + ' Dropped early, ' + paused.length + ' Paused/Inactive.'
+      };
+    }
+
+    // 7. Full Clinic Overview Catch-All
+    var dash = getDashboardSummary(snap.today);
+    var ovAll = getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
+    var eodAll = getEndOfDaySummary(snap.today);
+    var fuAll = getFollowupsDashboard(snap.today);
+    return {
+      type: 'overview',
+      dash: dash,
+      overview: ovAll,
+      eod: eodAll,
+      followups: fuAll,
+      summaryText: 'Clinic overview for ' + UI.date(snap.today) + ': ' + dash.presentToday + ' present (' + eodAll.counts.registeredToday + ' registered today), ' +
+        UI.money(dash.todayPaymentCollection) + ' collected today, ' + UI.money(ovAll.monthSummary.totalEarning) + ' collected this month, ' +
+        UI.money(dash.outstandingPatientDues) + ' total dues, and ' + fuAll.tomorrow.length + ' follow-ups tomorrow.'
+    };
+  }
+
+  return {
+    answer: answer,
+    analyzePatient: analyzePatient
+  };
+})();
 </script>
