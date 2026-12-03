@@ -120,7 +120,7 @@ function buildClinicSnapshot_(forceFresh) {
     currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
     dbStatus: dbStatus,
     settings: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe()),
-    settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password'; }),
+    settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password' && s.key !== 'gemini_api_key'; }),
     patients: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PATIENTS), ctx, true),
     appointments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS), ctx, false),
     attendance: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE), ctx, true),
@@ -262,7 +262,8 @@ function apiRpc(token, fnName, args) {
     apiRunManualBackup: apiRunManualBackup,
     apiConfigureScheduledBackup: apiConfigureScheduledBackup,
     apiExportAllCsv: apiExportAllCsv,
-    apiGetAuditLogs: apiGetAuditLogs
+    apiGetAuditLogs: apiGetAuditLogs,
+    apiAskGeminiAi: apiAskGeminiAi
   };
 
   var WRITE_ACTIONS = {
@@ -317,7 +318,7 @@ function apiRpc(token, fnName, args) {
 
 function apiGetClinicSnapshot() {
   return executeApi_('app.bootstrap', function () {
-    return buildClinicSnapshot_();
+    return buildClinicSnapshot_(true);
   });
 }
 
@@ -528,7 +529,7 @@ function apiGetSettings() {
     return {
       spreadsheetId: Database.getSpreadsheetId(),
       validation: Database.isConfigured() ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured.'] },
-      settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password'; }),
+      settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password' && s.key !== 'gemini_api_key'; }),
       settingsMap: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe())
     };
   });
@@ -564,5 +565,79 @@ function apiGetAuditLogs(limit) {
   return executeApi_('audit.read', function () {
     var logs = Database.readSheetObjects(CONFIG.SHEETS.AUDIT_LOGS);
     return logs.slice().reverse().slice(0, limit || 100);
+  });
+}
+
+/**
+ * Optional Gemini AI endpoint powered by owner's free Google AI Studio key stored server-side.
+ * Grounded strictly on live clinic facts passed in clinicContext + server stats.
+ */
+function apiAskGeminiAi(query, clinicContext) {
+  return executeApi_('app.bootstrap', function () {
+    var cleanQuery = String(query || '').trim();
+    if (!cleanQuery) throw new Error('Please enter or speak a question for Vindhy AI.');
+
+    var apiKey = '';
+    try {
+      apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+    } catch (e) {}
+    if (!apiKey) {
+      apiKey = String(SettingsService.getCachedSetting('gemini_api_key', '') || '').trim();
+    }
+    if (!apiKey) {
+      return {
+        configured: false,
+        answer: ''
+      };
+    }
+
+    var systemPrompt = [
+      'You are Vindhy AI Assistant for ' + CONFIG.CLINIC_NAME + '.',
+      'Answer concisely in plain helpful English (matching Hindi/Hinglish if the user writes/speaks it).',
+      'Use ONLY the clinic data JSON provided below. Never invent patients, amounts, dates, or statistics.',
+      'Format currency in INR (₹) and dates in DD/MM/YYYY when summarizing.',
+      'Clinic Live Data JSON:',
+      JSON.stringify(clinicContext || {})
+    ].join('\n');
+
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+    var resp = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [{ text: systemPrompt + '\n\nUser Question: ' + cleanQuery }]
+        }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 500
+        }
+      })
+    });
+
+    var code = resp.getResponseCode();
+    var bodyText = resp.getContentText() || '{}';
+    var parsed = JSON.parse(bodyText);
+    if (code < 200 || code >= 300) {
+      var errMsg = (parsed && parsed.error && parsed.error.message) ? parsed.error.message : ('Gemini HTTP ' + code);
+      throw new Error('Gemini API error: ' + errMsg);
+    }
+
+    var answerText = '';
+    try {
+      var parts = parsed.candidates[0].content.parts;
+      answerText = parts.map(function (p) { return p.text || ''; }).join('').trim();
+    } catch (parseErr) {
+      answerText = '';
+    }
+    if (!answerText) {
+      throw new Error('Gemini returned an empty reply. Please rephrase your question.');
+    }
+    return {
+      configured: true,
+      answer: answerText
+    };
   });
 }

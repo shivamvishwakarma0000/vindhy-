@@ -403,11 +403,20 @@ var Security = (function () {
 
   function sanitizePublicSettings(settingsMap) {
     var out = {};
+    var hasGemini = !!(settingsMap && String(settingsMap.gemini_api_key || '').trim());
+    if (!hasGemini) {
+      try {
+        hasGemini = !!String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+      } catch (e) {
+        hasGemini = false;
+      }
+    }
     for (var k in settingsMap) {
-      if (settingsMap.hasOwnProperty(k) && k !== 'clinic_access_password') {
+      if (settingsMap.hasOwnProperty(k) && k !== 'clinic_access_password' && k !== 'gemini_api_key') {
         out[k] = settingsMap[k];
       }
     }
+    out.gemini_configured = hasGemini ? 'true' : 'false';
     return out;
   }
 

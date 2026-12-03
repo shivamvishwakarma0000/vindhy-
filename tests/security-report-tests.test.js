@@ -232,4 +232,82 @@ test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & n
   const oldTokenCheck = env.apiCheckLockStatus(fastUnlock.data.token, null, true);
   assert.equal(oldTokenCheck.ok, true);
   assert.equal(oldTokenCheck.data.locked, true);
+
+  // Saving Gemini API key marks gemini_configured='true' without ever exposing the raw key
+  env.__setActiveUserEmail('admin@vindhyclinic.com');
+  const saveGemini = env.apiSaveSettings({ gemini_api_key: 'AIzaTestSecretKey12345' });
+  assert.equal(saveGemini.ok, true);
+  assert.equal(saveGemini.data.settings.gemini_api_key, undefined);
+  assert.equal(saveGemini.data.settings.gemini_configured, 'true');
+  const settingsRead = env.apiGetSettings();
+  assert.equal(settingsRead.ok, true);
+  assert.equal(settingsRead.data.settingsMap.gemini_api_key, undefined);
+  assert.equal(settingsRead.data.settingsMap.gemini_configured, 'true');
+});
+
+test('ClinicAI local engine & live voice helpers execute without ReferenceErrors', () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+  const bootToday = env.apiGetBootstrapData().data.today;
+  const reg = env.apiRegisterPatient({
+    patientName: 'Shivam Kumar',
+    phoneNumber: '9876501234',
+    age: 30,
+    primaryReason: 'Knee pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: bootToday
+  });
+  assert.equal(reg.ok, true);
+  const mk = env.apiMarkAttendance({
+    patientId: reg.data.patient.Patient_ID,
+    visitDate: bootToday,
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'UPI',
+    idempotencyKey: 'AI_TEST_1'
+  });
+  assert.equal(mk.ok, true);
+
+  const snapRes = env.apiGetClinicSnapshot();
+  assert.equal(snapRes.ok, true);
+
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '')
+    .replace(/<\/script>\s*$/, '');
+  const sandbox = {
+    window: { innerWidth: 1024 },
+    document: {},
+    navigator: {},
+    Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+
+  sandbox.Store.setSnapshot(snapRes.data);
+  const ov = sandbox.ClinicAI.answer('overview');
+  assert.equal(ov.type, 'overview');
+
+  const ptRes = sandbox.ClinicAI.answer('shivam ka dues batao');
+  assert.equal(ptRes.type, 'patient');
+  assert.equal(ptRes.patient.Patient_Name, 'Shivam Kumar');
+
+  const presentRes = sandbox.ClinicAI.answer('who is present today');
+  assert.equal(presentRes.type, 'day_summary');
+
+  const finRes = sandbox.ClinicAI.answer('last 10 days UPI');
+  assert.equal(finRes.type, 'finance');
+  assert.equal(finRes.overview.periodSummary.modeBreakdown.UPI, 200);
+
+  const fuRes = sandbox.ClinicAI.answer('tomorrow follow-ups');
+  assert.equal(fuRes.type, 'followups');
+
+  const outRes = sandbox.ClinicAI.answer('dropped patients');
+  assert.equal(outRes.type, 'outcomes');
+
+  const navRes = sandbox.ClinicAI.answer('open payments');
+  assert.equal(navRes.type, 'navigate');
+  assert.equal(navRes.page, 'payments');
 });

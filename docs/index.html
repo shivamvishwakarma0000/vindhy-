@@ -1155,6 +1155,39 @@
     align-items: center;
     margin-top: 10px;
   }
+  .voice-live-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #FDF2F2;
+    border: 1px solid #F5C2C2;
+    color: #991B1B;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .voice-live-bar.active { display: flex; }
+  .voice-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    flex-shrink: 0;
+    animation: micPulse 1s infinite;
+  }
+  .ai-gemini-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #F4F9FF;
+    border: 1px solid #CFE3FA;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+  }
   @media (max-width: 680px) {
     .ai-analysis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ai-messages { max-height: none; }
@@ -2592,7 +2625,8 @@ var ClinicAI = (function () {
   function extractPatientCandidate(rawQuery) {
     var cleaned = String(rawQuery || '')
       .toLowerCase()
-      .replace(/\b(analyze|analyse|analysis|patient|details|detail|profile|history|summary|report|show|tell|me|about|check|find|search|call|dial|open|for|of|the|a|an|status|dues|payment|payments|attendance|please|ai)\b/g, ' ')
+      .replace(/[^\w\s]/g, ' ')
+      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|many|much|is|are|was|were|will|can|you|do|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|balance|payment|payments|paid|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     return cleaned;
@@ -2693,7 +2727,7 @@ var ClinicAI = (function () {
       }
     }
 
-    var isTopicKeywordOnly = /\b(today|yesterday|end of day|eod|close day|due|dues|unpaid|earning|income|revenue|collection|upi|cash|card|month|follow[\s-]?up|tomorrow|upcoming|overdue|missed|inactive|complete|completed|drop|dropped|overview|summary|report|how many)\b/i.test(q);
+    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
     var candidate = extractPatientCandidate(qRaw);
 
     if (candidate && candidate.length >= 2) {
@@ -2709,14 +2743,15 @@ var ClinicAI = (function () {
       if (!isTopicKeywordOnly) {
         return {
           type: 'text',
-          title: 'Patient Not Found',
-          summaryText: 'No patient matched "' + candidate + '". Try searching by full name, mobile digits, or Patient ID.'
+          title: 'Patient / Query Notice',
+          needsExternalAi: true,
+          summaryText: 'No patient matched "' + candidate + '". Try searching by patient name, phone digits, or ID — or add a free Gemini API key in Settings for general AI conversation.'
         };
       }
     }
 
     // 3. Financial / Dues / UPI / Cash / N-Days questions
-    if (/\b(due|dues|unpaid|earning|income|revenue|collection|payment|payments|upi|cash|card|bank|refund|advance|money|days?)\b/i.test(q)) {
+    if (/\b(due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|paid|upi|cash|card|bank|refund|advance|money|days?|month|monthly)\b/i.test(q)) {
       var daysMatch = /(\d+)\s*days?/i.exec(q);
       var filterOpts = { month: snap.currentMonth, days: 10, endDate: snap.today };
       var rangeLabel = 'Last 10 Days';
@@ -2724,18 +2759,18 @@ var ClinicAI = (function () {
         var nDays = Math.max(1, Math.min(3650, parseInt(daysMatch[1], 10) || 10));
         filterOpts = { month: snap.currentMonth, days: nDays, endDate: snap.today };
         rangeLabel = 'Last ' + nDays + ' Days';
-      } else if (/\btoday\b/.test(q)) {
+      } else if (/\b(today|aaj)\b/.test(q)) {
         filterOpts = { month: snap.currentMonth, days: 1, startDate: snap.today, endDate: snap.today };
         rangeLabel = 'Today (' + UI.date(snap.today) + ')';
-      } else if (/\byesterday\b/.test(q)) {
+      } else if (/\b(yesterday|kal)\b/.test(q)) {
         var yest = shiftIsoDate(snap.today, -1);
         filterOpts = { month: snap.currentMonth, days: 1, startDate: yest, endDate: yest };
         rangeLabel = 'Yesterday (' + UI.date(yest) + ')';
-      } else if (/\bthis month|month|monthly\b/.test(q)) {
+      } else if (/\b(this month|month|monthly)\b/.test(q)) {
         filterOpts = { month: snap.currentMonth, startDate: snap.today.slice(0, 7) + '-01', endDate: snap.today };
         rangeLabel = 'This Month (' + snap.currentMonth + ')';
       }
-      var ov = getPaymentsAndDuesOverview(filterOpts);
+      var ov = Store.getPaymentsAndDuesOverview(filterOpts);
       var ps = ov.periodSummary;
       var ms = ov.monthSummary;
       var summary = rangeLabel + ' total earning is ' + UI.money(ps.totalEarning) +
@@ -2751,9 +2786,9 @@ var ClinicAI = (function () {
     }
 
     // 4. End of Day / Today / Yesterday Attendance Summary
-    if (/\b(today|yesterday|end of day|eod|present|absent|pending|registered|attendance|summary)\b/i.test(q) && !/\bfollow/i.test(q)) {
-      var targetDate = /\byesterday\b/.test(q) ? shiftIsoDate(snap.today, -1) : snap.today;
-      var eod = getEndOfDaySummary(targetDate);
+    if (/\b(today|yesterday|aaj|kal|end of day|eod|present|absent|pending|walk[\s-]?in|registered|attendance|summary|kitne)\b/i.test(q) && !/\bfollow/i.test(q)) {
+      var targetDate = /\b(yesterday|kal)\b/.test(q) ? shiftIsoDate(snap.today, -1) : snap.today;
+      var eod = Store.getEndOfDaySummary(targetDate);
       var sumTxt = 'Summary for ' + UI.date(targetDate) + ': ' + eod.counts.registeredToday + ' registered, ' +
         eod.counts.present + ' present, ' + eod.counts.absent + ' absent, ' + eod.counts.pending + ' pending. ' +
         'Total collection: ' + UI.money(eod.financials.totalCollected) + ' (UPI: ' + UI.money(eod.financials.upi) + ', Cash: ' + UI.money(eod.financials.cash) + ').';
@@ -2766,7 +2801,7 @@ var ClinicAI = (function () {
 
     // 5. Follow-ups / Overdue / Missed / Inactive
     if (/\b(follow|tomorrow|upcoming|overdue|missed|inactive|no recent)\b/i.test(q)) {
-      var fu = getFollowupsDashboard(snap.today);
+      var fu = Store.getFollowupsDashboard(snap.today);
       return {
         type: 'followups',
         followups: fu,
@@ -2776,7 +2811,7 @@ var ClinicAI = (function () {
     }
 
     // 6. Outcomes (Completed / Dropped / Active / Total Patients)
-    if (/\b(complete|completed|drop|dropped|left|active|total patient|patients)\b/i.test(q)) {
+    if (/\b(complete|completed|drop|dropped|left|active|outcomes?|total patient|patients?)\b/i.test(q)) {
       var active = [], completed = [], dropped = [], paused = [];
       for (var pIdx = 0; pIdx < snap.patients.length; pIdx++) {
         var cur = snap.patients[pIdx];
@@ -2798,12 +2833,13 @@ var ClinicAI = (function () {
     }
 
     // 7. Full Clinic Overview Catch-All
-    var dash = getDashboardSummary(snap.today);
-    var ovAll = getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
-    var eodAll = getEndOfDaySummary(snap.today);
-    var fuAll = getFollowupsDashboard(snap.today);
+    var dash = Store.getDashboardSummary(snap.today);
+    var ovAll = Store.getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
+    var eodAll = Store.getEndOfDaySummary(snap.today);
+    var fuAll = Store.getFollowupsDashboard(snap.today);
     return {
       type: 'overview',
+      needsExternalAi: q !== 'overview',
       dash: dash,
       overview: ovAll,
       eod: eodAll,
@@ -2814,9 +2850,50 @@ var ClinicAI = (function () {
     };
   }
 
+  function buildPromptContext(rawQuery) {
+    if (!Store.hasSnapshot()) return {};
+    var snap = Store.getSnapshot();
+    var dash = Store.getDashboardSummary(snap.today);
+    var eod = Store.getEndOfDaySummary(snap.today);
+    var ov10 = Store.getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
+    var fu = Store.getFollowupsDashboard(snap.today);
+    var cand = extractPatientCandidate(rawQuery);
+    var matchedPatients = cand && cand.length >= 2
+      ? Store.searchPatients(cand, { page: 1, pageSize: 5 }).items.map(function (pt) {
+          return {
+            id: pt.Patient_ID, name: pt.Patient_Name, status: pt.Patient_Status,
+            feeType: pt.Fee_Type, agreedFee: pt.Agreed_Fee, dues: pt.Outstanding_Dues,
+            advance: pt.Available_Advance, nextFollowup: pt.Next_Followup_Date,
+            reason: pt.Primary_Reason
+          };
+        })
+      : [];
+    return {
+      today: snap.today,
+      currentMonth: snap.currentMonth,
+      totalRegisteredPatients: snap.patients.length,
+      activePatients: dash.activePatients,
+      todayStats: eod.counts,
+      todayCollection: eod.financials,
+      last10DaysEarning: ov10.periodSummary,
+      monthEarning: ov10.monthSummary,
+      totalOutstandingDues: ov10.totals.totalOutstandingDues,
+      topDuesPatients: (ov10.duesList || []).slice(0, 8),
+      followupsCounts: {
+        today: fu.today.length,
+        tomorrow: fu.tomorrow.length,
+        upcoming: fu.upcoming.length,
+        overdue: fu.overdue.length,
+        noRecentVisits: fu.noRecentVisits.length
+      },
+      matchedPatients: matchedPatients
+    };
+  }
+
   return {
     answer: answer,
-    analyzePatient: analyzePatient
+    analyzePatient: analyzePatient,
+    buildPromptContext: buildPromptContext
   };
 })();
 </script>
@@ -3211,6 +3288,12 @@ var App = (function () {
         });
         if (!quiet) toast('Synced latest records from Google Sheets.', 'success');
         if (state.page === 'dashboard') loadDashboard();
+        else if (state.page === 'ai') {
+          if (state.aiMessages && state.aiMessages.length === 1 && state.aiMessages[0].query === 'overview') {
+            state.aiMessages[0].reply = ClinicAI.answer('overview');
+          }
+          renderAiAssistant();
+        }
         else if (state.page === 'patients') loadPatients();
         else if (state.page === 'attendance') loadAttendance();
         else if (state.page === 'eod') loadEndOfDay();
@@ -3570,7 +3653,8 @@ var App = (function () {
   }
 
   var _activeRecognition = null;
-  function startVoiceCapture(btnEl, onResult) {
+  function startVoiceCapture(btnEl, optsOrCallback) {
+    var opts = typeof optsOrCallback === 'function' ? { onFinal: optsOrCallback } : (optsOrCallback || {});
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       toast('Voice input works in Chrome, Edge, and Safari on supported devices.', 'warning');
@@ -3578,39 +3662,67 @@ var App = (function () {
     }
     if (_activeRecognition) {
       try { _activeRecognition.stop(); } catch (e) {}
-      _activeRecognition = null;
-      if (btnEl) btnEl.classList.remove('mic-listening');
       return;
     }
     var rec = new SR();
-    rec.lang = 'en-IN';
-    rec.interimResults = false;
+    rec.lang = opts.lang || 'en-IN';
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     _activeRecognition = rec;
+    var latestTranscript = '';
+    var finalCommitted = false;
+
     if (btnEl) btnEl.classList.add('mic-listening');
-    toast('Listening... speak patient name, phone, or command', 'info');
+    if (opts.onStart) opts.onStart();
 
     rec.onresult = function (evt) {
-      var transcript = (evt && evt.results && evt.results[0] && evt.results[0][0]) ? evt.results[0][0].transcript : '';
-      if (transcript && onResult) onResult(transcript.trim());
+      var finalPart = '';
+      var interimPart = '';
+      var isLastFinal = false;
+      for (var i = 0; i < evt.results.length; i++) {
+        var r = evt.results[i];
+        var txt = (r && r[0] && r[0].transcript) ? r[0].transcript : '';
+        if (r.isFinal) {
+          finalPart += txt;
+          if (i === evt.results.length - 1) isLastFinal = true;
+        } else {
+          interimPart += txt;
+        }
+      }
+      var combined = (finalPart + ' ' + interimPart).replace(/\s+/g, ' ').trim();
+      if (!combined) return;
+      latestTranscript = combined;
+      if (opts.onInterim) opts.onInterim(combined);
+      if (isLastFinal && finalPart.trim()) {
+        finalCommitted = true;
+        if (opts.onFinal) opts.onFinal(combined);
+      }
     };
     rec.onerror = function (err) {
       var code = err && err.error ? err.error : 'mic_error';
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         toast('Microphone permission denied. Please allow mic access in browser settings.', 'warning');
-      } else if (code !== 'aborted') {
-        toast('Could not hear voice clearly. Please try again.', 'warning');
+      } else if (code !== 'aborted' && code !== 'no-speech') {
+        toast('Could not hear voice clearly (' + code + '). Please try again.', 'warning');
+      } else if (code === 'no-speech') {
+        toast('No speech heard. Tap Mic and speak clearly.', 'info');
       }
     };
     rec.onend = function () {
       _activeRecognition = null;
       if (btnEl) btnEl.classList.remove('mic-listening');
+      if (opts.onEnd) opts.onEnd(latestTranscript, finalCommitted);
+      if (!finalCommitted && latestTranscript && opts.onFinal) {
+        finalCommitted = true;
+        opts.onFinal(latestTranscript);
+      }
     };
     try {
       rec.start();
     } catch (startErr) {
       _activeRecognition = null;
       if (btnEl) btnEl.classList.remove('mic-listening');
+      if (opts.onEnd) opts.onEnd('', false);
       toast('Unable to start microphone right now.', 'warning');
     }
   }
@@ -3618,11 +3730,26 @@ var App = (function () {
   function toggleSearchVoice() {
     var micBtn = document.getElementById('globalSearchMicBtn');
     var input = document.getElementById('globalSearchInput');
-    startVoiceCapture(micBtn, function (spoken) {
-      if (!input) return;
-      input.value = spoken;
-      input.focus();
-      input.dispatchEvent(new Event('input'));
+    var dropdown = document.getElementById('globalSearchDropdown');
+    startVoiceCapture(micBtn, {
+      onStart: function () {
+        if (input) input.focus();
+        if (dropdown) {
+          dropdown.innerHTML = '<div style="padding:12px 14px;display:flex;align-items:center;gap:8px;color:#991B1B;font-weight:600;font-size:13px;"><span class="voice-live-dot"></span><span>Listening live... speak patient name, phone, or ID</span></div>';
+          dropdown.classList.add('open');
+        }
+      },
+      onInterim: function (liveText) {
+        if (!input) return;
+        input.value = liveText;
+        input.dispatchEvent(new Event('input'));
+      },
+      onFinal: function (spoken) {
+        if (!input || !spoken) return;
+        input.value = spoken;
+        input.focus();
+        input.dispatchEvent(new Event('input'));
+      }
     });
   }
 
@@ -5925,6 +6052,13 @@ var App = (function () {
             '<div class="form-group"><label>Staff Can Issue Refunds</label><select id="setStaffRefund" class="select"><option value="false"' + (map.staff_can_refund !== 'true' ? ' selected' : '') + '>No (Admin Only)</option><option value="true"' + (map.staff_can_refund === 'true' ? ' selected' : '') + '>Yes</option></select></div>' +
             '<div class="form-group"><label>Require Clinic Password</label><select id="setRequirePass" class="select"><option value="true"' + (map.require_clinic_password !== 'false' ? ' selected' : '') + '>Yes (Recommended)</option><option value="false"' + (map.require_clinic_password === 'false' ? ' selected' : '') + '>No</option></select></div>' +
             '<div class="form-group"><label>Change Clinic Password</label><input id="setClinicPass" type="password" class="input" placeholder="Leave blank to keep current (default: vindhy)"></div>' +
+            '<div class="form-group" style="grid-column:1/-1;"><label>Gemini AI API Key (Optional — Free at aistudio.google.com)</label>' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+                '<input id="setGeminiKey" type="password" class="input" style="flex:1;min-width:220px;" placeholder="' + (map.gemini_configured === 'true' ? 'Gemini API key is saved & active (leave blank to keep)' : 'Paste Google Gemini API key (AIza...) for conversational AI') + '">' +
+                (map.gemini_configured === 'true' ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.clearGeminiApiKey()">Remove Key</button>' : '') +
+              '</div>' +
+              '<div class="help-text">Clinic AI works locally without an API key. Add a free Google Gemini API key only if you want open-ended ChatGPT/Gemini style conversations.</div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -5984,10 +6118,20 @@ var App = (function () {
       staff_can_view_clinical_notes: document.getElementById('setStaffClinical').value,
       staff_can_refund: document.getElementById('setStaffRefund').value,
       require_clinic_password: document.getElementById('setRequirePass').value,
-      clinic_access_password: document.getElementById('setClinicPass').value.trim()
+      clinic_access_password: document.getElementById('setClinicPass').value.trim(),
+      gemini_api_key: (document.getElementById('setGeminiKey') ? document.getElementById('setGeminiKey').value.trim() : '')
     }).then(function (res) {
       state.settings = res.settings;
       toast('Settings saved.', 'success');
+      loadSettings();
+    });
+  }
+
+  function clearGeminiApiKey() {
+    if (!window.confirm('Remove saved Gemini API key? Local Clinic AI will keep working normally.')) return;
+    callApi('apiSaveSettings', { gemini_api_key: '__CLEAR__' }).then(function (res) {
+      state.settings = res.settings;
+      toast('Gemini API key removed.', 'info');
       loadSettings();
     });
   }
@@ -6265,7 +6409,7 @@ var App = (function () {
     askAi(q);
   }
 
-  function askAi(queryText) {
+  function askAi(queryText, forceGemini) {
     var q = String(queryText || '').trim();
     if (!q) return;
     if (state.page !== 'ai') navigate('ai');
@@ -6276,20 +6420,92 @@ var App = (function () {
       return;
     }
     state.aiMessages.push({ role: 'user', text: q });
-    state.aiMessages.push({ role: 'bot', query: q, reply: reply });
+    var geminiActive = state.settings && state.settings.gemini_configured === 'true';
+    var shouldCallGemini = geminiActive && (forceGemini || reply.needsExternalAi);
+    var botMsg = {
+      role: 'bot',
+      query: q,
+      reply: reply,
+      geminiLoading: !!shouldCallGemini,
+      geminiAnswer: '',
+      geminiError: ''
+    };
+    state.aiMessages.push(botMsg);
     if (state.aiMessages.length > 30) state.aiMessages = state.aiMessages.slice(state.aiMessages.length - 30);
     renderAiAssistant();
-    if (state.aiAutoSpeak && reply && reply.summaryText) {
+
+    if (state.aiAutoSpeak && reply && reply.summaryText && !shouldCallGemini) {
       speakAiText(reply.summaryText);
     }
+
+    if (shouldCallGemini) {
+      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, ClinicAI.buildPromptContext(q)]).then(function (res) {
+        botMsg.geminiLoading = false;
+        if (res && res.ok && res.data && res.data.answer) {
+          botMsg.geminiAnswer = res.data.answer;
+          if (state.aiAutoSpeak) speakAiText(res.data.answer);
+        } else if (res && res.error) {
+          botMsg.geminiError = res.error;
+        }
+        if (state.page === 'ai') renderAiAssistant();
+      }, function (err) {
+        botMsg.geminiLoading = false;
+        botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI right now.';
+        if (state.page === 'ai') renderAiAssistant();
+      });
+    }
+  }
+
+  function enhanceAiWithGemini(idx) {
+    var msg = state.aiMessages && state.aiMessages[idx];
+    if (!msg || !msg.query) return;
+    if (!(state.settings && state.settings.gemini_configured === 'true')) {
+      toast('Add a free Gemini API key in Settings to use conversational Gemini AI.', 'info');
+      navigate('settings');
+      return;
+    }
+    msg.geminiLoading = true;
+    msg.geminiError = '';
+    renderAiAssistant();
+    callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query)]).then(function (res) {
+      msg.geminiLoading = false;
+      if (res && res.ok && res.data && res.data.answer) {
+        msg.geminiAnswer = res.data.answer;
+      } else {
+        msg.geminiError = (res && res.error) ? res.error : 'Unable to get Gemini response.';
+      }
+      if (state.page === 'ai') renderAiAssistant();
+    }, function (err) {
+      msg.geminiLoading = false;
+      msg.geminiError = (err && err.message) ? err.message : 'Network error calling Gemini.';
+      if (state.page === 'ai') renderAiAssistant();
+    });
   }
 
   function toggleAiVoice() {
     var btn = document.getElementById('aiMicBtn');
-    startVoiceCapture(btn, function (spoken) {
-      var inp = document.getElementById('aiQueryInput');
-      if (inp) inp.value = spoken;
-      askAi(spoken);
+    var liveBar = document.getElementById('aiVoiceLiveBar');
+    var liveTextEl = document.getElementById('aiVoiceLiveText');
+    var inp = document.getElementById('aiQueryInput');
+    startVoiceCapture(btn, {
+      onStart: function () {
+        if (liveBar) liveBar.classList.add('active');
+        if (liveTextEl) liveTextEl.textContent = 'Listening... speak now';
+        if (inp) inp.focus();
+      },
+      onInterim: function (liveText) {
+        if (inp) inp.value = liveText;
+        if (liveTextEl) liveTextEl.textContent = 'Hearing: "' + liveText + '"';
+      },
+      onEnd: function () {
+        if (liveBar) liveBar.classList.remove('active');
+      },
+      onFinal: function (spoken) {
+        if (liveBar) liveBar.classList.remove('active');
+        if (!spoken) return;
+        if (inp) inp.value = '';
+        askAi(spoken);
+      }
     });
   }
 
@@ -6419,16 +6635,31 @@ var App = (function () {
 
   function renderAiAssistant() {
     updateChrome('ai', 'Clinic AI Assistant');
+    var geminiConfigured = state.settings && state.settings.gemini_configured === 'true';
     var msgsHtml = (state.aiMessages || []).map(function (m, idx) {
       if (m.role === 'user') {
         return '<div class="ai-msg ai-msg-user">' + UI.esc(m.text) + '</div>';
       }
+      var geminiHtml = '';
+      if (m.geminiLoading) {
+        geminiHtml = '<div class="ai-gemini-box"><strong>Gemini AI:</strong> Thinking on live clinic data...</div>';
+      } else if (m.geminiAnswer) {
+        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI Insight:</strong>\n' + UI.esc(m.geminiAnswer) + '</div>';
+      } else if (m.geminiError) {
+        geminiHtml = '<div class="alert alert-warning" style="margin-top:8px;">' + UI.esc(m.geminiError) + '</div>';
+      }
       return '<div class="ai-msg ai-msg-bot">' +
         '<div class="ai-bot-head">' +
           '<span style="display:inline-flex;align-items:center;gap:5px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Vindhy AI Analysis</span>' +
-          '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="Read aloud"><i data-lucide="volume-2"></i> Listen</button>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            (m.query && m.query !== 'overview' && !m.geminiAnswer && !m.geminiLoading
+              ? '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.enhanceAiWithGemini(' + idx + ')" title="Ask Gemini AI"><i data-lucide="wand-2"></i> Gemini</button>'
+              : '') +
+            '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="Read aloud"><i data-lucide="volume-2"></i> Listen</button>' +
+          '</div>' +
         '</div>' +
         renderAiReplyHtml(m.reply, idx) +
+        geminiHtml +
       '</div>';
     }).join('');
 
@@ -6436,10 +6667,15 @@ var App = (function () {
       '<div class="ai-shell">' +
         '<div class="ai-header-card">' +
           '<div>' +
-            '<div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;"><i data-lucide="sparkles"></i> Vindhy Clinic AI Assistant</div>' +
-            '<div style="font-size:12px;color:#CBE4E9;margin-top:2px;">Ask by text or voice: analyze any patient, check UPI/Cash earnings, dues, or daily summaries</div>' +
+            '<div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i data-lucide="sparkles"></i> Vindhy Clinic AI Assistant ' +
+              (geminiConfigured
+                ? '<span class="badge" style="background:#DCFCE7;color:#166534;">Gemini AI Connected</span>'
+                : '<span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;">Instant Local AI (No API Needed)</span>') +
+            '</div>' +
+            '<div style="font-size:12px;color:#CBE4E9;margin-top:3px;">Ask by text or live voice: analyze any patient, check UPI/Cash earnings, dues, or daily summaries</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            (!geminiConfigured ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'settings\')"><i data-lucide="key-round"></i> Add Gemini Key</button>' : '') +
             '<button type="button" class="btn btn-sm ' + (state.aiAutoSpeak ? 'btn-teal' : 'btn-secondary') + '" onclick="App.toggleAiAutoSpeak()"><i data-lucide="' + (state.aiAutoSpeak ? 'volume-2' : 'volume-x') + '"></i> Auto-Speak</button>' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="App.clearAiChat()"><i data-lucide="trash-2"></i> Clear</button>' +
           '</div>' +
@@ -6456,8 +6692,9 @@ var App = (function () {
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Completed and dropped patients\')">Outcomes</button>' +
           '</div>' +
+          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
           '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" style="flex:1;" placeholder="Type or tap Mic: e.g. Shivam, pending dues, last 10 days earning..." autocomplete="off">' +
+            '<input id="aiQueryInput" class="input" style="flex:1;" placeholder="Type or tap Mic (live text appears as you speak)..." autocomplete="off">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
             '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
           '</form>' +
@@ -6490,6 +6727,7 @@ var App = (function () {
     toggleAiVoice: toggleAiVoice,
     speakAiMessage: speakAiMessage,
     toggleAiAutoSpeak: toggleAiAutoSpeak,
+    enhanceAiWithGemini: enhanceAiWithGemini,
     clearAiChat: clearAiChat,
     loadDashboard: loadDashboard,
     onDashboardDateChange: onDashboardDateChange,
@@ -6571,6 +6809,7 @@ var App = (function () {
     saveSpreadsheetConnection: saveSpreadsheetConnection,
     runDatabaseSetupAction: runDatabaseSetupAction,
     saveClinicSettings: saveClinicSettings,
+    clearGeminiApiKey: clearGeminiApiKey,
     triggerManualBackup: triggerManualBackup,
     saveBackupSchedule: saveBackupSchedule,
     downloadAllCsvs: downloadAllCsvs

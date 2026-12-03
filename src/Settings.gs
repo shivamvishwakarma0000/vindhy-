@@ -31,6 +31,7 @@ var SettingsService = (function () {
     { key: 'staff_can_refund', value: 'false', group: 'Security', desc: 'Allow Staff users to issue payment refunds' },
     { key: 'require_clinic_password', value: 'true', group: 'Security', desc: 'Require clinic passcode when opening the Web App' },
     { key: 'clinic_access_password', value: 'vindhy', group: 'Security', desc: 'Clinic Web App access passcode (default: vindhy)' },
+    { key: 'gemini_api_key', value: '', group: 'AI', desc: 'Optional Google Gemini API key (free from Google AI Studio) for conversational Clinic AI answers' },
     { key: 'backup_retention_count', value: '10', group: 'Backup', desc: 'Maximum number of automated/manual backup spreadsheets retained in Drive' },
     { key: 'scheduled_backup_enabled', value: 'false', group: 'Backup', desc: 'Whether automatic scheduled backup trigger is active' },
     { key: 'scheduled_backup_frequency_days', value: '1', group: 'Backup', desc: 'How often scheduled backups run (1 = daily, 7 = weekly)' },
@@ -187,6 +188,15 @@ var SettingsService = (function () {
             }
           } catch (e) {
             // ignore
+          }
+        } else if (key === 'gemini_api_key') {
+          if (val === '__CLEAR__') {
+            val = '';
+            try { PropertiesService.getScriptProperties().deleteProperty('GEMINI_API_KEY'); } catch (e) {}
+          } else if (val === '') {
+            continue; // Leave existing Gemini key unchanged unless explicitly cleared
+          } else {
+            try { PropertiesService.getScriptProperties().setProperty('GEMINI_API_KEY', val); } catch (e) {}
           }
         }
 
