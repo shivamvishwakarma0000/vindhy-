@@ -1525,6 +1525,19 @@ var UI = (function () {
     return s;
   }
 
+  function phoneHref(val) {
+    if (!val) return '';
+    var cleaned = String(val).replace(/[^+\d]/g, '');
+    return cleaned ? 'tel:' + cleaned : '';
+  }
+
+  function phoneLink(val) {
+    var href = phoneHref(val);
+    if (!href) return esc(val || 'Not provided');
+    return '<a href="' + esc(href) + '" onclick="event.stopPropagation()" style="color:var(--teal);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;" title="Call ' + esc(val) + '">' +
+      '<i data-lucide="phone" style="width:12px;height:12px;"></i> ' + esc(val) + '</a>';
+  }
+
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
@@ -1573,6 +1586,8 @@ var UI = (function () {
     esc: esc,
     money: money,
     date: date,
+    phoneHref: phoneHref,
+    phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,
     downloadTextFile: downloadTextFile,
@@ -3101,6 +3116,7 @@ var App = (function () {
       dropdown.innerHTML =
         '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
         res.items.map(function (pt) {
+          var callHref = UI.phoneHref(pt.Phone_Number);
           return (
             '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
               '<div style="min-width:0;">' +
@@ -3112,18 +3128,22 @@ var App = (function () {
                   UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
                 '</div>' +
               '</div>' +
-              '<div class="search-result-right">' +
-                (Number(pt.Outstanding_Dues) > 0
-                  ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
-                  : (Number(pt.Available_Advance) > 0
-                    ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
-                    : UI.statusBadge(pt.Patient_Status))) +
-                '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
+              '<div class="search-result-right" style="gap:6px;flex-direction:row;align-items:center;">' +
+                (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;padding:0 9px;text-decoration:none;" title="Call ' + UI.esc(pt.Phone_Number) + '"><i data-lucide="phone"></i> Call</a>' : '') +
+                '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">' +
+                  (Number(pt.Outstanding_Dues) > 0
+                    ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
+                    : (Number(pt.Available_Advance) > 0
+                      ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
+                      : UI.statusBadge(pt.Patient_Status))) +
+                  '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
+                '</div>' +
               '</div>' +
             '</div>'
           );
         }).join('');
       dropdown.classList.add('open');
+      UI.refreshIcons();
     }
 
     input.addEventListener('input', function () {
@@ -3321,7 +3341,7 @@ var App = (function () {
           return '<tr class="' + rowCls + '">' +
             '<td><span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></td>' +
             '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(pt.Patient_Name) + '</a>' +
-            '<div class="help-text">' + UI.esc(pt.Phone_Number || 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
+            '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
             '<td>' + UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') + '</td>' +
             '<td><div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div></td>' +
             '<td class="mono">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</td>' +
@@ -3346,7 +3366,7 @@ var App = (function () {
           return '<div class="mobile-card ' + boxCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
               '<div><strong>' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
-              '<div class="help-text">' + UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</div></div>' +
+              '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</div></div>' +
               UI.statusBadge(pt.Patient_Status) +
             '</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -3593,8 +3613,8 @@ var App = (function () {
           '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Patient ID', pt.Patient_ID) +
             profileRow('Name', pt.Patient_Name) +
-            profileRow('Phone', pt.Phone_Number || 'Not provided') +
-            profileRow('Alternate Phone', pt.Alternate_Phone || '—') +
+            profileRow('Phone', pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'Not provided', !!pt.Phone_Number) +
+            profileRow('Alternate Phone', pt.Alternate_Phone ? UI.phoneLink(pt.Alternate_Phone) : '—', !!pt.Alternate_Phone) +
             profileRow('Age / DOB', (pt.Age || '—') + (pt.Date_of_Birth ? ' (DOB: ' + UI.date(pt.Date_of_Birth) + ')' : '')) +
             profileRow('Gender', pt.Gender || '—') +
             profileRow('Address', pt.Address || '—') +
@@ -3726,6 +3746,7 @@ var App = (function () {
         '</div></div>';
     }
 
+    var profCallHref = UI.phoneHref(pt.Phone_Number || pt.Alternate_Phone);
     var profBoxCls = fin.outstandingDues > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
     document.getElementById('mainContent').innerHTML =
       '<div class="card ' + profBoxCls + '" style="margin-bottom:16px;">' +
@@ -3738,13 +3759,14 @@ var App = (function () {
               UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
             '</div>' +
             '<div class="help-text" style="margin-top:4px;">' +
-              (pt.Phone_Number ? 'Phone: ' + UI.esc(pt.Phone_Number) + ' • ' : '') +
+              (pt.Phone_Number ? 'Phone: ' + UI.phoneLink(pt.Phone_Number) + ' • ' : '') +
               'Fee: ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ') • ' +
               'Dues: <strong style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</strong> • ' +
               'Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong>' +
             '</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
@@ -3762,10 +3784,10 @@ var App = (function () {
     UI.refreshIcons();
   }
 
-  function profileRow(label, value) {
+  function profileRow(label, value, isRawHtml) {
     return '<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;">' +
       '<span style="color:var(--text-muted);flex-shrink:0;">' + UI.esc(label) + '</span>' +
-      '<span style="font-weight:500;text-align:right;">' + UI.esc(value) + '</span>' +
+      '<span style="font-weight:500;text-align:right;">' + (isRawHtml ? value : UI.esc(value)) + '</span>' +
     '</div>';
   }
 

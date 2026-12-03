@@ -28,6 +28,19 @@ var UI = (function () {
     return s;
   }
 
+  function phoneHref(val) {
+    if (!val) return '';
+    var cleaned = String(val).replace(/[^+\d]/g, '');
+    return cleaned ? 'tel:' + cleaned : '';
+  }
+
+  function phoneLink(val) {
+    var href = phoneHref(val);
+    if (!href) return esc(val || 'Not provided');
+    return '<a href="' + esc(href) + '" onclick="event.stopPropagation()" style="color:var(--teal);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;" title="Call ' + esc(val) + '">' +
+      '<i data-lucide="phone" style="width:12px;height:12px;"></i> ' + esc(val) + '</a>';
+  }
+
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
@@ -76,6 +89,8 @@ var UI = (function () {
     esc: esc,
     money: money,
     date: date,
+    phoneHref: phoneHref,
+    phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,
     downloadTextFile: downloadTextFile,
