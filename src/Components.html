@@ -32,9 +32,9 @@ var UI = (function () {
     var s = String(status || '');
     var cls = 'badge-muted';
     if (s === 'Present' || s === 'Paid' || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled') cls = 'badge-warning';
-    else if (s === 'New') cls = 'badge-teal';
+    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    else if (s === 'New' || s === 'Registered') cls = 'badge-teal';
     else if (s === 'Existing') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
@@ -823,6 +823,86 @@ var Store = (function () {
     };
   }
 
+  function getEndOfDaySummary(dateStr) {
+    if (!_snap) return null;
+    var date = dateStr || _snap.today;
+    var board = getDailyAttendanceBoard(date);
+    var settings = _snap.settings || {};
+    var cutoffTime = settings.day_close_cutoff_time || '20:00';
+    var autoCloseEnabled = (settings.auto_close_day_enabled || 'true') === 'true';
+    var nowDate = new Date();
+    var istNow = new Date(nowDate.getTime() + (330 + nowDate.getTimezoneOffset()) * 60000);
+    var nowTime = String(istNow.getHours()).padStart(2, '0') + ':' + String(istNow.getMinutes()).padStart(2, '0');
+    var cutoffPassed = (date < _snap.today) || (date === _snap.today && nowTime >= cutoffTime);
+
+    var registeredPatients = [];
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var pt = _snap.patients[i];
+      if (pt.Registration_Date === date) {
+        registeredPatients.push({
+          Patient_ID: pt.Patient_ID, Patient_Name: pt.Patient_Name, Phone_Number: pt.Phone_Number || '',
+          Primary_Reason: pt.Primary_Reason || '', Patient_Status: pt.Patient_Status || 'Active',
+          Fee_Type: pt.Fee_Type || '', Agreed_Fee: pt.Agreed_Fee || 0, Registration_Date: pt.Registration_Date
+        });
+      }
+    }
+
+    var allDayMap = {}, presentPatients = [], absentPatients = [], pendingPatients = [];
+    for (var r = 0; r < board.rows.length; r++) {
+      var row = board.rows[r], fullPt = _byPt.ptMap[row.Patient_ID] || {};
+      var enriched = {
+        Patient_ID: row.Patient_ID, Patient_Name: row.Patient_Name, Phone_Number: row.Phone_Number || fullPt.Phone_Number || '',
+        Patient_Status: fullPt.Patient_Status || 'Active', Primary_Reason: fullPt.Primary_Reason || '',
+        Attendance_Status: row.Attendance_Status, Visit_Type: row.Visit_Type, Session_Number: row.Session_Number || '',
+        Arrival_Time: row.Arrival_Time || '', Session_Notes: row.Session_Notes || '',
+        Payment_Badge: row.Payment_Badge || '', Outstanding_Dues: row.Outstanding_Dues || 0,
+        Registered_Today: fullPt.Registration_Date === date
+      };
+      allDayMap[row.Patient_ID] = enriched;
+      if (row.Attendance_Status === 'Present') presentPatients.push(enriched);
+      else if (row.Attendance_Status === 'Absent') absentPatients.push(enriched);
+      else pendingPatients.push(enriched);
+    }
+
+    for (var rp = 0; rp < registeredPatients.length; rp++) {
+      var reg = registeredPatients[rp];
+      if (!allDayMap[reg.Patient_ID]) {
+        allDayMap[reg.Patient_ID] = {
+          Patient_ID: reg.Patient_ID, Patient_Name: reg.Patient_Name, Phone_Number: reg.Phone_Number,
+          Patient_Status: reg.Patient_Status, Primary_Reason: reg.Primary_Reason,
+          Attendance_Status: 'Registered Only', Visit_Type: 'Registered', Session_Number: '', Arrival_Time: '',
+          Session_Notes: 'Registered today (no visit scheduled today)', Payment_Badge: '', Outstanding_Dues: 0, Registered_Today: true
+        };
+      }
+    }
+
+    var allDayPatients = Object.keys(allDayMap).map(function (id) { return allDayMap[id]; });
+    var totalCollectedP = 0, cashP = 0, upiP = 0, cardP = 0, otherP = 0;
+    for (var p = 0; p < _snap.payments.length; p++) {
+      var tx = _snap.payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Type !== 'Payment' && tx.Transaction_Type !== 'Advance Deposit') continue;
+      var amtP = toPaise(tx.Amount);
+      totalCollectedP += amtP;
+      if (tx.Payment_Mode === 'Cash') cashP += amtP;
+      else if (tx.Payment_Mode === 'UPI') upiP += amtP;
+      else if (tx.Payment_Mode === 'Card') cardP += amtP;
+      else otherP += amtP;
+    }
+
+    return {
+      date: date, cutoffTime: cutoffTime, autoCloseEnabled: autoCloseEnabled, cutoffPassed: cutoffPassed, autoClosedCount: 0,
+      counts: {
+        registeredToday: registeredPatients.length, totalPatients: allDayPatients.length, totalScheduled: board.summary.totalScheduled,
+        present: presentPatients.length, absent: absentPatients.length, pending: pendingPatients.length
+      },
+      financials: {
+        totalCollected: fromPaise(totalCollectedP), cash: fromPaise(cashP), upi: fromPaise(upiP), card: fromPaise(cardP), other: fromPaise(otherP)
+      },
+      registeredPatients: registeredPatients, presentPatients: presentPatients, absentPatients: absentPatients, pendingPatients: pendingPatients, allDayPatients: allDayPatients
+    };
+  }
+
   return {
     setSnapshot: setSnapshot,
     hasSnapshot: hasSnapshot,
@@ -836,7 +916,8 @@ var Store = (function () {
     getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
     getDashboardSummary: getDashboardSummary,
     getDailyReport: getDailyReport,
-    getMonthlyReport: getMonthlyReport
+    getMonthlyReport: getMonthlyReport,
+    getEndOfDaySummary: getEndOfDaySummary
   };
 })();
 </script>

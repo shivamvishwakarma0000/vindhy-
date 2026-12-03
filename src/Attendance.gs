@@ -670,11 +670,164 @@ var AttendanceService = (function () {
     });
   }
 
+  /**
+   * Builds complete End-of-Day Summary for a date, optionally auto-closing
+   * remaining Pending appointments as Absent once the daily cutoff time (default 20:00 IST) passes.
+   */
+  function getEndOfDaySummary(dateStr, options) {
+    Security.requirePermission('attendance.read');
+    var date = Validation.assertValidDate(dateStr || Validation.todayIST(), 'Date');
+    var today = Validation.todayIST();
+    var nowTime = Validation.currentTimeIST().slice(0, 5);
+    var cutoffTime = SettingsService.getCachedSetting('day_close_cutoff_time', '20:00');
+    var autoCloseEnabled = SettingsService.getCachedSetting('auto_close_day_enabled', 'true') === 'true';
+    var cutoffPassed = (date < today) || (date === today && nowTime >= cutoffTime);
+    var autoClosedCount = 0;
+
+    if (options && options.autoCloseIfPastCutoff && autoCloseEnabled && cutoffPassed) {
+      var preBoard = getDailyAttendanceBoard(date);
+      if (preBoard.summary.pending > 0) {
+        var closedRes = closeDay(date, 'mark_absent', [], 'Auto-marked Absent after ' + cutoffTime + ' cutoff');
+        autoClosedCount = closedRes.updatedCount || 0;
+      }
+    }
+
+    var board = getDailyAttendanceBoard(date);
+    var patients = Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
+    var ptMap = {};
+    var registeredPatients = [];
+    for (var i = 0; i < patients.length; i++) {
+      var pt = patients[i];
+      ptMap[pt.Patient_ID] = pt;
+      if (pt.Registration_Date === date) {
+        registeredPatients.push({
+          Patient_ID: pt.Patient_ID,
+          Patient_Name: pt.Patient_Name,
+          Phone_Number: pt.Phone_Number || '',
+          Primary_Reason: pt.Primary_Reason || '',
+          Patient_Status: pt.Patient_Status || 'Active',
+          Fee_Type: pt.Fee_Type || '',
+          Agreed_Fee: pt.Agreed_Fee || 0,
+          Registration_Date: pt.Registration_Date
+        });
+      }
+    }
+
+    var allDayMap = {};
+    var presentPatients = [];
+    var absentPatients = [];
+    var pendingPatients = [];
+    for (var r = 0; r < board.rows.length; r++) {
+      var row = board.rows[r];
+      var fullPt = ptMap[row.Patient_ID] || {};
+      var enriched = {
+        Patient_ID: row.Patient_ID,
+        Patient_Name: row.Patient_Name,
+        Phone_Number: row.Phone_Number || fullPt.Phone_Number || '',
+        Patient_Status: fullPt.Patient_Status || 'Active',
+        Primary_Reason: fullPt.Primary_Reason || '',
+        Attendance_Status: row.Attendance_Status,
+        Visit_Type: row.Visit_Type,
+        Session_Number: row.Session_Number || '',
+        Arrival_Time: row.Arrival_Time || '',
+        Session_Notes: row.Session_Notes || '',
+        Payment_Badge: row.Payment_Badge || '',
+        Outstanding_Dues: row.Outstanding_Dues || 0,
+        Registered_Today: fullPt.Registration_Date === date
+      };
+      allDayMap[row.Patient_ID] = enriched;
+      if (row.Attendance_Status === 'Present') presentPatients.push(enriched);
+      else if (row.Attendance_Status === 'Absent') absentPatients.push(enriched);
+      else pendingPatients.push(enriched);
+    }
+
+    for (var rp = 0; rp < registeredPatients.length; rp++) {
+      var reg = registeredPatients[rp];
+      if (!allDayMap[reg.Patient_ID]) {
+        allDayMap[reg.Patient_ID] = {
+          Patient_ID: reg.Patient_ID,
+          Patient_Name: reg.Patient_Name,
+          Phone_Number: reg.Phone_Number,
+          Patient_Status: reg.Patient_Status,
+          Primary_Reason: reg.Primary_Reason,
+          Attendance_Status: 'Registered Only',
+          Visit_Type: 'Registered',
+          Session_Number: '',
+          Arrival_Time: '',
+          Session_Notes: 'Registered on ' + date + ' (no visit scheduled today)',
+          Payment_Badge: '',
+          Outstanding_Dues: 0,
+          Registered_Today: true
+        };
+      }
+    }
+
+    var allDayPatients = Object.keys(allDayMap).map(function (id) { return allDayMap[id]; });
+    var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+    var totalCollectedP = 0, cashP = 0, upiP = 0, cardP = 0, otherP = 0;
+    for (var p = 0; p < payments.length; p++) {
+      var tx = payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Type !== 'Payment' && tx.Transaction_Type !== 'Advance Deposit') continue;
+      var amtP = Validation.toPaise(tx.Amount);
+      totalCollectedP += amtP;
+      if (tx.Payment_Mode === 'Cash') cashP += amtP;
+      else if (tx.Payment_Mode === 'UPI') upiP += amtP;
+      else if (tx.Payment_Mode === 'Card') cardP += amtP;
+      else otherP += amtP;
+    }
+
+    return {
+      date: date,
+      cutoffTime: cutoffTime,
+      autoCloseEnabled: autoCloseEnabled,
+      cutoffPassed: cutoffPassed,
+      autoClosedCount: autoClosedCount,
+      counts: {
+        registeredToday: registeredPatients.length,
+        totalPatients: allDayPatients.length,
+        totalScheduled: board.summary.totalScheduled,
+        present: presentPatients.length,
+        absent: absentPatients.length,
+        pending: pendingPatients.length
+      },
+      financials: {
+        totalCollected: Validation.fromPaise(totalCollectedP),
+        cash: Validation.fromPaise(cashP),
+        upi: Validation.fromPaise(upiP),
+        card: Validation.fromPaise(cardP),
+        other: Validation.fromPaise(otherP)
+      },
+      registeredPatients: registeredPatients,
+      presentPatients: presentPatients,
+      absentPatients: absentPatients,
+      pendingPatients: pendingPatients,
+      allDayPatients: allDayPatients
+    };
+  }
+
+  /**
+   * Daily automated trigger entry point (optional 8 PM / 9 PM Apps Script trigger)
+   * so pending appointments auto-close even if no browser tab is open.
+   */
+  function runScheduledAutoCloseDay() {
+    if (!Database.isConfigured()) return { skipped: true };
+    var enabled = SettingsService.getCachedSetting('auto_close_day_enabled', 'true') === 'true';
+    if (!enabled) return { skipped: true, reason: 'Disabled in Settings' };
+    return getEndOfDaySummary(Validation.todayIST(), { autoCloseIfPastCutoff: true });
+  }
+
   return {
     getDailyAttendanceBoard: getDailyAttendanceBoard,
     getAttendanceBillingPreview: getAttendanceBillingPreview,
     markAttendance: markAttendance,
     correctAttendance: correctAttendance,
-    closeDay: closeDay
+    closeDay: closeDay,
+    getEndOfDaySummary: getEndOfDaySummary,
+    runScheduledAutoCloseDay: runScheduledAutoCloseDay
   };
 })();
+
+function runDailyAutoCloseDayTrigger() {
+  return AttendanceService.runScheduledAutoCloseDay();
+}

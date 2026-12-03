@@ -205,3 +205,76 @@ test('TEST 17 & Duplicate Attendance Guard: Correct attendance with audit trace 
   const audits = env.Database.readSheetObjects('Audit_Logs');
   assert.equal(audits.some(a => a.Action === 'CORRECT_ATTENDANCE' && a.Entity_ID === attId), true);
 });
+
+test('End-of-Day Summary: registered today, auto-close pending after cutoff, and Completed/Dropped outcomes', () => {
+  const env = createGasTestEnv();
+  const today = env.Validation.todayIST();
+  const pastDate = env.Validation.addDaysIST(today, -1);
+
+  const r1 = env.apiRegisterPatient({
+    patientName: 'Morning Walkin',
+    phoneNumber: '9822200011',
+    age: 34,
+    primaryReason: 'Neck stiffness',
+    feeType: 'Per-session',
+    agreedFee: 250,
+    nextFollowupDate: pastDate
+  });
+  const p1 = r1.data.patient.Patient_ID;
+
+  const r2 = env.apiRegisterPatient({
+    patientName: 'No-Show Scheduled',
+    phoneNumber: '9822200022',
+    age: 46,
+    primaryReason: 'Knee pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    nextFollowupDate: pastDate
+  });
+  const p2 = r2.data.patient.Patient_ID;
+
+  // Registered today (no appointment today)
+  const rToday = env.apiRegisterPatient({
+    patientName: 'Registered Today Patient',
+    phoneNumber: '9822200033',
+    age: 29,
+    primaryReason: 'Back pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  const p3 = rToday.data.patient.Patient_ID;
+
+  // Mark p1's appointment Present on pastDate, leave p2 Pending -> End of Day with autoCloseIfPastCutoff marks p2 Absent automatically
+  env.apiMarkAttendance({
+    patientId: p1,
+    appointmentId: r1.data.appointment.Appointment_ID,
+    visitDate: pastDate,
+    status: 'Present',
+    isWalkIn: false,
+    paymentAction: 'paid',
+    paymentAmount: 250,
+    paymentMode: 'UPI'
+  });
+  const eodPast = env.apiGetEndOfDaySummary(pastDate, true);
+  assert.equal(eodPast.ok, true);
+  assert.equal(eodPast.data.autoClosedCount, 1);
+  assert.equal(eodPast.data.counts.present, 1);
+  assert.equal(eodPast.data.counts.absent, 1);
+  assert.equal(eodPast.data.counts.pending, 0);
+  assert.equal(eodPast.data.financials.upi, 250);
+
+  // Registered today count includes p1, p2, p3
+  const eodToday = env.apiGetEndOfDaySummary(today, false);
+  assert.equal(eodToday.ok, true);
+  assert.equal(eodToday.data.counts.registeredToday, 3);
+  assert.equal(eodToday.data.registeredPatients.some(p => p.Patient_ID === p3), true);
+
+  // Patient outcome updates: Completed & Dropped
+  const markComp = env.apiUpdatePatient(p1, { patientStatus: 'Completed' });
+  assert.equal(markComp.ok, true);
+  assert.equal(markComp.data.Patient_Status, 'Completed');
+
+  const markDrop = env.apiUpdatePatient(p2, { patientStatus: 'Dropped' });
+  assert.equal(markDrop.ok, true);
+  assert.equal(markDrop.data.Patient_Status, 'Dropped');
+});

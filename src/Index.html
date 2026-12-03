@@ -6,7 +6,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async onload="if(window.UI)UI.refreshIcons()"></script>
   <?!= include('Styles'); ?>
 </head>
 <body>
@@ -83,6 +83,9 @@
         </button>
         <button class="nav-item" data-page="attendance" onclick="App.navigate('attendance')">
           <i data-lucide="calendar-check"></i><span>Attendance</span>
+        </button>
+        <button class="nav-item" data-page="eod" onclick="App.navigate('eod')">
+          <i data-lucide="moon-star"></i><span>End of Day Summary</span>
         </button>
         <button class="nav-item" data-page="followups" onclick="App.navigate('followups')">
           <i data-lucide="calendar-clock"></i><span>Follow-ups</span>

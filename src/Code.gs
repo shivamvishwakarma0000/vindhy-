@@ -83,13 +83,38 @@ function stripRowMeta_(rows, ctx, redact) {
   return out;
 }
 
-function buildClinicSnapshot_() {
+function getSnapCacheVer_() {
+  try {
+    return CacheService.getScriptCache().get('CLINIC_SNAP_VER') || '1';
+  } catch (e) {
+    return '1';
+  }
+}
+
+function bumpSnapCacheVer_() {
+  try {
+    CacheService.getScriptCache().put('CLINIC_SNAP_VER', String(Date.now()), 21600);
+  } catch (e) {
+    // ignore cache errors
+  }
+}
+
+function buildClinicSnapshot_(forceFresh) {
   if (!Database.isConfigured()) return null;
   var ctx = Security.getUserContext();
+  var cacheKey = 'CLINIC_SNAP_' + getSnapCacheVer_() + '_' + ctx.role;
+  if (!forceFresh) {
+    try {
+      var cached = CacheService.getScriptCache().get(cacheKey);
+      if (cached) return JSON.parse(cached);
+    } catch (e) {
+      // ignore cache read issues
+    }
+  }
   var dbStatus = Database.validateDatabase();
   if (!dbStatus.valid) return null;
 
-  return {
+  var snap = {
     syncedAt: Validation.nowTimestampIST(),
     today: Validation.todayIST(),
     currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
@@ -105,6 +130,15 @@ function buildClinicSnapshot_() {
     packages: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PACKAGES), ctx, false),
     treatmentRecords: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS), ctx, true)
   };
+  try {
+    var jsonStr = JSON.stringify(snap);
+    if (jsonStr.length < 95000) {
+      CacheService.getScriptCache().put(cacheKey, jsonStr, 45);
+    }
+  } catch (e) {
+    // ignore CacheService 100KB limit
+  }
+  return snap;
 }
 
 function buildBootstrapPayload_(selectedDate, fastMode) {
@@ -206,6 +240,7 @@ function apiRpc(token, fnName, args) {
     apiMarkAttendance: apiMarkAttendance,
     apiCorrectAttendance: apiCorrectAttendance,
     apiCloseDay: apiCloseDay,
+    apiGetEndOfDaySummary: apiGetEndOfDaySummary,
     apiGetFollowups: apiGetFollowups,
     apiCreateAppointment: apiCreateAppointment,
     apiRescheduleAppointment: apiRescheduleAppointment,
@@ -265,9 +300,11 @@ function apiRpc(token, fnName, args) {
   }
   try {
     var res = handler.apply(null, args || []);
-    if (res && res.ok && WRITE_ACTIONS[fnName] && Database.isConfigured()) {
+    var didAutoClose = fnName === 'apiGetEndOfDaySummary' && res && res.ok && res.data && res.data.autoClosedCount > 0;
+    if (res && res.ok && (WRITE_ACTIONS[fnName] || didAutoClose) && Database.isConfigured()) {
+      bumpSnapCacheVer_();
       try {
-        res.snapshot = buildClinicSnapshot_();
+        res.snapshot = buildClinicSnapshot_(true);
       } catch (snapErr) {
         Logger.log('Snapshot refresh error: ' + snapErr.message);
       }
@@ -379,6 +416,14 @@ function apiCorrectAttendance(attendanceId, newStatus, reason, extraFields) {
 function apiCloseDay(dateStr, action, appointmentIds, reason) {
   return executeApi_('attendance.close_day', function () {
     return AttendanceService.closeDay(dateStr, action, appointmentIds, reason);
+  });
+}
+
+function apiGetEndOfDaySummary(dateStr, autoCloseIfPastCutoff) {
+  return executeApi_('attendance.read', function () {
+    return AttendanceService.getEndOfDaySummary(dateStr, {
+      autoCloseIfPastCutoff: !!autoCloseIfPastCutoff
+    });
   });
 }
 

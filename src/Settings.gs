@@ -14,6 +14,8 @@ var SettingsService = (function () {
     { key: 'currency_symbol', value: CONFIG.DEFAULT_CURRENCY_SYMBOL, group: 'Finance', desc: 'Currency symbol (₹)' },
     { key: 'default_session_fee', value: '200', group: 'Finance', desc: 'Default per-session physiotherapy fee' },
     { key: 'default_appointment_duration_mins', value: '45', group: 'Attendance', desc: 'Default appointment duration in minutes' },
+    { key: 'day_close_cutoff_time', value: '20:00', group: 'Attendance', desc: 'Daily cutoff time in 24h HH:MM IST (e.g. 20:00 = 8:00 PM) after which Pending patients auto-mark Absent in End-of-Day Summary' },
+    { key: 'auto_close_day_enabled', value: 'true', group: 'Attendance', desc: 'Automatically mark remaining Pending patients Absent after daily cutoff time' },
     { key: 'payment_modes', value: 'Cash,UPI,Card,Bank Transfer,Other', group: 'Finance', desc: 'Enabled payment modes (comma-separated)' },
     { key: 'allow_multiple_sessions_per_day', value: 'false', group: 'Attendance', desc: 'Allow marking the same patient present multiple times on one date' },
     { key: 'inactive_days_threshold', value: '14', group: 'Follow-ups', desc: 'Days without a visit before flagging patient in No Recent Visits' },
@@ -167,6 +169,10 @@ var SettingsService = (function () {
             throw new Error('Patient ID prefix must be 2 to 6 letters (e.g., VPH).');
           }
           val = val.toUpperCase();
+        } else if (key === 'day_close_cutoff_time') {
+          if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(val)) {
+            throw new Error('Day close cutoff time must be in 24-hour HH:MM format (e.g., 20:00 or 21:00).');
+          }
         } else if (key === 'clinic_access_password') {
           if (val === '') {
             continue; // Leave existing password unchanged if left blank in UI

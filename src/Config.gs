@@ -178,7 +178,7 @@ var CONFIG = {
   },
 
   ENUMS: {
-    PATIENT_STATUS: ['Active', 'Completed', 'Paused', 'Inactive'],
+    PATIENT_STATUS: ['Active', 'Completed', 'Dropped', 'Paused', 'Inactive'],
     FEE_TYPES: ['Per-session', 'Monthly', 'Advance/Package'],
     APPOINTMENT_TYPES: ['Regular follow-up', 'New patient appointment', 'Walk-in', 'Rescheduled'],
     APPOINTMENT_STATUS: ['Scheduled', 'Present', 'Absent', 'Cancelled', 'Rescheduled'],

@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async onload="if(window.UI)UI.refreshIcons()"></script>
   <style>
   :root {
     --navy: #142B45;
@@ -798,7 +798,7 @@
     display: none;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: 12px;
     z-index: 100;
   }
   .modal-backdrop.open { display: flex; }
@@ -808,14 +808,13 @@
     border-radius: var(--radius-lg);
     width: 100%;
     max-width: 580px;
-    max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 20px 40px rgba(14, 31, 51, 0.22);
     border: 1px solid var(--border);
   }
-
-  .modal-lg { max-width: 720px; }
+  .modal.modal-lg { max-width: 720px; }
 
   .modal-header {
     padding: 16px 20px;
@@ -1184,6 +1183,16 @@
     .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 
+  @media (max-width: 680px) {
+    .modal-backdrop { padding: 8px; align-items: flex-end; }
+    .modal, .modal.modal-lg { max-width: 100%; max-height: 92dvh; border-radius: 14px; }
+    .modal-header { padding: 12px 14px; }
+    .modal-body { padding: 14px; }
+    .modal-body .form-grid, .modal-body .grid-2 { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+    .modal-footer { padding: 12px 14px; flex-wrap: wrap; }
+    .modal-footer .btn { flex: 1; min-width: 120px; }
+  }
+
   @media (max-width: 560px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
     .kpi-card { padding: 11px 12px; }
@@ -1192,9 +1201,6 @@
     .stat-mini { padding: 8px 10px; }
     .stat-mini .val { font-size: 15.5px; }
     .page-heading { font-size: 15.5px; }
-    .modal-body { padding: 14px; }
-    .modal-footer { flex-wrap: wrap; }
-    .modal-footer .btn { flex: 1; }
     .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-filter-group { width: 100%; }
@@ -1280,6 +1286,9 @@
         </button>
         <button class="nav-item" data-page="attendance" onclick="App.navigate('attendance')">
           <i data-lucide="calendar-check"></i><span>Attendance</span>
+        </button>
+        <button class="nav-item" data-page="eod" onclick="App.navigate('eod')">
+          <i data-lucide="moon-star"></i><span>End of Day Summary</span>
         </button>
         <button class="nav-item" data-page="followups" onclick="App.navigate('followups')">
           <i data-lucide="calendar-clock"></i><span>Follow-ups</span>
@@ -1423,9 +1432,9 @@ var UI = (function () {
     var s = String(status || '');
     var cls = 'badge-muted';
     if (s === 'Present' || s === 'Paid' || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled') cls = 'badge-warning';
-    else if (s === 'New') cls = 'badge-teal';
+    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    else if (s === 'New' || s === 'Registered') cls = 'badge-teal';
     else if (s === 'Existing') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
@@ -2214,6 +2223,86 @@ var Store = (function () {
     };
   }
 
+  function getEndOfDaySummary(dateStr) {
+    if (!_snap) return null;
+    var date = dateStr || _snap.today;
+    var board = getDailyAttendanceBoard(date);
+    var settings = _snap.settings || {};
+    var cutoffTime = settings.day_close_cutoff_time || '20:00';
+    var autoCloseEnabled = (settings.auto_close_day_enabled || 'true') === 'true';
+    var nowDate = new Date();
+    var istNow = new Date(nowDate.getTime() + (330 + nowDate.getTimezoneOffset()) * 60000);
+    var nowTime = String(istNow.getHours()).padStart(2, '0') + ':' + String(istNow.getMinutes()).padStart(2, '0');
+    var cutoffPassed = (date < _snap.today) || (date === _snap.today && nowTime >= cutoffTime);
+
+    var registeredPatients = [];
+    for (var i = 0; i < _snap.patients.length; i++) {
+      var pt = _snap.patients[i];
+      if (pt.Registration_Date === date) {
+        registeredPatients.push({
+          Patient_ID: pt.Patient_ID, Patient_Name: pt.Patient_Name, Phone_Number: pt.Phone_Number || '',
+          Primary_Reason: pt.Primary_Reason || '', Patient_Status: pt.Patient_Status || 'Active',
+          Fee_Type: pt.Fee_Type || '', Agreed_Fee: pt.Agreed_Fee || 0, Registration_Date: pt.Registration_Date
+        });
+      }
+    }
+
+    var allDayMap = {}, presentPatients = [], absentPatients = [], pendingPatients = [];
+    for (var r = 0; r < board.rows.length; r++) {
+      var row = board.rows[r], fullPt = _byPt.ptMap[row.Patient_ID] || {};
+      var enriched = {
+        Patient_ID: row.Patient_ID, Patient_Name: row.Patient_Name, Phone_Number: row.Phone_Number || fullPt.Phone_Number || '',
+        Patient_Status: fullPt.Patient_Status || 'Active', Primary_Reason: fullPt.Primary_Reason || '',
+        Attendance_Status: row.Attendance_Status, Visit_Type: row.Visit_Type, Session_Number: row.Session_Number || '',
+        Arrival_Time: row.Arrival_Time || '', Session_Notes: row.Session_Notes || '',
+        Payment_Badge: row.Payment_Badge || '', Outstanding_Dues: row.Outstanding_Dues || 0,
+        Registered_Today: fullPt.Registration_Date === date
+      };
+      allDayMap[row.Patient_ID] = enriched;
+      if (row.Attendance_Status === 'Present') presentPatients.push(enriched);
+      else if (row.Attendance_Status === 'Absent') absentPatients.push(enriched);
+      else pendingPatients.push(enriched);
+    }
+
+    for (var rp = 0; rp < registeredPatients.length; rp++) {
+      var reg = registeredPatients[rp];
+      if (!allDayMap[reg.Patient_ID]) {
+        allDayMap[reg.Patient_ID] = {
+          Patient_ID: reg.Patient_ID, Patient_Name: reg.Patient_Name, Phone_Number: reg.Phone_Number,
+          Patient_Status: reg.Patient_Status, Primary_Reason: reg.Primary_Reason,
+          Attendance_Status: 'Registered Only', Visit_Type: 'Registered', Session_Number: '', Arrival_Time: '',
+          Session_Notes: 'Registered today (no visit scheduled today)', Payment_Badge: '', Outstanding_Dues: 0, Registered_Today: true
+        };
+      }
+    }
+
+    var allDayPatients = Object.keys(allDayMap).map(function (id) { return allDayMap[id]; });
+    var totalCollectedP = 0, cashP = 0, upiP = 0, cardP = 0, otherP = 0;
+    for (var p = 0; p < _snap.payments.length; p++) {
+      var tx = _snap.payments[p];
+      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Type !== 'Payment' && tx.Transaction_Type !== 'Advance Deposit') continue;
+      var amtP = toPaise(tx.Amount);
+      totalCollectedP += amtP;
+      if (tx.Payment_Mode === 'Cash') cashP += amtP;
+      else if (tx.Payment_Mode === 'UPI') upiP += amtP;
+      else if (tx.Payment_Mode === 'Card') cardP += amtP;
+      else otherP += amtP;
+    }
+
+    return {
+      date: date, cutoffTime: cutoffTime, autoCloseEnabled: autoCloseEnabled, cutoffPassed: cutoffPassed, autoClosedCount: 0,
+      counts: {
+        registeredToday: registeredPatients.length, totalPatients: allDayPatients.length, totalScheduled: board.summary.totalScheduled,
+        present: presentPatients.length, absent: absentPatients.length, pending: pendingPatients.length
+      },
+      financials: {
+        totalCollected: fromPaise(totalCollectedP), cash: fromPaise(cashP), upi: fromPaise(upiP), card: fromPaise(cardP), other: fromPaise(otherP)
+      },
+      registeredPatients: registeredPatients, presentPatients: presentPatients, absentPatients: absentPatients, pendingPatients: pendingPatients, allDayPatients: allDayPatients
+    };
+  }
+
   return {
     setSnapshot: setSnapshot,
     hasSnapshot: hasSnapshot,
@@ -2227,7 +2316,8 @@ var Store = (function () {
     getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
     getDashboardSummary: getDashboardSummary,
     getDailyReport: getDailyReport,
-    getMonthlyReport: getMonthlyReport
+    getMonthlyReport: getMonthlyReport,
+    getEndOfDaySummary: getEndOfDaySummary
   };
 })();
 </script>
@@ -2249,6 +2339,8 @@ var App = (function () {
     reportMonth: '',
     reportStartDate: '',
     reportEndDate: '',
+    eodDate: '',
+    eodTab: 'all',
     paySummaryMonth: '',
     payFilterPreset: '10d',
     payFilterDays: 10,
@@ -2599,6 +2691,7 @@ var App = (function () {
         if (state.page === 'dashboard') loadDashboard();
         else if (state.page === 'patients') loadPatients();
         else if (state.page === 'attendance') loadAttendance();
+        else if (state.page === 'eod') loadEndOfDay();
         else if (state.page === 'followups') loadFollowups();
         else if (state.page === 'payments') loadPayments();
         else if (state.page === 'reports') loadReports();
@@ -2623,6 +2716,7 @@ var App = (function () {
     state.followupDate = data.today;
     state.reportDate = data.today;
     state.reportMonth = data.currentMonth;
+    state.eodDate = state.eodDate || data.today;
     state.configured = data.configured;
     state.dbStatus = data.dbStatus;
     if (data.snapshot) {
@@ -2773,6 +2867,7 @@ var App = (function () {
     else if (page === 'patients') { updateChrome('patients', 'Patients Directory'); loadPatients(); }
     else if (page === 'register') { updateChrome('register', 'Register Patient'); renderRegisterPatient(); }
     else if (page === 'attendance') { updateChrome('attendance', 'Daily Attendance'); loadAttendance(); }
+    else if (page === 'eod') { updateChrome('eod', 'End of Day Summary'); loadEndOfDay(); }
     else if (page === 'followups') { updateChrome('followups', 'Follow-up Management'); loadFollowups(); }
     else if (page === 'payments') { updateChrome('payments', 'Payments & Dues'); loadPayments(); }
     else if (page === 'reports') { updateChrome('reports', 'Clinic Reports'); loadReports(); }
@@ -2981,15 +3076,6 @@ var App = (function () {
         '<div class="toolbar-group">' +
           '<button class="btn btn-secondary btn-sm" onclick="App.loadDashboard()"><i data-lucide="refresh-cw"></i> Refresh</button>' +
         '</div>' +
-      '</div>' +
-
-      '<div class="quick-actions">' +
-        '<button class="btn btn-teal" onclick="App.navigate(\'register\')"><i data-lucide="user-plus"></i> Register Patient</button>' +
-        '<button class="btn btn-primary" onclick="App.navigate(\'attendance\')"><i data-lucide="calendar-check"></i> Mark Attendance</button>' +
-        '<button class="btn btn-secondary" onclick="App.openWalkInModal()"><i data-lucide="footprints"></i> Add Walk-in</button>' +
-        '<button class="btn btn-secondary" onclick="App.openRecordPaymentModal()"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
-        '<button class="btn btn-secondary" onclick="document.getElementById(\'globalSearchInput\').focus()"><i data-lucide="search"></i> Search Patient</button>' +
-        '<button class="btn btn-secondary" onclick="App.navigate(\'reports\')"><i data-lucide="bar-chart-3"></i> View Reports</button>' +
       '</div>' +
 
       '<div class="kpi-grid">' +
@@ -3495,6 +3581,8 @@ var App = (function () {
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
+            (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
+            (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="calendar-plus"></i> Schedule Follow-up</button>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
             '<button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="package"></i> Add Package</button>' +
@@ -3546,7 +3634,7 @@ var App = (function () {
           '</select></div>' +
           '<div class="form-group full"><label>Address</label><input id="edAddress" class="input" value="' + UI.esc(pt.Address || '') + '"></div>' +
           '<div class="form-group"><label>Status</label><select id="edStatus" class="select">' +
-            ['Active', 'Completed', 'Paused', 'Inactive'].map(function (s) {
+            ['Active', 'Completed', 'Dropped', 'Paused', 'Inactive'].map(function (s) {
               return '<option' + (pt.Patient_Status === s ? ' selected' : '') + '>' + s + '</option>';
             }).join('') +
           '</select></div>' +
@@ -3722,6 +3810,15 @@ var App = (function () {
           '<span class="help-text">New Attending: ' + s.newPatientsPresent + ' • Existing Attending: ' + s.existingPatientsPresent + '</span>' +
         '</div>' +
         '<div class="card-body" style="padding:0;">' + contentHtml + '</div>' +
+      '</div>' +
+      '<div class="card status-box-teal" style="margin-top:16px;">' +
+        '<div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+          '<div>' +
+            '<div style="font-weight:700;color:var(--navy);font-size:14.5px;">End-of-Day Patient Summary &amp; Outcomes</div>' +
+            '<div class="help-text">See everyone registered today, Present/Absent list, auto-close after 8 PM, and mark Complete or Dropped.</div>' +
+          '</div>' +
+          '<button class="btn btn-teal" onclick="App.navigate(\'eod\')"><i data-lucide="moon-star"></i> Open End of Day Summary</button>' +
+        '</div>' +
       '</div>';
 
     UI.refreshIcons();
@@ -3765,9 +3862,9 @@ var App = (function () {
         '<input type="hidden" id="presIdempKey" value="' + UI.esc(idempKey) + '">' +
         '<div class="form-grid">' +
           '<div class="form-group full"><label>Did the patient pay today?</label>' +
-            '<div style="display:flex;gap:14px;padding:6px 0;">' +
+            '<div style="display:flex;gap:12px;padding:6px 0;flex-wrap:wrap;">' +
               '<label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="radio" name="presPaidChoice" value="yes" ' + (defaultPayNow > 0 ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> YES — Record payment</label>' +
-              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="radio" name="presPaidChoice" value="no" ' + (defaultPayNow === 0 ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> NO — Covered by Advance/Package or Pay Later</label>' +
+              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="radio" name="presPaidChoice" value="no" ' + (defaultPayNow === 0 ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> NO — Advance / Package / Pay Later</label>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -4578,8 +4675,8 @@ var App = (function () {
       '<input type="hidden" id="payIdempKey" value="' + UI.esc(idempKey) + '">' +
       '<div class="form-grid">' +
         '<div class="form-group full"><label>Patient ID *</label>' +
-          '<div style="display:flex;gap:8px;">' +
-            '<input id="payPatientId" class="input" placeholder="e.g., VPH0001 or search below" value="' + UI.esc(preselectedPatientId || '') + '" onchange="App.loadPayModalPatientInfo(this.value)">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<input id="payPatientId" class="input" style="flex:1;min-width:150px;" placeholder="e.g., VPH0001 or search below" value="' + UI.esc(preselectedPatientId || '') + '" onchange="App.loadPayModalPatientInfo(this.value)">' +
             '<button type="button" class="btn btn-secondary" onclick="App.loadPayModalPatientInfo(document.getElementById(\'payPatientId\').value)">Load</button>' +
           '</div>' +
           '<input id="payPatientLookup" class="input" style="margin-top:6px;" placeholder="Or type name/phone to find patient..." oninput="App.searchPayModalPatient(this.value)">' +
@@ -5282,6 +5379,198 @@ var App = (function () {
     });
   }
 
+  /* ================== 10. END OF DAY SUMMARY ================== */
+  function loadEndOfDay() {
+    var targetDate = state.eodDate || state.today;
+    if (Store.hasSnapshot()) {
+      var localSum = Store.getEndOfDaySummary(targetDate);
+      renderEndOfDayView(localSum);
+      // If cutoff time has passed and Pending appointments remain, auto-close on server & sync snapshot
+      if (localSum && localSum.autoCloseEnabled && localSum.cutoffPassed && localSum.counts.pending > 0) {
+        callRawGas('apiRpc', _authToken, 'apiGetEndOfDaySummary', [targetDate, true]).then(function (res) {
+          if (res && res.ok && res.data) {
+            if (res.snapshot) {
+              Store.setSnapshot(res.snapshot);
+              saveCachedBootstrap({
+                user: state.user, configured: state.configured, dbStatus: state.dbStatus,
+                today: res.snapshot.today || state.today, currentMonth: res.snapshot.currentMonth || state.currentMonth,
+                settings: state.settings, enums: state.enums, snapshot: res.snapshot
+              });
+            }
+            if (res.data.autoClosedCount > 0) {
+              toast('Auto-marked ' + res.data.autoClosedCount + ' pending patient(s) Absent after ' + res.data.cutoffTime + ' cutoff.', 'info');
+            }
+            if (state.page === 'eod') renderEndOfDayView(res.data);
+          }
+        });
+      }
+      return;
+    }
+    callApi('apiGetEndOfDaySummary', targetDate, true).then(function (data) {
+      if (state.page === 'eod') renderEndOfDayView(data);
+    });
+  }
+
+  function onEodDateChange(v) {
+    if (!v) return;
+    state.eodDate = v;
+    loadEndOfDay();
+  }
+
+  function switchEodTab(t) {
+    state.eodTab = t;
+    loadEndOfDay();
+  }
+
+  function updateEodCutoff(val) {
+    if (!val) return;
+    callApi('apiSaveSettings', { day_close_cutoff_time: val }).then(function () {
+      state.settings.day_close_cutoff_time = val;
+      toast('Daily auto-close cutoff updated to ' + val + ' IST.', 'success');
+      loadEndOfDay();
+    });
+  }
+
+  function runAutoCloseNow(dateStr) {
+    callApi('apiCloseDay', dateStr, 'mark_absent', [], 'End of day close - marked Absent').then(function (res) {
+      toast('Closed day: ' + (res.updatedCount || 0) + ' pending patient(s) marked Absent.', 'success');
+      loadEndOfDay();
+    });
+  }
+
+  function updatePatientOutcome(patientId, newStatus) {
+    var msg = newStatus === 'Completed'
+      ? 'Mark this patient as Completed? (Treatment finished)'
+      : (newStatus === 'Dropped' ? 'Mark this patient as Dropped? (Left treatment early before completion)' : 'Reactivate this patient as Active?');
+    if (!window.confirm(msg)) return;
+    callApi('apiUpdatePatient', patientId, { patientStatus: newStatus }).then(function () {
+      toast('Patient marked as ' + newStatus + '.', 'success');
+      if (state.page === 'profile') openProfile(patientId);
+      else if (state.page === 'eod') loadEndOfDay();
+      else loadPatients();
+    });
+  }
+
+  function renderEndOfDayView(eod) {
+    updateChrome('eod', 'End of Day Summary');
+    if (!eod) return;
+
+    var tab = state.eodTab || 'all';
+    var list = eod.allDayPatients || [];
+    if (tab === 'registered') {
+      list = (eod.registeredPatients || []).map(function (r) {
+        return {
+          Patient_ID: r.Patient_ID, Patient_Name: r.Patient_Name, Phone_Number: r.Phone_Number,
+          Primary_Reason: r.Primary_Reason, Patient_Status: r.Patient_Status,
+          Attendance_Status: 'Registered', Visit_Type: 'New Registration', Session_Number: '',
+          Arrival_Time: '', Payment_Badge: r.Fee_Type + ' (' + UI.money(r.Agreed_Fee) + ')', Registered_Today: true
+        };
+      });
+    } else if (tab === 'present') {
+      list = eod.presentPatients || [];
+    } else if (tab === 'absent') {
+      list = eod.absentPatients || [];
+    }
+
+    var listHtml = list.length === 0
+      ? UI.emptyState('moon-star', 'No patients in this category on ' + UI.date(eod.date), 'Patients registered, present, or absent on this date appear here.')
+      : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient (Click for Profile)</th><th>Attendance / Visit</th><th>Treatment Outcome</th><th>Session / Payment</th><th>Mark Outcome</th></tr></thead><tbody>' +
+        list.map(function (p) {
+          var rowCls = p.Attendance_Status === 'Present' ? 'row-status-present' : (p.Attendance_Status === 'Absent' ? 'row-status-absent' : 'row-status-pending');
+          return '<tr class="' + rowCls + '">' +
+            '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')" style="font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(p.Patient_Name) + '</a>' +
+              ' <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span>' +
+              (p.Registered_Today ? ' <span class="badge badge-teal">Registered Today</span>' : '') +
+              '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone') + (p.Primary_Reason ? ' • ' + UI.esc(p.Primary_Reason) : '') + '</div></td>' +
+            '<td>' + UI.statusBadge(p.Attendance_Status) + (p.Arrival_Time ? '<div class="help-text mono">' + UI.esc(p.Arrival_Time) + '</div>' : '') + '</td>' +
+            '<td>' + UI.statusBadge(p.Patient_Status || 'Active') + '</td>' +
+            '<td><div>' + UI.esc(p.Visit_Type || '—') + (p.Session_Number ? ' (#' + p.Session_Number + ')' : '') + '</div><div class="help-text">' + UI.esc(p.Payment_Badge || '') + '</div></td>' +
+            '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Profile</button>' +
+              (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Complete</button>' : '') +
+              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped</button>' : '') +
+              ((p.Patient_Status === 'Completed' || p.Patient_Status === 'Dropped') ? '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>' : '') +
+            '</div></td>' +
+          '</tr>';
+        }).join('') +
+        '</tbody></table></div>' +
+        '<div class="mobile-cards">' +
+        list.map(function (p) {
+          var boxCls = p.Patient_Status === 'Dropped' ? 'status-box-due' : (p.Attendance_Status === 'Present' ? 'status-box-present' : (p.Attendance_Status === 'Absent' ? 'status-box-absent' : 'status-box-pending'));
+          return '<div class="mobile-card ' + boxCls + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')" style="cursor:pointer;min-width:0;">' +
+                '<strong>' + UI.esc(p.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span>' +
+                (p.Registered_Today ? ' <span class="badge badge-teal">New Reg</span>' : '') +
+                '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone') + (p.Primary_Reason ? ' • ' + UI.esc(p.Primary_Reason) : '') + '</div>' +
+              '</div>' +
+              '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">' +
+                UI.statusBadge(p.Attendance_Status) +
+                UI.statusBadge(p.Patient_Status || 'Active') +
+              '</div>' +
+            '</div>' +
+            '<div class="fu-actions-grid">' +
+              '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Open Profile</button>' +
+              (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Mark Complete</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>') +
+              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        '</div>';
+
+    var cutoffOpts = [
+      { v: '20:00', l: '8:00 PM' },
+      { v: '21:00', l: '9:00 PM' },
+      { v: '22:00', l: '10:00 PM' },
+      { v: '19:00', l: '7:00 PM' }
+    ].map(function (o) {
+      return '<option value="' + o.v + '"' + (eod.cutoffTime === o.v ? ' selected' : '') + '>' + o.l + '</option>';
+    }).join('');
+
+    document.getElementById('mainContent').innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group">' +
+          '<label for="eodDatePicker" style="margin:0;">Summary Date:</label>' +
+          '<input id="eodDatePicker" type="date" class="input" style="width:165px;" value="' + UI.esc(eod.date) + '" onchange="App.onEodDateChange(this.value)">' +
+          '<label for="eodCutoffSel" style="margin:0;">Auto-Close After:</label>' +
+          '<select id="eodCutoffSel" class="select" style="width:120px;" onchange="App.updateEodCutoff(this.value)">' + cutoffOpts + '</select>' +
+        '</div>' +
+        '<div class="toolbar-group">' +
+          (eod.counts.pending > 0
+            ? '<button class="btn btn-warning-outline" onclick="App.runAutoCloseNow(\'' + UI.esc(eod.date) + '\')"><i data-lucide="moon"></i> Close ' + eod.counts.pending + ' Pending → Absent</button>'
+            : '<span class="badge badge-success">Day Summarized (0 Pending)</span>') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="alert ' + (eod.cutoffPassed ? 'alert-info' : 'alert-warning') + '" style="margin-bottom:16px;">' +
+        '<div><strong>Auto-Close Cutoff (' + UI.esc(eod.cutoffTime) + ' IST):</strong> ' +
+          (eod.cutoffPassed
+            ? 'Cutoff passed for ' + UI.esc(UI.date(eod.date)) + '. Remaining Pending patients are automatically marked Absent (no charge).'
+            : 'After ' + UI.esc(eod.cutoffTime) + ' IST, any still-Pending patients will automatically be marked Absent when closing or viewing End of Day.') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="kpi-grid">' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Registered Today</div><div class="kpi-value">' + eod.counts.registeredToday + '</div><div class="kpi-sub">New patients on ' + UI.esc(UI.date(eod.date)) + '</div></div>' +
+        '<div class="kpi-card"><div class="kpi-label">Total Day Patients</div><div class="kpi-value">' + eod.counts.totalPatients + '</div><div class="kpi-sub">Scheduled + Walk-ins + Reg</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Present / Absent</div><div class="kpi-value">' + eod.counts.present + ' <span style="font-size:14px;color:var(--danger);">/ ' + eod.counts.absent + ' Absent</span></div><div class="kpi-sub">Pending: ' + eod.counts.pending + '</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Day Collection</div><div class="kpi-value">' + UI.money(eod.financials.totalCollected) + '</div><div class="kpi-sub">UPI: ' + UI.money(eod.financials.upi) + ' • Cash: ' + UI.money(eod.financials.cash) + '</div></div>' +
+      '</div>' +
+
+      '<div class="tabs">' +
+        '<button class="tab-btn ' + (tab === 'all' ? 'active' : '') + '" onclick="App.switchEodTab(\'all\')">All Patients (' + (eod.allDayPatients || []).length + ')</button>' +
+        '<button class="tab-btn ' + (tab === 'registered' ? 'active' : '') + '" onclick="App.switchEodTab(\'registered\')">Registered Today (' + (eod.registeredPatients || []).length + ')</button>' +
+        '<button class="tab-btn ' + (tab === 'present' ? 'active' : '') + '" onclick="App.switchEodTab(\'present\')">Present (' + (eod.presentPatients || []).length + ')</button>' +
+        '<button class="tab-btn ' + (tab === 'absent' ? 'active' : '') + '" onclick="App.switchEodTab(\'absent\')">Absent (' + (eod.absentPatients || []).length + ')</button>' +
+      '</div>' +
+
+      '<div class="card"><div class="card-header"><h3 class="card-title">Patient List &amp; Outcomes (' + UI.esc(UI.date(eod.date)) + ')</h3>' +
+        '<span class="help-text">Tap a patient to open Profile, or mark Complete / Dropped</span></div>' +
+        '<div class="card-body" style="padding:0;">' + listHtml + '</div></div>';
+
+    UI.refreshIcons();
+  }
+
   document.addEventListener('DOMContentLoaded', init);
 
   return {
@@ -5320,6 +5609,12 @@ var App = (function () {
     submitCorrectAttendance: submitCorrectAttendance,
     openCloseDayModal: openCloseDayModal,
     submitCloseDay: submitCloseDay,
+    loadEndOfDay: loadEndOfDay,
+    onEodDateChange: onEodDateChange,
+    switchEodTab: switchEodTab,
+    updateEodCutoff: updateEodCutoff,
+    runAutoCloseNow: runAutoCloseNow,
+    updatePatientOutcome: updatePatientOutcome,
     openWalkInModal: openWalkInModal,
     switchWalkInTab: switchWalkInTab,
     searchWalkInPatient: searchWalkInPatient,
