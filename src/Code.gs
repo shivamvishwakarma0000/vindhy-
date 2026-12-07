@@ -572,7 +572,7 @@ function apiGetAuditLogs(limit) {
  * Optional Gemini AI endpoint powered by owner's free Google AI Studio key stored server-side.
  * Grounded strictly on live clinic facts passed in clinicContext + server stats.
  */
-function apiAskGeminiAi(query, clinicContext) {
+function apiAskGeminiAi(query, clinicContext, chatHistory) {
   return executeApi_('app.bootstrap', function () {
     var cleanQuery = String(query || '').trim();
     if (!cleanQuery) throw new Error('Please enter or speak a question for Vindhy AI.');
@@ -593,45 +593,49 @@ function apiAskGeminiAi(query, clinicContext) {
 
     var systemPrompt = [
       'You are Vindhy AI Assistant for ' + CONFIG.CLINIC_NAME + '.',
-      'Answer with complete accuracy including every minute detail requested (exact present/absent counts, dates, arrival times, payment modes UPI/Cash/Card, dues, advance, clinical/progress notes, and packages).',
-      'Reply clearly in plain helpful English (or match Hindi/Hinglish if the user writes/speaks it). Keep bullet points clean and scannable.',
-      'Use ONLY the clinic live data JSON below. Never guess or invent patients, dates, numbers, or notes not present in the JSON.',
-      'Format currency in INR (₹) and dates in DD/MM/YYYY.',
+      'You can answer ANY minute operational, patient, attendance, appointment, payment mode, package, discount, clinical note, or comparative question.',
+      'Be accurate, concise, well-structured (use short bullets/bold where helpful), and reply in the user\'s language/style (English, Hindi, or Hinglish).',
+      'Rules: Use ONLY facts present in Clinic Live Data JSON below. Cite exact Patient ID, Name, Dates in DD/MM/YYYY, Amounts in INR (₹), and Payment Modes when relevant. If a record does not exist, clearly say so without guessing.',
       'Clinic Live Data JSON:',
       JSON.stringify(clinicContext || {})
     ].join('\n');
 
-    var models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    var parsed = null;
-    var lastErr = '';
-    for (var m = 0; m < models.length; m++) {
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + models[m] + ':generateContent?key=' + encodeURIComponent(apiKey);
-      var resp = UrlFetchApp.fetch(url, {
-        method: 'post',
-        contentType: 'application/json',
-        muteHttpExceptions: true,
-        payload: JSON.stringify({
-          contents: [{
-            role: 'user',
-            parts: [{ text: systemPrompt + '\n\nUser Question: ' + cleanQuery }]
-          }],
-          generationConfig: {
-            temperature: 0.15,
-            maxOutputTokens: 1200
-          }
-        })
-      });
-      var code = resp.getResponseCode();
-      var bodyText = resp.getContentText() || '{}';
-      try { parsed = JSON.parse(bodyText); } catch (je) { parsed = {}; }
-      if (code >= 200 && code < 300) {
-        lastErr = '';
-        break;
+    var contents = [];
+    if (Array.isArray(chatHistory)) {
+      for (var i = 0; i < chatHistory.length; i++) {
+        var turn = chatHistory[i];
+        if (!turn || !turn.text) continue;
+        contents.push({
+          role: turn.role === 'model' ? 'model' : 'user',
+          parts: [{ text: String(turn.text).slice(0, 1500) }]
+        });
       }
-      lastErr = (parsed && parsed.error && parsed.error.message) ? parsed.error.message : ('Gemini HTTP ' + code);
     }
-    if (lastErr) {
-      throw new Error('Gemini API error: ' + lastErr);
+    contents.push({
+      role: 'user',
+      parts: [{ text: systemPrompt + '\n\nCurrent User Question: ' + cleanQuery }]
+    });
+
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+    var resp = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        contents: contents,
+        generationConfig: {
+          temperature: 0.15,
+          maxOutputTokens: 1200
+        }
+      })
+    });
+
+    var code = resp.getResponseCode();
+    var bodyText = resp.getContentText() || '{}';
+    var parsed = JSON.parse(bodyText);
+    if (code < 200 || code >= 300) {
+      var errMsg = (parsed && parsed.error && parsed.error.message) ? parsed.error.message : ('Gemini HTTP ' + code);
+      throw new Error('Gemini API error: ' + errMsg);
     }
 
     var answerText = '';

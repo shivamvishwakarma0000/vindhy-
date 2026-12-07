@@ -219,6 +219,23 @@
     align-items: center;
     gap: 12px;
     min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .topbar-right .btn {
+    height: 36px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
   }
 
   .mobile-menu-btn {
@@ -252,32 +269,65 @@
 
   .topbar-search {
     position: relative;
-    flex: 1;
-    max-width: 380px;
+    flex: 1 1 320px;
+    max-width: 440px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
   }
 
   .topbar-search-input {
     width: 100%;
-    height: 38px;
-    padding: 0 40px 0 36px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
+    height: 40px;
+    padding: 0 76px 0 40px;
+    border: 1px solid #D5E0EC;
+    border-radius: 999px;
+    background: #F4F7FA;
     color: var(--text);
+    font-size: 13.5px;
     outline: none;
-    transition: border-color 0.15s ease, background 0.15s ease;
+    box-shadow: inset 0 1px 2px rgba(20, 43, 69, 0.04);
+    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
   }
 
-  .search-mic-btn {
+  .topbar-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .search-action-cluster {
     position: absolute;
-    right: 6px;
+    right: 5px;
     top: 50%;
     transform: translateY(-50%);
-    width: 28px;
-    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .search-clear-btn {
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     border: none;
-    background: #E8F6F5;
+    background: #E2E8F0;
+    color: var(--navy);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .search-clear-btn.visible { display: inline-flex; }
+  .search-clear-btn:hover { background: #CBD5E1; }
+  .search-clear-btn svg { width: 13px; height: 13px; }
+
+  .search-mic-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    background: #E4F5F4;
     color: var(--teal);
     display: inline-flex;
     align-items: center;
@@ -303,33 +353,65 @@
   .topbar-search-input:focus {
     background: var(--surface);
     border-color: var(--teal);
+    box-shadow: 0 0 0 3px rgba(22, 140, 137, 0.14), 0 4px 12px rgba(20, 43, 69, 0.06);
   }
 
   .topbar-search-icon {
     position: absolute;
-    left: 11px;
+    left: 14px;
     top: 50%;
     transform: translateY(-50%);
     width: 16px;
     height: 16px;
-    color: var(--text-muted);
+    color: var(--teal);
     pointer-events: none;
   }
 
   .search-dropdown {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 8px);
     left: 0;
     right: 0;
+    min-width: 100%;
     background: var(--surface);
     border: 1px solid #D5DEE8;
-    border-radius: 10px;
-    box-shadow: 0 12px 28px rgba(20, 43, 69, 0.14);
-    max-height: 62vh;
+    border-radius: 14px;
+    box-shadow: 0 18px 38px rgba(20, 43, 69, 0.16);
+    max-height: 64vh;
     overflow-y: auto;
     z-index: 80;
     display: none;
   }
+
+  .search-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #142B45, #168C89);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .search-ai-footer {
+    padding: 10px 14px;
+    background: #F4FAFC;
+    border-top: 1px solid #DCEBF0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--teal);
+    transition: background 0.15s ease;
+  }
+  .search-ai-footer:hover { background: #E7F5F7; }
 
   .search-dropdown.open { display: block; }
 
@@ -1242,22 +1324,25 @@
       height: auto;
       padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 12px;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 10px 8px;
     }
     .topbar-left { flex: 1; min-width: 0; }
-    .topbar-right { flex-shrink: 0; }
+    .topbar-right { flex-shrink: 0; gap: 6px; }
+    .topbar-right .btn { height: 34px; min-height: 34px; padding: 0 9px; }
     .user-pill { display: none !important; }
     .topbar-search {
       order: 3;
       flex: 0 0 100%;
       width: 100%;
       max-width: none;
+      margin: 2px 0 0;
     }
     .topbar-search-input {
       height: 42px;
       font-size: 15px;
+      border-radius: 14px;
       background: #F4F7FA;
-      border-color: #D7E0EA;
+      border-color: #D5E0EC;
     }
     .main-content { padding: 14px; }
     .card-header { padding: 14px 16px; }
@@ -1463,129 +1548,6 @@
     .tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .tabs::-webkit-scrollbar { display: none; }
   }
-
-  /* Patient Attendance Calendar */
-  .pt-cal-wrap {
-    padding: 14px 16px 16px;
-  }
-  .pt-cal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-  }
-  .pt-cal-month-nav {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .pt-cal-legend {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-bottom: 10px;
-  }
-  .pt-cal-dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    margin-right: 4px;
-    vertical-align: middle;
-  }
-  .pt-cal-weekdays {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
-    margin-bottom: 6px;
-    text-align: center;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-  }
-  .pt-cal-grid {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .pt-cal-empty {
-    min-height: 58px;
-    border-radius: 10px;
-    background: #F8FAFC;
-    border: 1px dashed #E2E8F0;
-  }
-  .pt-cal-cell {
-    min-height: 64px;
-    padding: 6px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
-    text-align: left;
-    min-width: 0;
-  }
-  .pt-cal-cell:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
-  .pt-cal-cell .day-num { font-size: 12.5px; font-weight: 700; color: var(--navy); display: flex; justify-content: space-between; align-items: center; gap: 2px; }
-  .pt-cal-cell .day-tag { font-size: 10.5px; font-weight: 700; padding: 2px 5px; border-radius: 5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pt-cal-cell .day-sub { font-size: 10px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pt-cal-present { background: #ECFDF5; border-color: #A7F3D0; }
-  .pt-cal-present .day-tag { background: #10B981; color: #fff; }
-  .pt-cal-absent { background: #FEF2F2; border-color: #FECACA; }
-  .pt-cal-absent .day-tag { background: #EF4444; color: #fff; }
-  .pt-cal-scheduled { background: #FFFBEB; border-color: #FDE68A; }
-  .pt-cal-scheduled .day-tag { background: #F59E0B; color: #fff; }
-  .pt-cal-cancelled { background: #F1F5F9; border-color: #CBD5E1; }
-  .pt-cal-cancelled .day-tag { background: #64748B; color: #fff; }
-  .pt-cal-today { box-shadow: inset 0 0 0 2px var(--teal); }
-  .pt-cal-selected { box-shadow: 0 0 0 2.5px var(--navy) !important; border-color: var(--navy) !important; }
-  .pt-cal-reg-dot { width: 6px; height: 6px; border-radius: 50%; background: #0EA5E9; flex-shrink: 0; }
-  .pt-cal-detail {
-    margin-top: 14px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: #F6FAFC;
-    border: 1px solid #D5E4EF;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .ai-date-chip-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    margin-top: 4px;
-  }
-  .ai-date-chip {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: #F8FAFC;
-  }
-  .ai-date-chip.present { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
-  .ai-date-chip.absent { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
-  @media (max-width: 560px) {
-    .pt-cal-wrap { padding: 10px; }
-    .pt-cal-weekdays, .pt-cal-grid { gap: 4px; }
-    .pt-cal-cell, .pt-cal-empty { min-height: 52px; padding: 4px; border-radius: 8px; }
-    .pt-cal-cell .day-num { font-size: 11.5px; }
-    .pt-cal-cell .day-tag { font-size: 9.5px; padding: 1px 4px; }
-    .pt-cal-cell .day-sub { font-size: 9px; }
-  }
 </style>
 
 </head>
@@ -1713,20 +1675,32 @@
             type="search"
             id="globalSearchInput"
             class="topbar-search-input"
-            placeholder="Search or speak name, phone, or ID..."
+            placeholder="Search or speak patient, phone, ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
           >
-          <button
-            type="button"
-            id="globalSearchMicBtn"
-            class="search-mic-btn"
-            onclick="App.toggleSearchVoice()"
-            title="Voice search patient by name, phone, or ID"
-            aria-label="Voice search patient"
-          >
-            <i data-lucide="mic"></i>
-          </button>
+          <div class="search-action-cluster">
+            <button
+              type="button"
+              id="globalSearchClearBtn"
+              class="search-clear-btn"
+              onclick="App.clearGlobalSearch()"
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              <i data-lucide="x"></i>
+            </button>
+            <button
+              type="button"
+              id="globalSearchMicBtn"
+              class="search-mic-btn"
+              onclick="App.toggleSearchVoice()"
+              title="Voice search patient or clinic query"
+              aria-label="Voice search"
+            >
+              <i data-lucide="mic"></i>
+            </button>
+          </div>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
         </div>
 
@@ -2749,32 +2723,10 @@ var ClinicAI = (function () {
     var cleaned = String(rawQuery || '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
-      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|why|which|whom|whose|many|much|often|is|are|was|were|be|been|being|has|have|had|did|does|done|do|will|would|could|should|can|you|he|she|it|they|them|him|his|her|their|its|my|our|your|the|a|an|for|of|to|in|on|at|by|with|and|or|from|than|also|only|just|please|ai|every|everything|minute|things|thing|full|entire|exact|status|dues|due|unpaid|balance|payment|payments|paid|pay|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|calendar|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|clinic|month|monthly|week|weekly|day|days|date|dates|visit|visits|visited|session|sessions|times|time|notes|note|treatment|diagnosis|plan|phone|mobile|number|age|address|package|packages|regularity|ka|ki|ke|ko|se|me|mein|par|pe|batao|dikhao|kya|hai|hain|tha|thi|the|aaj|kal|kitne|kitna|kitni|bar|aaya|aaye|aayi|kab)\b/g, ' ')
+      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|many|much|is|are|was|were|will|can|you|do|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|balance|payment|payments|paid|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     return cleaned;
-  }
-
-  function findPatientsInQuery(rawQuery) {
-    if (!Store.hasSnapshot()) return [];
-    var qRaw = String(rawQuery || '').trim();
-    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
-    if (idMatch) {
-      var idRes = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
-      if (idRes.items && idRes.items.length > 0) return idRes.items;
-    }
-    var cand = extractPatientCandidate(qRaw);
-    if (cand && cand.length >= 2) {
-      var direct = Store.searchPatients(cand, { page: 1, pageSize: 6 });
-      if (direct.items && direct.items.length > 0) return direct.items;
-      // Fallback: check individual 3+ char words if full cleaned phrase didn't match verbatim
-      var words = cand.split(/\s+/).filter(function (w) { return w.length >= 3; });
-      for (var i = 0; i < words.length; i++) {
-        var wordRes = Store.searchPatients(words[i], { page: 1, pageSize: 6 });
-        if (wordRes.items && wordRes.items.length > 0) return wordRes.items;
-      }
-    }
-    return [];
   }
 
   function analyzePatient(profile) {
@@ -2782,29 +2734,12 @@ var ClinicAI = (function () {
     var fin = profile.financialSummary;
     var ss = profile.sessionStats;
     var attHist = profile.attendanceHistory || [];
-    var presentDates = [];
-    var absentDates = [];
     var absCount = 0;
-    var presCount = 0;
     for (var i = 0; i < attHist.length; i++) {
-      var row = attHist[i];
-      if (row.Attendance_Status === 'Present') {
-        presCount++;
-        presentDates.push({
-          date: row.Visit_Date,
-          visitType: row.Visit_Type || '',
-          sessionNumber: row.Session_Number || '',
-          arrivalTime: row.Arrival_Time || '',
-          notes: row.Session_Notes || ''
-        });
-      } else if (row.Attendance_Status === 'Absent') {
-        absCount++;
-        absentDates.push({ date: row.Visit_Date, notes: row.Session_Notes || '' });
-      }
+      if (attHist[i].Attendance_Status === 'Absent') absCount++;
     }
-    var effectivePresent = Math.max(ss.completedSessions || 0, presCount);
-    var totalAttempts = effectivePresent + absCount;
-    var regularityPct = totalAttempts > 0 ? Math.round((effectivePresent / totalAttempts) * 100) : null;
+    var totalAttempts = ss.completedSessions + absCount;
+    var regularityPct = totalAttempts > 0 ? Math.round((ss.completedSessions / totalAttempts) * 100) : null;
     var latestNote = (profile.treatmentRecords && profile.treatmentRecords.length > 0) ? profile.treatmentRecords[0] : null;
     var activePkg = null;
     for (var k = 0; k < (profile.packages || []).length; k++) {
@@ -2813,51 +2748,31 @@ var ClinicAI = (function () {
         break;
       }
     }
-    var lastVisit = presentDates.length > 0 ? presentDates[0].date : (attHist.length > 0 ? attHist[0].Visit_Date : '');
-
-    var modeTotals = { UPI: 0, Cash: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
-    var recentPayments = [];
-    var payRows = profile.payments || [];
-    for (var p = 0; p < payRows.length; p++) {
-      var tx = payRows[p];
-      if (tx.Correction_Status === 'Voided') continue;
-      if (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit') {
-        var md = modeTotals.hasOwnProperty(tx.Payment_Mode) ? tx.Payment_Mode : 'Other';
-        modeTotals[md] = Math.round((modeTotals[md] + (Number(tx.Amount) || 0)) * 100) / 100;
-      }
-      if (recentPayments.length < 8) recentPayments.push(tx);
-    }
-
-    var scheduledApps = (profile.appointments || []).filter(function (ap) {
-      return ap.Appointment_Status === 'Scheduled';
-    });
+    var lastVisit = attHist.length > 0 ? attHist[0].Visit_Date : '';
 
     var lines = [];
-    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
-    lines.push('Total Present: ' + effectivePresent + ' day(s), Total Absent: ' + absCount + ' day(s)' + (regularityPct !== null ? ' (' + regularityPct + '% regularity)' : '') + '.');
+    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is currently ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
+    if (ss.completedSessions > 0) {
+      lines.push('Completed ' + ss.completedSessions + (ss.plannedSessions ? ' of ' + ss.plannedSessions : '') + ' sessions' + (regularityPct !== null ? ' with ' + regularityPct + '% attendance regularity' : '') + '.');
+    } else {
+      lines.push('No attended sessions recorded yet.');
+    }
     if (fin.outstandingDues > 0) {
       lines.push('Pending dues: ' + UI.money(fin.outstandingDues) + '.');
     } else if (fin.availableAdvance > 0) {
-      lines.push('Zero dues; available advance: ' + UI.money(fin.availableAdvance) + '.');
+      lines.push('No dues; available advance balance is ' + UI.money(fin.availableAdvance) + '.');
     } else {
-      lines.push('All charges settled with zero dues.');
+      lines.push('All charges are settled with zero dues.');
     }
     if (pt.Next_Followup_Date) {
-      lines.push('Next follow-up: ' + UI.date(pt.Next_Followup_Date) + '.');
+      lines.push('Next follow-up scheduled for ' + UI.date(pt.Next_Followup_Date) + '.');
     }
 
     return {
       type: 'patient',
-      needsExternalAi: true,
       patient: pt,
       profile: profile,
-      presentCount: effectivePresent,
       absentCount: absCount,
-      presentDates: presentDates,
-      absentDates: absentDates,
-      scheduledAppointments: scheduledApps,
-      modeTotals: modeTotals,
-      recentPayments: recentPayments,
       regularityPct: regularityPct,
       lastVisit: lastVisit,
       latestNote: latestNote,
@@ -2895,25 +2810,41 @@ var ClinicAI = (function () {
       }
     }
 
-    // 2. Patient lookup (ID, name, or phone anywhere in query)
-    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
-    var ptMatches = findPatientsInQuery(qRaw);
-    if (ptMatches.length > 0) {
-      var topProf = Store.getPatientProfile(ptMatches[0].Patient_ID);
-      if (topProf) {
-        var ptAnalysis = analyzePatient(topProf);
-        ptAnalysis.matches = ptMatches;
-        return ptAnalysis;
+    // 2. Check explicit VPH/ID code or phone digits or patient lookup
+    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
+    if (idMatch) {
+      var idSearch = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
+      if (idSearch.items.length > 0) {
+        var profById = Store.getPatientProfile(idSearch.items[0].Patient_ID);
+        if (profById) {
+          var resById = analyzePatient(profById);
+          resById.matches = idSearch.items;
+          return resById;
+        }
       }
     }
+
+    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
     var candidate = extractPatientCandidate(qRaw);
-    if (candidate && candidate.length >= 2 && !isTopicKeywordOnly) {
-      return {
-        type: 'text',
-        title: 'Patient / Query Notice',
-        needsExternalAi: true,
-        summaryText: 'No exact patient matched "' + candidate + '". Asking AI with full clinic context...'
-      };
+
+    if (candidate && candidate.length >= 2) {
+      var ptSearch = Store.searchPatients(candidate, { page: 1, pageSize: 6 });
+      if (ptSearch.items && ptSearch.items.length > 0) {
+        var topProf = Store.getPatientProfile(ptSearch.items[0].Patient_ID);
+        if (topProf) {
+          var ptAnalysis = analyzePatient(topProf);
+          ptAnalysis.matches = ptSearch.items;
+          return ptAnalysis;
+        }
+      }
+      if (!isTopicKeywordOnly) {
+        return {
+          type: 'text',
+          title: 'Patient / Query Notice',
+          needsExternalAi: true,
+          summaryText: 'No patient matched "' + candidate + '". Try searching by patient name, phone digits, or ID — or add a free Gemini API key in Settings for general AI conversation.'
+        };
+      }
     }
 
     // 3. Financial / Dues / UPI / Cash / N-Days questions
@@ -2945,7 +2876,6 @@ var ClinicAI = (function () {
         'Month (' + ms.month + ') total earning is ' + UI.money(ms.totalEarning) + '.';
       return {
         type: 'finance',
-        needsExternalAi: true,
         rangeLabel: rangeLabel,
         overview: ov,
         summaryText: summary
@@ -2961,7 +2891,6 @@ var ClinicAI = (function () {
         'Total collection: ' + UI.money(eod.financials.totalCollected) + ' (UPI: ' + UI.money(eod.financials.upi) + ', Cash: ' + UI.money(eod.financials.cash) + ').';
       return {
         type: 'day_summary',
-        needsExternalAi: true,
         eod: eod,
         summaryText: sumTxt
       };
@@ -2972,7 +2901,6 @@ var ClinicAI = (function () {
       var fu = Store.getFollowupsDashboard(snap.today);
       return {
         type: 'followups',
-        needsExternalAi: true,
         followups: fu,
         summaryText: 'Follow-ups status: ' + fu.today.length + ' today, ' + fu.tomorrow.length + ' tomorrow, ' +
           fu.upcoming.length + ' upcoming, ' + fu.overdue.length + ' overdue, and ' + fu.noRecentVisits.length + ' with no recent visits.'
@@ -2991,7 +2919,6 @@ var ClinicAI = (function () {
       }
       return {
         type: 'outcomes',
-        needsExternalAi: true,
         total: snap.patients.length,
         active: active,
         completed: completed,
@@ -3028,60 +2955,145 @@ var ClinicAI = (function () {
     var ov10 = Store.getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
     var fu = Store.getFollowupsDashboard(snap.today);
 
-    // Compact roster of ALL patients with exact attendance & financial counts
-    var allRoster = snap.patients.slice(0, 150).map(function (pt) {
-      var pr = Store.getPatientProfile(pt.Patient_ID);
-      var pres = 0, abs = 0;
-      if (pr && pr.attendanceHistory) {
-        for (var i = 0; i < pr.attendanceHistory.length; i++) {
-          if (pr.attendanceHistory[i].Attendance_Status === 'Present') pres++;
-          else if (pr.attendanceHistory[i].Attendance_Status === 'Absent') abs++;
-        }
+    var nameById = {};
+    for (var i = 0; i < snap.patients.length; i++) {
+      nameById[snap.patients[i].Patient_ID] = snap.patients[i].Patient_Name;
+    }
+
+    // Build compact dues & advance maps in one linear scan
+    var duesMap = {};
+    for (var c = 0; c < snap.charges.length; c++) {
+      var ch = snap.charges[c];
+      if (ch.Charge_Status !== 'Cancelled') {
+        duesMap[ch.Patient_ID] = (duesMap[ch.Patient_ID] || 0) + Number(ch.Remaining_Due || 0);
       }
+    }
+
+    var allPatients = snap.patients.slice(0, 350).map(function (pt) {
       return {
         id: pt.Patient_ID,
         name: pt.Patient_Name,
         phone: pt.Phone_Number || '',
-        status: pt.Patient_Status,
         age: pt.Age || '',
         gender: pt.Gender || '',
-        reason: pt.Primary_Reason || '',
-        feeType: pt.Fee_Type,
-        agreedFee: pt.Agreed_Fee,
-        regDate: pt.Registration_Date,
+        status: pt.Patient_Status || 'Active',
+        regDate: pt.Registration_Date || '',
         firstVisit: pt.First_Visit_Date || '',
+        reason: pt.Primary_Reason || '',
+        diagnosis: (pt.Diagnosis && pt.Diagnosis !== '[Restricted]') ? pt.Diagnosis : '',
+        feeType: pt.Fee_Type || '',
+        fee: Number(pt.Agreed_Fee || 0),
+        plannedSessions: pt.Total_Planned_Sessions || '',
         nextFollowup: pt.Next_Followup_Date || '',
-        presentDays: Math.max((pr && pr.sessionStats ? pr.sessionStats.completedSessions : 0), pres),
-        absentDays: abs,
-        dues: pr && pr.financialSummary ? pr.financialSummary.outstandingDues : 0,
-        advance: pr && pr.financialSummary ? pr.financialSummary.availableAdvance : 0,
-        totalPaid: pr && pr.financialSummary ? (pr.financialSummary.totalDirectPayments + pr.financialSummary.totalAdvanceDeposits) : 0
+        dues: Math.round((duesMap[pt.Patient_ID] || 0) * 100) / 100
       };
     });
 
-    // Deep minute history for any patient matched in the query (up to 3)
-    var matchedItems = findPatientsInQuery(rawQuery).slice(0, 3);
-    var focusedPatients = matchedItems.map(function (m) {
-      var fullProf = Store.getPatientProfile(m.Patient_ID);
-      if (!fullProf) return m;
-      var analysis = analyzePatient(fullProf);
+    var recentAttendance = snap.attendance.slice(-120).reverse().map(function (a) {
       return {
-        patient: fullProf.patient,
-        classification: fullProf.classification,
-        sessionStats: fullProf.sessionStats,
-        presentCount: analysis.presentCount,
-        absentCount: analysis.absentCount,
-        regularityPct: analysis.regularityPct,
-        financialSummary: fullProf.financialSummary,
-        paymentModeTotals: analysis.modeTotals,
-        attendanceHistory: fullProf.attendanceHistory || [],
-        appointments: fullProf.appointments || [],
-        payments: (fullProf.payments || []).slice(0, 30),
-        charges: (fullProf.charges || []).slice(0, 30),
-        packages: fullProf.packages || [],
-        treatmentRecords: (fullProf.treatmentRecords || []).slice(0, 15)
+        date: a.Visit_Date,
+        ptId: a.Patient_ID,
+        name: nameById[a.Patient_ID] || '',
+        status: a.Attendance_Status,
+        visitType: a.Visit_Type,
+        sessionNo: a.Session_Number || '',
+        time: a.Arrival_Time || '',
+        notes: (a.Session_Notes && a.Session_Notes !== '[Restricted]') ? a.Session_Notes : ''
       };
     });
+
+    var recentAppointments = snap.appointments.slice(-100).reverse().map(function (ap) {
+      return {
+        id: ap.Appointment_ID,
+        date: ap.Appointment_Date,
+        ptId: ap.Patient_ID,
+        name: nameById[ap.Patient_ID] || '',
+        type: ap.Appointment_Type,
+        status: ap.Appointment_Status,
+        notes: ap.Notes || ''
+      };
+    });
+
+    var recentPayments = snap.payments.filter(function (tx) {
+      return tx.Correction_Status !== 'Voided';
+    }).slice(-120).reverse().map(function (tx) {
+      return {
+        txId: tx.Transaction_ID,
+        date: tx.Transaction_Date,
+        ptId: tx.Patient_ID,
+        name: nameById[tx.Patient_ID] || '',
+        type: tx.Transaction_Type,
+        amt: Number(tx.Amount || 0),
+        mode: tx.Payment_Mode || '',
+        notes: tx.Notes || ''
+      };
+    });
+
+    var recentCharges = snap.charges.filter(function (ch) {
+      return ch.Charge_Status !== 'Cancelled';
+    }).slice(-100).reverse().map(function (ch) {
+      return {
+        chgId: ch.Charge_ID,
+        date: ch.Charge_Date,
+        ptId: ch.Patient_ID,
+        name: nameById[ch.Patient_ID] || '',
+        type: ch.Charge_Type,
+        net: Number(ch.Net_Amount || 0),
+        discount: Number(ch.Discount || 0),
+        paid: Number(ch.Amount_Paid || 0),
+        due: Number(ch.Remaining_Due || 0),
+        status: ch.Charge_Status,
+        desc: ch.Description || ''
+      };
+    });
+
+    var packages = (snap.packages || []).slice(-80).reverse().map(function (pk) {
+      return {
+        pkgId: pk.Package_ID,
+        ptId: pk.Patient_ID,
+        name: nameById[pk.Patient_ID] || '',
+        pkgName: pk.Package_Name,
+        total: Number(pk.Total_Sessions || 0),
+        used: Number(pk.Sessions_Used || 0),
+        rem: Number(pk.Sessions_Remaining || 0),
+        status: pk.Package_Status,
+        expiry: pk.Expiry_Date || ''
+      };
+    });
+
+    var recentTreatmentRecords = (snap.treatmentRecords || []).slice(-60).reverse().map(function (tr) {
+      return {
+        date: tr.Record_Date,
+        ptId: tr.Patient_ID,
+        name: nameById[tr.Patient_ID] || '',
+        treated: (tr.Treatment_Provided && tr.Treatment_Provided !== '[Restricted]') ? tr.Treatment_Provided : '',
+        progress: (tr.Progress_Notes && tr.Progress_Notes !== '[Restricted]') ? tr.Progress_Notes : '',
+        painScore: tr.Pain_Score || ''
+      };
+    });
+
+    // Deep full profile for any patient tokens mentioned in query
+    var cand = extractPatientCandidate(rawQuery);
+    var idHit = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(String(rawQuery || ''));
+    var deepSearchQuery = idHit ? idHit[1] : cand;
+    var matchedProfiles = [];
+    if (deepSearchQuery && deepSearchQuery.length >= 2) {
+      var found = Store.searchPatients(deepSearchQuery, { page: 1, pageSize: 4 }).items;
+      for (var m = 0; m < found.length; m++) {
+        var prof = Store.getPatientProfile(found[m].Patient_ID);
+        if (prof) {
+          matchedProfiles.push({
+            patient: prof.patient,
+            sessionStats: prof.sessionStats,
+            financialSummary: prof.financialSummary,
+            attendanceHistory: (prof.attendanceHistory || []).slice(0, 25),
+            payments: (prof.payments || []).slice(0, 25),
+            charges: (prof.charges || []).slice(0, 25),
+            treatmentRecords: (prof.treatmentRecords || []).slice(0, 15)
+          });
+        }
+      }
+    }
 
     return {
       today: snap.today,
@@ -3090,12 +3102,10 @@ var ClinicAI = (function () {
       activePatients: dash.activePatients,
       todayStats: eod.counts,
       todayCollection: eod.financials,
-      todayPatients: eod.allDayPatients,
       last10DaysEarning: ov10.periodSummary,
       monthEarning: ov10.monthSummary,
       totalOutstandingDues: ov10.totals.totalOutstandingDues,
-      topDuesPatients: (ov10.duesList || []).slice(0, 15),
-      recentTransactions: (ov10.recentTransactions || []).slice(0, 25),
+      topDuesPatients: (ov10.duesList || []).slice(0, 12),
       followupsCounts: {
         today: fu.today.length,
         tomorrow: fu.tomorrow.length,
@@ -3103,10 +3113,14 @@ var ClinicAI = (function () {
         overdue: fu.overdue.length,
         noRecentVisits: fu.noRecentVisits.length
       },
-      tomorrowFollowups: fu.tomorrow.slice(0, 15),
-      overdueFollowups: fu.overdue.slice(0, 15),
-      allPatientsRoster: allRoster,
-      focusedPatients: focusedPatients
+      allPatients: allPatients,
+      recentAttendance: recentAttendance,
+      recentAppointments: recentAppointments,
+      recentPayments: recentPayments,
+      recentCharges: recentCharges,
+      packages: packages,
+      recentTreatmentRecords: recentTreatmentRecords,
+      matchedProfiles: matchedProfiles
     };
   }
 
@@ -3151,8 +3165,6 @@ var App = (function () {
     dbStatus: null,
     selectedPatientId: '',
     profileTab: 'overview',
-    profileCalMonth: '',
-    profileCalSelectedDate: '',
     followupTab: 'today',
     paymentsTab: 'dues',
     reportsTab: 'daily',
@@ -3797,15 +3809,29 @@ var App = (function () {
     var dropdown = document.getElementById('globalSearchDropdown');
     var timer = null;
 
+    function patientInitials(name) {
+      var parts = String(name || 'P').trim().split(/\s+/);
+      return ((parts[0] ? parts[0][0] : '') + (parts[1] ? parts[1][0] : '')).toUpperCase() || 'P';
+    }
+
     function renderSearchRes(res, q) {
+      var askAiFooter = '<div class="search-ai-footer" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askAi(\'' + UI.esc(q.replace(/'/g, '')) + '\')">' +
+        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask Vindhy AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
+        '<span>Ask AI →</span>' +
+      '</div>';
+
       if (!res.items || res.items.length === 0) {
         dropdown.innerHTML =
           '<div style="padding:18px 14px;text-align:center;">' +
             '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No patient found for "' + UI.esc(q) + '"</div>' +
-            '<div class="help-text" style="margin-bottom:10px;">Check spelling or phone digits, or register a new patient.</div>' +
-            '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'register\')">+ Register New Patient</button>' +
+            '<div class="help-text" style="margin-bottom:10px;">Ask AI to analyze any clinic question, or register a new patient.</div>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askAi(\'' + UI.esc(q.replace(/'/g, '')) + '\')"><i data-lucide="sparkles"></i> Ask AI</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'register\')">+ Register Patient</button>' +
+            '</div>' +
           '</div>';
         dropdown.classList.add('open');
+        UI.refreshIcons();
         return;
       }
       dropdown.innerHTML =
@@ -3814,29 +3840,34 @@ var App = (function () {
           var callHref = UI.phoneHref(pt.Phone_Number);
           return (
             '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
-              '<div style="min-width:0;">' +
-                '<div class="search-result-title">' +
-                  '<span>' + UI.esc(pt.Patient_Name) + '</span>' +
-                  '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
-                '</div>' +
-                '<div class="search-result-meta">' +
-                  UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
+              '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+                '<div class="search-avatar">' + UI.esc(patientInitials(pt.Patient_Name)) + '</div>' +
+                '<div style="min-width:0;">' +
+                  '<div class="search-result-title">' +
+                    '<span>' + UI.esc(pt.Patient_Name) + '</span>' +
+                    '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
+                  '</div>' +
+                  '<div class="search-result-meta">' +
+                    UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
+                  '</div>' +
                 '</div>' +
               '</div>' +
-              '<div class="search-result-right" style="gap:6px;flex-direction:row;align-items:center;">' +
-                (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;padding:0 9px;text-decoration:none;" title="Call ' + UI.esc(pt.Phone_Number) + '"><i data-lucide="phone"></i> Call</a>' : '') +
+              '<div class="search-result-right" style="gap:6px;flex-direction:row;align-items:center;flex-shrink:0;">' +
+                (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;" title="Call ' + UI.esc(pt.Phone_Number) + '"><i data-lucide="phone"></i> Call</a>' : '') +
+                '<button type="button" onclick="event.stopPropagation();document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askAi(\'Full analysis of ' + UI.esc(pt.Patient_ID) + '\')" class="btn btn-secondary btn-sm" style="height:28px;min-height:28px;padding:0 8px;" title="AI Analysis"><i data-lucide="sparkles"></i></button>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">' +
                   (Number(pt.Outstanding_Dues) > 0
                     ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>'
                     : (Number(pt.Available_Advance) > 0
                       ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>'
                       : UI.statusBadge(pt.Patient_Status))) +
-                  '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open Profile →</span>' +
+                  '<span style="font-size:11px;color:var(--teal);font-weight:600;">Profile →</span>' +
                 '</div>' +
               '</div>' +
             '</div>'
           );
-        }).join('');
+        }).join('') +
+        askAiFooter;
       dropdown.classList.add('open');
       UI.refreshIcons();
     }
@@ -3844,6 +3875,8 @@ var App = (function () {
     input.addEventListener('input', function () {
       clearTimeout(timer);
       var q = input.value.trim();
+      var clearBtn = document.getElementById('globalSearchClearBtn');
+      if (clearBtn) clearBtn.classList.toggle('visible', q.length > 0);
       if (q.length < 2) {
         dropdown.classList.remove('open');
         dropdown.innerHTML = '';
@@ -3861,6 +3894,26 @@ var App = (function () {
       }, 220);
     });
 
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        var q = input.value.trim();
+        if (!q) return;
+        if (Store.hasSnapshot()) {
+          var hit = Store.searchPatients(q, { page: 1, pageSize: 2 });
+          if (hit.items && hit.items.length === 1) {
+            e.preventDefault();
+            selectGlobalPatient(hit.items[0].Patient_ID);
+            return;
+          }
+          if (!hit.items || hit.items.length === 0) {
+            e.preventDefault();
+            dropdown.classList.remove('open');
+            askAi(q);
+          }
+        }
+      }
+    });
+
     document.addEventListener('click', function (e) {
       if (!e.target.closest('.topbar-search')) {
         dropdown.classList.remove('open');
@@ -3868,9 +3921,20 @@ var App = (function () {
     });
   }
 
+  function clearGlobalSearch() {
+    var input = document.getElementById('globalSearchInput');
+    var dropdown = document.getElementById('globalSearchDropdown');
+    var clearBtn = document.getElementById('globalSearchClearBtn');
+    if (input) { input.value = ''; input.focus(); }
+    if (clearBtn) clearBtn.classList.remove('visible');
+    if (dropdown) { dropdown.classList.remove('open'); dropdown.innerHTML = ''; }
+  }
+
   function selectGlobalPatient(patientId) {
     document.getElementById('globalSearchDropdown').classList.remove('open');
     document.getElementById('globalSearchInput').value = '';
+    var clearBtn = document.getElementById('globalSearchClearBtn');
+    if (clearBtn) clearBtn.classList.remove('visible');
     openProfile(patientId);
   }
 
@@ -4149,7 +4213,6 @@ var App = (function () {
             '<td>' + UI.statusBadge(pt.Patient_Status) + '</td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
-              '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')" title="Attendance Calendar">Calendar</button>' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div></td>' +
@@ -4172,9 +4235,8 @@ var App = (function () {
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
             '</div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<div style="display:flex;gap:8px;">' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
-              '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')">Calendar</button>' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div>' +
@@ -4375,10 +4437,6 @@ var App = (function () {
 
   /* ================== 4. PATIENT PROFILE ================== */
   function openProfile(patientId, tab) {
-    if (state.selectedPatientId !== patientId) {
-      state.profileCalMonth = '';
-      state.profileCalSelectedDate = '';
-    }
     state.selectedPatientId = patientId;
     if (tab) state.profileTab = tab;
     state.page = 'profile';
@@ -4391,183 +4449,6 @@ var App = (function () {
     callApi('apiGetPatientProfile', patientId).then(renderPatientProfile);
   }
 
-  function shiftMonthKey(ym, delta) {
-    var parts = String(ym || state.currentMonth || '2026-12').split('-').map(Number);
-    var d = new Date(Date.UTC(parts[0], parts[1] - 1 + delta, 15, 12, 0, 0));
-    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
-  }
-
-  function formatMonthLabel(ym) {
-    var parts = String(ym || '2026-12').split('-').map(Number);
-    var names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    return (names[(parts[1] || 1) - 1] || ym) + ' ' + (parts[0] || '');
-  }
-
-  function shiftProfileCalMonth(delta) {
-    var cur = state.profileCalMonth || state.currentMonth || state.today.slice(0, 7);
-    state.profileCalMonth = shiftMonthKey(cur, delta);
-    state.profileCalSelectedDate = '';
-    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
-  }
-
-  function setProfileCalMonth(ym) {
-    if (!ym) return;
-    state.profileCalMonth = ym;
-    state.profileCalSelectedDate = '';
-    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
-  }
-
-  function selectProfileCalDate(dateStr) {
-    state.profileCalSelectedDate = dateStr || '';
-    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
-  }
-
-  function buildPatientAttendanceCalendarHtml(prof) {
-    var pt = prof.patient;
-    var attHist = prof.attendanceHistory || [];
-    var apps = prof.appointments || [];
-    var ym = state.profileCalMonth || state.currentMonth || (state.today ? state.today.slice(0, 7) : '2026-12');
-    var parts = ym.split('-').map(Number);
-    var year = parts[0], month = parts[1];
-    var daysInMonth = new Date(Date.UTC(year, month, 0, 12, 0, 0)).getUTCDate();
-    var firstDow = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0)).getUTCDay();
-
-    // Index records by YYYY-MM-DD (preferring latest Present/Absent over older Scheduled)
-    var dayAttMap = {};
-    var overallPres = 0, overallAbs = 0;
-    for (var i = 0; i < attHist.length; i++) {
-      var a = attHist[i];
-      if (a.Attendance_Status === 'Present') overallPres++;
-      else if (a.Attendance_Status === 'Absent') overallAbs++;
-      if (!dayAttMap[a.Visit_Date]) dayAttMap[a.Visit_Date] = [];
-      dayAttMap[a.Visit_Date].push(a);
-    }
-    var dayAppMap = {};
-    for (var j = 0; j < apps.length; j++) {
-      var ap = apps[j];
-      if (!dayAppMap[ap.Appointment_Date]) dayAppMap[ap.Appointment_Date] = [];
-      dayAppMap[ap.Appointment_Date].push(ap);
-    }
-
-    var monthPres = 0, monthAbs = 0, monthSched = 0;
-    var cellsHtml = '';
-    for (var blank = 0; blank < firstDow; blank++) {
-      cellsHtml += '<div class="pt-cal-empty"></div>';
-    }
-    for (var d = 1; d <= daysInMonth; d++) {
-      var iso = ym + '-' + String(d).padStart(2, '0');
-      var attList = dayAttMap[iso] || [];
-      var appList = dayAppMap[iso] || [];
-      var primaryAtt = attList[0] || null;
-      var activeApp = null;
-      for (var apIdx = 0; apIdx < appList.length; apIdx++) {
-        if (appList[apIdx].Appointment_Status === 'Scheduled') { activeApp = appList[apIdx]; break; }
-      }
-      if (!activeApp && appList.length > 0) activeApp = appList[0];
-
-      var cls = 'pt-cal-cell';
-      var tagHtml = '';
-      var subHtml = '';
-      if (primaryAtt && primaryAtt.Attendance_Status === 'Present') {
-        monthPres++;
-        cls += ' pt-cal-present';
-        tagHtml = '<div class="day-tag">✓ Present</div>';
-        subHtml = '<div class="day-sub">' + (primaryAtt.Session_Number ? '#' + primaryAtt.Session_Number : 'Visit') + (primaryAtt.Arrival_Time ? ' ' + UI.esc(primaryAtt.Arrival_Time.slice(0, 5)) : '') + '</div>';
-      } else if (primaryAtt && primaryAtt.Attendance_Status === 'Absent') {
-        monthAbs++;
-        cls += ' pt-cal-absent';
-        tagHtml = '<div class="day-tag">✗ Absent</div>';
-        subHtml = '<div class="day-sub">Missed</div>';
-      } else if (activeApp && activeApp.Appointment_Status === 'Scheduled') {
-        monthSched++;
-        cls += ' pt-cal-scheduled';
-        tagHtml = '<div class="day-tag">⏰ Follow-up</div>';
-        subHtml = '<div class="day-sub">Scheduled</div>';
-      } else if (activeApp && activeApp.Appointment_Status === 'Cancelled') {
-        cls += ' pt-cal-cancelled';
-        tagHtml = '<div class="day-tag">Cancelled</div>';
-      } else if (pt.Next_Followup_Date === iso) {
-        monthSched++;
-        cls += ' pt-cal-scheduled';
-        tagHtml = '<div class="day-tag">⏰ Follow-up</div>';
-      }
-
-      if (iso === state.today) cls += ' pt-cal-today';
-      if (iso === state.profileCalSelectedDate) cls += ' pt-cal-selected';
-      var isRegDay = pt.Registration_Date === iso;
-
-      cellsHtml += '<button type="button" class="' + cls + '" onclick="App.selectProfileCalDate(\'' + iso + '\')">' +
-        '<div class="day-num"><span>' + d + '</span>' + (isRegDay ? '<span class="pt-cal-reg-dot" title="Registration Date"></span>' : '') + '</div>' +
-        tagHtml + subHtml +
-      '</button>';
-    }
-
-    var selDate = state.profileCalSelectedDate || (state.today && state.today.slice(0, 7) === ym ? state.today : ym + '-01');
-    var selAtts = dayAttMap[selDate] || [];
-    var selApps = dayAppMap[selDate] || [];
-    var selPrimary = selAtts[0] || null;
-    var selSchedApp = null;
-    for (var sa = 0; sa < selApps.length; sa++) {
-      if (selApps[sa].Appointment_Status === 'Scheduled') { selSchedApp = selApps[sa]; break; }
-    }
-
-    var detailInfo = 'No visit recorded on ' + UI.date(selDate) + (pt.Registration_Date === selDate ? ' (Registered on this day)' : '') + '.';
-    if (selPrimary) {
-      detailInfo = '<strong>' + UI.esc(selPrimary.Attendance_Status) + '</strong>' +
-        (selPrimary.Visit_Type ? ' (' + UI.esc(selPrimary.Visit_Type) + ')' : '') +
-        (selPrimary.Session_Number ? ' • Session #' + selPrimary.Session_Number : '') +
-        (selPrimary.Arrival_Time ? ' • Arrival: ' + UI.esc(selPrimary.Arrival_Time) : '') +
-        (selPrimary.Session_Notes ? ' • Notes: ' + UI.esc(selPrimary.Session_Notes) : '');
-    } else if (selSchedApp) {
-      detailInfo = '<strong>Scheduled ' + UI.esc(selSchedApp.Appointment_Type || 'Follow-up') + '</strong>' +
-        (selSchedApp.Notes ? ' • ' + UI.esc(selSchedApp.Notes) : '');
-    }
-
-    var monthRegPct = (monthPres + monthAbs) > 0 ? Math.round((monthPres / (monthPres + monthAbs)) * 100) + '%' : '—';
-    var overallAttempts = overallPres + overallAbs;
-    var overallPct = overallAttempts > 0 ? Math.round((overallPres / overallAttempts) * 100) + '%' : '—';
-
-    return '<div class="card" style="margin-bottom:16px;">' +
-      '<div class="card-header">' +
-        '<h3 class="card-title"><i data-lucide="calendar-days" style="width:16px;height:16px;vertical-align:-2px;margin-right:6px;"></i>Attendance Calendar — ' + UI.esc(formatMonthLabel(ym)) + '</h3>' +
-        '<div class="pt-cal-month-nav">' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftProfileCalMonth(-1)">◀ Prev</button>' +
-          '<input type="month" class="input" style="width:150px;height:32px;" value="' + UI.esc(ym) + '" onchange="App.setProfileCalMonth(this.value)">' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftProfileCalMonth(1)">Next ▶</button>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.setProfileCalMonth(\'' + UI.esc(state.currentMonth || state.today.slice(0, 7)) + '\')">This Month</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="pt-cal-wrap">' +
-        '<div class="kpi-grid" style="margin-bottom:12px;">' +
-          '<div class="kpi-card accent-success"><div class="kpi-label">Present (This Month)</div><div class="kpi-value">' + monthPres + '</div><div class="kpi-sub">Total Present: ' + Math.max(overallPres, (prof.sessionStats && prof.sessionStats.completedSessions) || 0) + '</div></div>' +
-          '<div class="kpi-card accent-danger"><div class="kpi-label">Absent (This Month)</div><div class="kpi-value">' + monthAbs + '</div><div class="kpi-sub">Total Absent: ' + overallAbs + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Scheduled / Follow-up</div><div class="kpi-value">' + monthSched + '</div><div class="kpi-sub">' + (pt.Next_Followup_Date ? 'Next: ' + UI.date(pt.Next_Followup_Date) : 'None upcoming') + '</div></div>' +
-          '<div class="kpi-card accent-teal"><div class="kpi-label">Regularity (Month / All)</div><div class="kpi-value">' + monthRegPct + '</div><div class="kpi-sub">Overall: ' + overallPct + '</div></div>' +
-        '</div>' +
-        '<div class="pt-cal-legend">' +
-          '<span><span class="pt-cal-dot" style="background:#10B981;"></span>Present</span>' +
-          '<span><span class="pt-cal-dot" style="background:#EF4444;"></span>Absent</span>' +
-          '<span><span class="pt-cal-dot" style="background:#F59E0B;"></span>Scheduled / Follow-up</span>' +
-          '<span><span class="pt-cal-dot" style="background:#0EA5E9;"></span>Registered Date</span>' +
-        '</div>' +
-        '<div class="pt-cal-weekdays"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>' +
-        '<div class="pt-cal-grid">' + cellsHtml + '</div>' +
-        '<div class="pt-cal-detail">' +
-          '<div>' +
-            '<div style="font-weight:700;color:var(--navy);margin-bottom:2px;">Selected Date: ' + UI.esc(UI.date(selDate)) + '</div>' +
-            '<div class="help-text" style="color:var(--text);">' + detailInfo + '</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            (selPrimary
-              ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(selPrimary.Attendance_ID) + '\', \'' + UI.esc(selPrimary.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct Status</button>'
-              : '<button type="button" class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(selSchedApp ? selSchedApp.Appointment_ID : '') + '\', \'\', \'' + UI.esc(selDate) + '\', ' + (!selSchedApp ? 'true' : 'false') + ')">Mark Present</button>' +
-                '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(selSchedApp ? selSchedApp.Appointment_ID : '') + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(selDate) + '\')">Mark Absent</button>') +
-          '</div>' +
-        '</div>' +
-      '</div>' +
-    '</div>';
-  }
-
   function renderPatientProfile(prof) {
     state.activeProfileData = prof;
     var pt = prof.patient;
@@ -4577,7 +4458,7 @@ var App = (function () {
 
     var tabButtons = [
       { id: 'overview', label: 'Overview & Treatment' },
-      { id: 'attendance', label: 'Attendance Calendar (' + prof.attendanceHistory.length + ')' },
+      { id: 'attendance', label: 'Attendance (' + prof.attendanceHistory.length + ')' },
       { id: 'appointments', label: 'Appointments (' + (prof.appointments ? prof.appointments.length : 0) + ')' },
       { id: 'payments', label: 'Payments & Charges (' + prof.payments.length + ')' },
       { id: 'clinical', label: 'Treatment Records (' + prof.treatmentRecords.length + ')' }
@@ -4615,10 +4496,9 @@ var App = (function () {
           '</div></div>' +
         '</div>';
     } else if (state.profileTab === 'attendance') {
-      tabBody = buildPatientAttendanceCalendarHtml(prof) +
-        '<div class="card"><div class="card-header"><h3 class="card-title">Complete Attendance Log (' + prof.attendanceHistory.length + ')</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
+      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Attendance History</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
         (prof.attendanceHistory.length === 0
-          ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the calendar above.')
+          ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the button above.')
           : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
             prof.attendanceHistory.map(function (a) {
               return '<tr>' +
@@ -4748,7 +4628,6 @@ var App = (function () {
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
-            '<button class="btn btn-teal btn-sm" onclick="App.switchProfileTab(\'attendance\')"><i data-lucide="calendar-days"></i> Attendance Calendar</button>' +
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
             (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
@@ -6816,6 +6695,28 @@ var App = (function () {
     askAi(q);
   }
 
+  function buildAiChatHistory(maxTurns) {
+    var msgs = (state.aiMessages || []).slice(-(maxTurns || 6));
+    var out = [];
+    for (var i = 0; i < msgs.length; i++) {
+      var m = msgs[i];
+      if (m.role === 'user' && m.text) {
+        out.push({ role: 'user', text: m.text });
+      } else if (m.role === 'bot' && m.query !== 'overview') {
+        var txt = m.geminiAnswer || (m.reply && m.reply.summaryText) || '';
+        if (txt) out.push({ role: 'model', text: txt });
+      }
+    }
+    return out;
+  }
+
+  function formatAiMarkdownHtml(raw) {
+    var escaped = UI.esc(String(raw || ''));
+    return escaped
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/^\s*[-*]\s+/gm, '• ');
+  }
+
   function askAi(queryText, forceGemini) {
     var q = String(queryText || '').trim();
     if (!q) return;
@@ -6826,9 +6727,10 @@ var App = (function () {
       navigate(reply.page);
       return;
     }
+    var historyBefore = buildAiChatHistory(6);
     state.aiMessages.push({ role: 'user', text: q });
     var geminiActive = state.settings && state.settings.gemini_configured === 'true';
-    var shouldCallGemini = geminiActive && (forceGemini || reply.needsExternalAi);
+    var shouldCallGemini = geminiActive && (forceGemini || q.toLowerCase() !== 'overview');
     var botMsg = {
       role: 'bot',
       query: q,
@@ -6846,7 +6748,7 @@ var App = (function () {
     }
 
     if (shouldCallGemini) {
-      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, ClinicAI.buildPromptContext(q)]).then(function (res) {
+      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, ClinicAI.buildPromptContext(q), historyBefore]).then(function (res) {
         botMsg.geminiLoading = false;
         if (res && res.ok && res.data && res.data.answer) {
           botMsg.geminiAnswer = res.data.answer;
@@ -6874,7 +6776,7 @@ var App = (function () {
     msg.geminiLoading = true;
     msg.geminiError = '';
     renderAiAssistant();
-    callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query)]).then(function (res) {
+    callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query), buildAiChatHistory(4)]).then(function (res) {
       msg.geminiLoading = false;
       if (res && res.ok && res.data && res.data.answer) {
         msg.geminiAnswer = res.data.answer;
@@ -6941,43 +6843,28 @@ var App = (function () {
       return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
           '<div><strong style="font-size:15px;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span> ' +
           UI.statusBadge(pt.Patient_Status) + ' ' + UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
-          '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + (pt.Age ? ' • Age: ' + UI.esc(pt.Age) : '') + '</div></div>' +
+          '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + '</div></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             (callHref ? '<a href="' + UI.esc(callHref) + '" class="btn btn-success-outline btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')"><i data-lucide="calendar-days"></i> Calendar</button>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Open Profile</button>' +
             (fin.outstandingDues > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Collect Due</button>' : '') +
           '</div>' +
         '</div>' +
         '<div class="ai-analysis-grid">' +
-          '<div class="ai-stat-pill"><div class="lbl">Present / Absent</div><div class="val"><span style="color:var(--success);">' + (reply.presentCount !== undefined ? reply.presentCount : ss.completedSessions) + ' Present</span> / <span style="color:var(--danger);">' + reply.absentCount + ' Absent</span>' + (reply.regularityPct !== null ? ' (' + reply.regularityPct + '%)' : '') + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Total Paid (UPI/Cash)</div><div class="val mono">' + UI.money(fin.totalDirectPayments + fin.totalAdvanceDeposits) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Sessions / Regularity</div><div class="val">' + ss.completedSessions + (ss.plannedSessions ? '/' + ss.plannedSessions : '') + (reply.regularityPct !== null ? ' (' + reply.regularityPct + '%)' : '') + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Total Paid</div><div class="val mono">' + UI.money(fin.totalDirectPayments + fin.totalAdvanceDeposits) + '</div></div>' +
           '<div class="ai-stat-pill" style="' + (fin.outstandingDues > 0 ? 'background:#FEF6F6;border-color:#F4C4C4;' : '') + '"><div class="lbl">Pending Dues</div><div class="val mono" style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</div></div>' +
           '<div class="ai-stat-pill"><div class="lbl">Available Advance</div><div class="val mono" style="color:var(--teal);">' + UI.money(fin.availableAdvance) + '</div></div>' +
         '</div>' +
         '<div class="help-text">' +
           '<strong>Registered:</strong> ' + UI.esc(UI.date(pt.Registration_Date)) +
-          ' • <strong>First Visit:</strong> ' + UI.esc(pt.First_Visit_Date ? UI.date(pt.First_Visit_Date) : '—') +
           ' • <strong>Last Visit:</strong> ' + UI.esc(reply.lastVisit ? UI.date(reply.lastVisit) : 'Not visited yet') +
-          (ss.plannedSessions ? ' • <strong>Planned:</strong> ' + ss.completedSessions + '/' + ss.plannedSessions : '') +
+          ' • <strong>Absences:</strong> ' + reply.absentCount +
           (pt.Next_Followup_Date ? ' • <strong>Next Follow-up:</strong> ' + UI.esc(UI.date(pt.Next_Followup_Date)) : '') +
         '</div>' +
-        (reply.modeTotals ? '<div class="help-text" style="margin-top:4px;"><strong>Paid Breakdown:</strong> UPI ' + UI.money(reply.modeTotals.UPI || 0) + ' • Cash ' + UI.money(reply.modeTotals.Cash || 0) + ' • Card ' + UI.money(reply.modeTotals.Card || 0) + (reply.modeTotals['Bank Transfer'] ? ' • Bank ' + UI.money(reply.modeTotals['Bank Transfer']) : '') + ' • <strong>Total Billed:</strong> ' + UI.money(fin.totalCharges) + '</div>' : '') +
-        (reply.presentDates && reply.presentDates.length > 0 ? '<div style="margin-top:6px;"><span class="help-text"><strong>Present Dates (' + reply.presentDates.length + '):</strong></span><div class="ai-date-chip-row">' +
-          reply.presentDates.slice(0, 12).map(function (d) {
-            return '<span class="ai-date-chip present">' + UI.esc(UI.date(d.date)) + (d.sessionNumber ? ' #' + d.sessionNumber : '') + '</span>';
-          }).join('') +
-          (reply.presentDates.length > 12 ? '<span class="ai-date-chip">+' + (reply.presentDates.length - 12) + ' more</span>' : '') +
-        '</div></div>' : '') +
-        (reply.absentDates && reply.absentDates.length > 0 ? '<div style="margin-top:6px;"><span class="help-text"><strong>Absent Dates (' + reply.absentDates.length + '):</strong></span><div class="ai-date-chip-row">' +
-          reply.absentDates.slice(0, 10).map(function (d) {
-            return '<span class="ai-date-chip absent">' + UI.esc(UI.date(d.date)) + '</span>';
-          }).join('') +
-        '</div></div>' : '') +
         (pt.Diagnosis && pt.Diagnosis !== '[Restricted]' ? '<div style="margin-top:6px;"><strong>Diagnosis:</strong> ' + UI.esc(pt.Diagnosis) + '</div>' : '') +
-        (pt.Treatment_Plan && pt.Treatment_Plan !== '[Restricted]' ? '<div style="margin-top:3px;"><strong>Treatment Plan:</strong> ' + UI.esc(pt.Treatment_Plan) + '</div>' : '') +
         (reply.latestNote ? '<div style="margin-top:4px;"><strong>Latest Progress (' + UI.esc(UI.date(reply.latestNote.Record_Date)) + '):</strong> ' + UI.esc(reply.latestNote.Treatment_Provided || '') + (reply.latestNote.Progress_Notes ? ' — ' + UI.esc(reply.latestNote.Progress_Notes) : '') + '</div>' : '') +
-        (reply.activePkg ? '<div style="margin-top:4px;"><strong>Active Package:</strong> ' + UI.esc(reply.activePkg.Package_Name) + ' (' + reply.activePkg.Sessions_Remaining + ' left of ' + reply.activePkg.Total_Sessions + ')</div>' : '') +
+        (reply.activePkg ? '<div style="margin-top:4px;"><strong>Active Package:</strong> ' + UI.esc(reply.activePkg.Package_Name) + ' (' + reply.activePkg.Sessions_Remaining + ' left)</div>' : '') +
         (altMatches.length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><span class="help-text">Other matches (tap to analyze):</span><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
           altMatches.map(function (m) {
             return '<button type="button" class="chip-btn" onclick="App.askAi(\'' + UI.esc(m.Patient_ID) + '\')">' + UI.esc(m.Patient_Name) + ' (' + UI.esc(m.Patient_ID) + ')</button>';
@@ -7064,9 +6951,9 @@ var App = (function () {
       }
       var geminiHtml = '';
       if (m.geminiLoading) {
-        geminiHtml = '<div class="ai-gemini-box"><strong>Gemini AI:</strong> Thinking on live clinic data...</div>';
+        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI:</strong> Analyzing live clinic records...</div>';
       } else if (m.geminiAnswer) {
-        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI Insight:</strong>\n' + UI.esc(m.geminiAnswer) + '</div>';
+        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI Answer:</strong>\n' + formatAiMarkdownHtml(m.geminiAnswer) + '</div>';
       } else if (m.geminiError) {
         geminiHtml = '<div class="alert alert-warning" style="margin-top:8px;">' + UI.esc(m.geminiError) + '</div>';
       }
@@ -7142,6 +7029,7 @@ var App = (function () {
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
     runSetupOnly: runSetupOnly,
     selectGlobalPatient: selectGlobalPatient,
+    clearGlobalSearch: clearGlobalSearch,
     toggleSearchVoice: toggleSearchVoice,
     loadAiAssistant: loadAiAssistant,
     askAi: askAi,
@@ -7160,9 +7048,6 @@ var App = (function () {
     submitRegisterPatient: submitRegisterPatient,
     openProfile: openProfile,
     switchProfileTab: switchProfileTab,
-    shiftProfileCalMonth: shiftProfileCalMonth,
-    setProfileCalMonth: setProfileCalMonth,
-    selectProfileCalDate: selectProfileCalDate,
     exportPatientSummaryCsv: exportPatientSummaryCsv,
     openEditPatientModal: openEditPatientModal,
     saveEditedPatient: saveEditedPatient,

@@ -133,20 +133,32 @@
             type="search"
             id="globalSearchInput"
             class="topbar-search-input"
-            placeholder="Search or speak name, phone, or ID..."
+            placeholder="Search or speak patient, phone, ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
           >
-          <button
-            type="button"
-            id="globalSearchMicBtn"
-            class="search-mic-btn"
-            onclick="App.toggleSearchVoice()"
-            title="Voice search patient by name, phone, or ID"
-            aria-label="Voice search patient"
-          >
-            <i data-lucide="mic"></i>
-          </button>
+          <div class="search-action-cluster">
+            <button
+              type="button"
+              id="globalSearchClearBtn"
+              class="search-clear-btn"
+              onclick="App.clearGlobalSearch()"
+              title="Clear search"
+              aria-label="Clear search"
+            >
+              <i data-lucide="x"></i>
+            </button>
+            <button
+              type="button"
+              id="globalSearchMicBtn"
+              class="search-mic-btn"
+              onclick="App.toggleSearchVoice()"
+              title="Voice search patient or clinic query"
+              aria-label="Voice search"
+            >
+              <i data-lucide="mic"></i>
+            </button>
+          </div>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
         </div>
 

@@ -952,32 +952,10 @@ var ClinicAI = (function () {
     var cleaned = String(rawQuery || '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
-      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|why|which|whom|whose|many|much|often|is|are|was|were|be|been|being|has|have|had|did|does|done|do|will|would|could|should|can|you|he|she|it|they|them|him|his|her|their|its|my|our|your|the|a|an|for|of|to|in|on|at|by|with|and|or|from|than|also|only|just|please|ai|every|everything|minute|things|thing|full|entire|exact|status|dues|due|unpaid|balance|payment|payments|paid|pay|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|calendar|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|clinic|month|monthly|week|weekly|day|days|date|dates|visit|visits|visited|session|sessions|times|time|notes|note|treatment|diagnosis|plan|phone|mobile|number|age|address|package|packages|regularity|ka|ki|ke|ko|se|me|mein|par|pe|batao|dikhao|kya|hai|hain|tha|thi|the|aaj|kal|kitne|kitna|kitni|bar|aaya|aaye|aayi|kab)\b/g, ' ')
+      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|many|much|is|are|was|were|will|can|you|do|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|balance|payment|payments|paid|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     return cleaned;
-  }
-
-  function findPatientsInQuery(rawQuery) {
-    if (!Store.hasSnapshot()) return [];
-    var qRaw = String(rawQuery || '').trim();
-    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
-    if (idMatch) {
-      var idRes = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
-      if (idRes.items && idRes.items.length > 0) return idRes.items;
-    }
-    var cand = extractPatientCandidate(qRaw);
-    if (cand && cand.length >= 2) {
-      var direct = Store.searchPatients(cand, { page: 1, pageSize: 6 });
-      if (direct.items && direct.items.length > 0) return direct.items;
-      // Fallback: check individual 3+ char words if full cleaned phrase didn't match verbatim
-      var words = cand.split(/\s+/).filter(function (w) { return w.length >= 3; });
-      for (var i = 0; i < words.length; i++) {
-        var wordRes = Store.searchPatients(words[i], { page: 1, pageSize: 6 });
-        if (wordRes.items && wordRes.items.length > 0) return wordRes.items;
-      }
-    }
-    return [];
   }
 
   function analyzePatient(profile) {
@@ -985,29 +963,12 @@ var ClinicAI = (function () {
     var fin = profile.financialSummary;
     var ss = profile.sessionStats;
     var attHist = profile.attendanceHistory || [];
-    var presentDates = [];
-    var absentDates = [];
     var absCount = 0;
-    var presCount = 0;
     for (var i = 0; i < attHist.length; i++) {
-      var row = attHist[i];
-      if (row.Attendance_Status === 'Present') {
-        presCount++;
-        presentDates.push({
-          date: row.Visit_Date,
-          visitType: row.Visit_Type || '',
-          sessionNumber: row.Session_Number || '',
-          arrivalTime: row.Arrival_Time || '',
-          notes: row.Session_Notes || ''
-        });
-      } else if (row.Attendance_Status === 'Absent') {
-        absCount++;
-        absentDates.push({ date: row.Visit_Date, notes: row.Session_Notes || '' });
-      }
+      if (attHist[i].Attendance_Status === 'Absent') absCount++;
     }
-    var effectivePresent = Math.max(ss.completedSessions || 0, presCount);
-    var totalAttempts = effectivePresent + absCount;
-    var regularityPct = totalAttempts > 0 ? Math.round((effectivePresent / totalAttempts) * 100) : null;
+    var totalAttempts = ss.completedSessions + absCount;
+    var regularityPct = totalAttempts > 0 ? Math.round((ss.completedSessions / totalAttempts) * 100) : null;
     var latestNote = (profile.treatmentRecords && profile.treatmentRecords.length > 0) ? profile.treatmentRecords[0] : null;
     var activePkg = null;
     for (var k = 0; k < (profile.packages || []).length; k++) {
@@ -1016,51 +977,31 @@ var ClinicAI = (function () {
         break;
       }
     }
-    var lastVisit = presentDates.length > 0 ? presentDates[0].date : (attHist.length > 0 ? attHist[0].Visit_Date : '');
-
-    var modeTotals = { UPI: 0, Cash: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
-    var recentPayments = [];
-    var payRows = profile.payments || [];
-    for (var p = 0; p < payRows.length; p++) {
-      var tx = payRows[p];
-      if (tx.Correction_Status === 'Voided') continue;
-      if (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit') {
-        var md = modeTotals.hasOwnProperty(tx.Payment_Mode) ? tx.Payment_Mode : 'Other';
-        modeTotals[md] = Math.round((modeTotals[md] + (Number(tx.Amount) || 0)) * 100) / 100;
-      }
-      if (recentPayments.length < 8) recentPayments.push(tx);
-    }
-
-    var scheduledApps = (profile.appointments || []).filter(function (ap) {
-      return ap.Appointment_Status === 'Scheduled';
-    });
+    var lastVisit = attHist.length > 0 ? attHist[0].Visit_Date : '';
 
     var lines = [];
-    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
-    lines.push('Total Present: ' + effectivePresent + ' day(s), Total Absent: ' + absCount + ' day(s)' + (regularityPct !== null ? ' (' + regularityPct + '% regularity)' : '') + '.');
+    lines.push(pt.Patient_Name + ' (' + pt.Patient_ID + ') is currently ' + pt.Patient_Status + ' under a ' + pt.Fee_Type + ' plan (' + UI.money(pt.Agreed_Fee) + ').');
+    if (ss.completedSessions > 0) {
+      lines.push('Completed ' + ss.completedSessions + (ss.plannedSessions ? ' of ' + ss.plannedSessions : '') + ' sessions' + (regularityPct !== null ? ' with ' + regularityPct + '% attendance regularity' : '') + '.');
+    } else {
+      lines.push('No attended sessions recorded yet.');
+    }
     if (fin.outstandingDues > 0) {
       lines.push('Pending dues: ' + UI.money(fin.outstandingDues) + '.');
     } else if (fin.availableAdvance > 0) {
-      lines.push('Zero dues; available advance: ' + UI.money(fin.availableAdvance) + '.');
+      lines.push('No dues; available advance balance is ' + UI.money(fin.availableAdvance) + '.');
     } else {
-      lines.push('All charges settled with zero dues.');
+      lines.push('All charges are settled with zero dues.');
     }
     if (pt.Next_Followup_Date) {
-      lines.push('Next follow-up: ' + UI.date(pt.Next_Followup_Date) + '.');
+      lines.push('Next follow-up scheduled for ' + UI.date(pt.Next_Followup_Date) + '.');
     }
 
     return {
       type: 'patient',
-      needsExternalAi: true,
       patient: pt,
       profile: profile,
-      presentCount: effectivePresent,
       absentCount: absCount,
-      presentDates: presentDates,
-      absentDates: absentDates,
-      scheduledAppointments: scheduledApps,
-      modeTotals: modeTotals,
-      recentPayments: recentPayments,
       regularityPct: regularityPct,
       lastVisit: lastVisit,
       latestNote: latestNote,
@@ -1098,25 +1039,41 @@ var ClinicAI = (function () {
       }
     }
 
-    // 2. Patient lookup (ID, name, or phone anywhere in query)
-    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
-    var ptMatches = findPatientsInQuery(qRaw);
-    if (ptMatches.length > 0) {
-      var topProf = Store.getPatientProfile(ptMatches[0].Patient_ID);
-      if (topProf) {
-        var ptAnalysis = analyzePatient(topProf);
-        ptAnalysis.matches = ptMatches;
-        return ptAnalysis;
+    // 2. Check explicit VPH/ID code or phone digits or patient lookup
+    var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
+    if (idMatch) {
+      var idSearch = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
+      if (idSearch.items.length > 0) {
+        var profById = Store.getPatientProfile(idSearch.items[0].Patient_ID);
+        if (profById) {
+          var resById = analyzePatient(profById);
+          resById.matches = idSearch.items;
+          return resById;
+        }
       }
     }
+
+    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
     var candidate = extractPatientCandidate(qRaw);
-    if (candidate && candidate.length >= 2 && !isTopicKeywordOnly) {
-      return {
-        type: 'text',
-        title: 'Patient / Query Notice',
-        needsExternalAi: true,
-        summaryText: 'No exact patient matched "' + candidate + '". Asking AI with full clinic context...'
-      };
+
+    if (candidate && candidate.length >= 2) {
+      var ptSearch = Store.searchPatients(candidate, { page: 1, pageSize: 6 });
+      if (ptSearch.items && ptSearch.items.length > 0) {
+        var topProf = Store.getPatientProfile(ptSearch.items[0].Patient_ID);
+        if (topProf) {
+          var ptAnalysis = analyzePatient(topProf);
+          ptAnalysis.matches = ptSearch.items;
+          return ptAnalysis;
+        }
+      }
+      if (!isTopicKeywordOnly) {
+        return {
+          type: 'text',
+          title: 'Patient / Query Notice',
+          needsExternalAi: true,
+          summaryText: 'No patient matched "' + candidate + '". Try searching by patient name, phone digits, or ID — or add a free Gemini API key in Settings for general AI conversation.'
+        };
+      }
     }
 
     // 3. Financial / Dues / UPI / Cash / N-Days questions
@@ -1148,7 +1105,6 @@ var ClinicAI = (function () {
         'Month (' + ms.month + ') total earning is ' + UI.money(ms.totalEarning) + '.';
       return {
         type: 'finance',
-        needsExternalAi: true,
         rangeLabel: rangeLabel,
         overview: ov,
         summaryText: summary
@@ -1164,7 +1120,6 @@ var ClinicAI = (function () {
         'Total collection: ' + UI.money(eod.financials.totalCollected) + ' (UPI: ' + UI.money(eod.financials.upi) + ', Cash: ' + UI.money(eod.financials.cash) + ').';
       return {
         type: 'day_summary',
-        needsExternalAi: true,
         eod: eod,
         summaryText: sumTxt
       };
@@ -1175,7 +1130,6 @@ var ClinicAI = (function () {
       var fu = Store.getFollowupsDashboard(snap.today);
       return {
         type: 'followups',
-        needsExternalAi: true,
         followups: fu,
         summaryText: 'Follow-ups status: ' + fu.today.length + ' today, ' + fu.tomorrow.length + ' tomorrow, ' +
           fu.upcoming.length + ' upcoming, ' + fu.overdue.length + ' overdue, and ' + fu.noRecentVisits.length + ' with no recent visits.'
@@ -1194,7 +1148,6 @@ var ClinicAI = (function () {
       }
       return {
         type: 'outcomes',
-        needsExternalAi: true,
         total: snap.patients.length,
         active: active,
         completed: completed,
@@ -1231,60 +1184,145 @@ var ClinicAI = (function () {
     var ov10 = Store.getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
     var fu = Store.getFollowupsDashboard(snap.today);
 
-    // Compact roster of ALL patients with exact attendance & financial counts
-    var allRoster = snap.patients.slice(0, 150).map(function (pt) {
-      var pr = Store.getPatientProfile(pt.Patient_ID);
-      var pres = 0, abs = 0;
-      if (pr && pr.attendanceHistory) {
-        for (var i = 0; i < pr.attendanceHistory.length; i++) {
-          if (pr.attendanceHistory[i].Attendance_Status === 'Present') pres++;
-          else if (pr.attendanceHistory[i].Attendance_Status === 'Absent') abs++;
-        }
+    var nameById = {};
+    for (var i = 0; i < snap.patients.length; i++) {
+      nameById[snap.patients[i].Patient_ID] = snap.patients[i].Patient_Name;
+    }
+
+    // Build compact dues & advance maps in one linear scan
+    var duesMap = {};
+    for (var c = 0; c < snap.charges.length; c++) {
+      var ch = snap.charges[c];
+      if (ch.Charge_Status !== 'Cancelled') {
+        duesMap[ch.Patient_ID] = (duesMap[ch.Patient_ID] || 0) + Number(ch.Remaining_Due || 0);
       }
+    }
+
+    var allPatients = snap.patients.slice(0, 350).map(function (pt) {
       return {
         id: pt.Patient_ID,
         name: pt.Patient_Name,
         phone: pt.Phone_Number || '',
-        status: pt.Patient_Status,
         age: pt.Age || '',
         gender: pt.Gender || '',
-        reason: pt.Primary_Reason || '',
-        feeType: pt.Fee_Type,
-        agreedFee: pt.Agreed_Fee,
-        regDate: pt.Registration_Date,
+        status: pt.Patient_Status || 'Active',
+        regDate: pt.Registration_Date || '',
         firstVisit: pt.First_Visit_Date || '',
+        reason: pt.Primary_Reason || '',
+        diagnosis: (pt.Diagnosis && pt.Diagnosis !== '[Restricted]') ? pt.Diagnosis : '',
+        feeType: pt.Fee_Type || '',
+        fee: Number(pt.Agreed_Fee || 0),
+        plannedSessions: pt.Total_Planned_Sessions || '',
         nextFollowup: pt.Next_Followup_Date || '',
-        presentDays: Math.max((pr && pr.sessionStats ? pr.sessionStats.completedSessions : 0), pres),
-        absentDays: abs,
-        dues: pr && pr.financialSummary ? pr.financialSummary.outstandingDues : 0,
-        advance: pr && pr.financialSummary ? pr.financialSummary.availableAdvance : 0,
-        totalPaid: pr && pr.financialSummary ? (pr.financialSummary.totalDirectPayments + pr.financialSummary.totalAdvanceDeposits) : 0
+        dues: Math.round((duesMap[pt.Patient_ID] || 0) * 100) / 100
       };
     });
 
-    // Deep minute history for any patient matched in the query (up to 3)
-    var matchedItems = findPatientsInQuery(rawQuery).slice(0, 3);
-    var focusedPatients = matchedItems.map(function (m) {
-      var fullProf = Store.getPatientProfile(m.Patient_ID);
-      if (!fullProf) return m;
-      var analysis = analyzePatient(fullProf);
+    var recentAttendance = snap.attendance.slice(-120).reverse().map(function (a) {
       return {
-        patient: fullProf.patient,
-        classification: fullProf.classification,
-        sessionStats: fullProf.sessionStats,
-        presentCount: analysis.presentCount,
-        absentCount: analysis.absentCount,
-        regularityPct: analysis.regularityPct,
-        financialSummary: fullProf.financialSummary,
-        paymentModeTotals: analysis.modeTotals,
-        attendanceHistory: fullProf.attendanceHistory || [],
-        appointments: fullProf.appointments || [],
-        payments: (fullProf.payments || []).slice(0, 30),
-        charges: (fullProf.charges || []).slice(0, 30),
-        packages: fullProf.packages || [],
-        treatmentRecords: (fullProf.treatmentRecords || []).slice(0, 15)
+        date: a.Visit_Date,
+        ptId: a.Patient_ID,
+        name: nameById[a.Patient_ID] || '',
+        status: a.Attendance_Status,
+        visitType: a.Visit_Type,
+        sessionNo: a.Session_Number || '',
+        time: a.Arrival_Time || '',
+        notes: (a.Session_Notes && a.Session_Notes !== '[Restricted]') ? a.Session_Notes : ''
       };
     });
+
+    var recentAppointments = snap.appointments.slice(-100).reverse().map(function (ap) {
+      return {
+        id: ap.Appointment_ID,
+        date: ap.Appointment_Date,
+        ptId: ap.Patient_ID,
+        name: nameById[ap.Patient_ID] || '',
+        type: ap.Appointment_Type,
+        status: ap.Appointment_Status,
+        notes: ap.Notes || ''
+      };
+    });
+
+    var recentPayments = snap.payments.filter(function (tx) {
+      return tx.Correction_Status !== 'Voided';
+    }).slice(-120).reverse().map(function (tx) {
+      return {
+        txId: tx.Transaction_ID,
+        date: tx.Transaction_Date,
+        ptId: tx.Patient_ID,
+        name: nameById[tx.Patient_ID] || '',
+        type: tx.Transaction_Type,
+        amt: Number(tx.Amount || 0),
+        mode: tx.Payment_Mode || '',
+        notes: tx.Notes || ''
+      };
+    });
+
+    var recentCharges = snap.charges.filter(function (ch) {
+      return ch.Charge_Status !== 'Cancelled';
+    }).slice(-100).reverse().map(function (ch) {
+      return {
+        chgId: ch.Charge_ID,
+        date: ch.Charge_Date,
+        ptId: ch.Patient_ID,
+        name: nameById[ch.Patient_ID] || '',
+        type: ch.Charge_Type,
+        net: Number(ch.Net_Amount || 0),
+        discount: Number(ch.Discount || 0),
+        paid: Number(ch.Amount_Paid || 0),
+        due: Number(ch.Remaining_Due || 0),
+        status: ch.Charge_Status,
+        desc: ch.Description || ''
+      };
+    });
+
+    var packages = (snap.packages || []).slice(-80).reverse().map(function (pk) {
+      return {
+        pkgId: pk.Package_ID,
+        ptId: pk.Patient_ID,
+        name: nameById[pk.Patient_ID] || '',
+        pkgName: pk.Package_Name,
+        total: Number(pk.Total_Sessions || 0),
+        used: Number(pk.Sessions_Used || 0),
+        rem: Number(pk.Sessions_Remaining || 0),
+        status: pk.Package_Status,
+        expiry: pk.Expiry_Date || ''
+      };
+    });
+
+    var recentTreatmentRecords = (snap.treatmentRecords || []).slice(-60).reverse().map(function (tr) {
+      return {
+        date: tr.Record_Date,
+        ptId: tr.Patient_ID,
+        name: nameById[tr.Patient_ID] || '',
+        treated: (tr.Treatment_Provided && tr.Treatment_Provided !== '[Restricted]') ? tr.Treatment_Provided : '',
+        progress: (tr.Progress_Notes && tr.Progress_Notes !== '[Restricted]') ? tr.Progress_Notes : '',
+        painScore: tr.Pain_Score || ''
+      };
+    });
+
+    // Deep full profile for any patient tokens mentioned in query
+    var cand = extractPatientCandidate(rawQuery);
+    var idHit = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(String(rawQuery || ''));
+    var deepSearchQuery = idHit ? idHit[1] : cand;
+    var matchedProfiles = [];
+    if (deepSearchQuery && deepSearchQuery.length >= 2) {
+      var found = Store.searchPatients(deepSearchQuery, { page: 1, pageSize: 4 }).items;
+      for (var m = 0; m < found.length; m++) {
+        var prof = Store.getPatientProfile(found[m].Patient_ID);
+        if (prof) {
+          matchedProfiles.push({
+            patient: prof.patient,
+            sessionStats: prof.sessionStats,
+            financialSummary: prof.financialSummary,
+            attendanceHistory: (prof.attendanceHistory || []).slice(0, 25),
+            payments: (prof.payments || []).slice(0, 25),
+            charges: (prof.charges || []).slice(0, 25),
+            treatmentRecords: (prof.treatmentRecords || []).slice(0, 15)
+          });
+        }
+      }
+    }
 
     return {
       today: snap.today,
@@ -1293,12 +1331,10 @@ var ClinicAI = (function () {
       activePatients: dash.activePatients,
       todayStats: eod.counts,
       todayCollection: eod.financials,
-      todayPatients: eod.allDayPatients,
       last10DaysEarning: ov10.periodSummary,
       monthEarning: ov10.monthSummary,
       totalOutstandingDues: ov10.totals.totalOutstandingDues,
-      topDuesPatients: (ov10.duesList || []).slice(0, 15),
-      recentTransactions: (ov10.recentTransactions || []).slice(0, 25),
+      topDuesPatients: (ov10.duesList || []).slice(0, 12),
       followupsCounts: {
         today: fu.today.length,
         tomorrow: fu.tomorrow.length,
@@ -1306,10 +1342,14 @@ var ClinicAI = (function () {
         overdue: fu.overdue.length,
         noRecentVisits: fu.noRecentVisits.length
       },
-      tomorrowFollowups: fu.tomorrow.slice(0, 15),
-      overdueFollowups: fu.overdue.slice(0, 15),
-      allPatientsRoster: allRoster,
-      focusedPatients: focusedPatients
+      allPatients: allPatients,
+      recentAttendance: recentAttendance,
+      recentAppointments: recentAppointments,
+      recentPayments: recentPayments,
+      recentCharges: recentCharges,
+      packages: packages,
+      recentTreatmentRecords: recentTreatmentRecords,
+      matchedProfiles: matchedProfiles
     };
   }
 
