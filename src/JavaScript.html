@@ -31,6 +31,8 @@ var App = (function () {
     dbStatus: null,
     selectedPatientId: '',
     profileTab: 'overview',
+    profileCalMonth: '',
+    profileCalSelectedDate: '',
     followupTab: 'today',
     paymentsTab: 'dues',
     reportsTab: 'daily',
@@ -1027,6 +1029,7 @@ var App = (function () {
             '<td>' + UI.statusBadge(pt.Patient_Status) + '</td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')" title="Attendance Calendar">Calendar</button>' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div></td>' +
@@ -1049,8 +1052,9 @@ var App = (function () {
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
             '</div>' +
-            '<div style="display:flex;gap:8px;">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')">Calendar</button>' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div>' +
@@ -1251,6 +1255,10 @@ var App = (function () {
 
   /* ================== 4. PATIENT PROFILE ================== */
   function openProfile(patientId, tab) {
+    if (state.selectedPatientId !== patientId) {
+      state.profileCalMonth = '';
+      state.profileCalSelectedDate = '';
+    }
     state.selectedPatientId = patientId;
     if (tab) state.profileTab = tab;
     state.page = 'profile';
@@ -1263,6 +1271,183 @@ var App = (function () {
     callApi('apiGetPatientProfile', patientId).then(renderPatientProfile);
   }
 
+  function shiftMonthKey(ym, delta) {
+    var parts = String(ym || state.currentMonth || '2026-12').split('-').map(Number);
+    var d = new Date(Date.UTC(parts[0], parts[1] - 1 + delta, 15, 12, 0, 0));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+  }
+
+  function formatMonthLabel(ym) {
+    var parts = String(ym || '2026-12').split('-').map(Number);
+    var names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return (names[(parts[1] || 1) - 1] || ym) + ' ' + (parts[0] || '');
+  }
+
+  function shiftProfileCalMonth(delta) {
+    var cur = state.profileCalMonth || state.currentMonth || state.today.slice(0, 7);
+    state.profileCalMonth = shiftMonthKey(cur, delta);
+    state.profileCalSelectedDate = '';
+    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
+  }
+
+  function setProfileCalMonth(ym) {
+    if (!ym) return;
+    state.profileCalMonth = ym;
+    state.profileCalSelectedDate = '';
+    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
+  }
+
+  function selectProfileCalDate(dateStr) {
+    state.profileCalSelectedDate = dateStr || '';
+    if (state.activeProfileData) renderPatientProfile(state.activeProfileData);
+  }
+
+  function buildPatientAttendanceCalendarHtml(prof) {
+    var pt = prof.patient;
+    var attHist = prof.attendanceHistory || [];
+    var apps = prof.appointments || [];
+    var ym = state.profileCalMonth || state.currentMonth || (state.today ? state.today.slice(0, 7) : '2026-12');
+    var parts = ym.split('-').map(Number);
+    var year = parts[0], month = parts[1];
+    var daysInMonth = new Date(Date.UTC(year, month, 0, 12, 0, 0)).getUTCDate();
+    var firstDow = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0)).getUTCDay();
+
+    // Index records by YYYY-MM-DD (preferring latest Present/Absent over older Scheduled)
+    var dayAttMap = {};
+    var overallPres = 0, overallAbs = 0;
+    for (var i = 0; i < attHist.length; i++) {
+      var a = attHist[i];
+      if (a.Attendance_Status === 'Present') overallPres++;
+      else if (a.Attendance_Status === 'Absent') overallAbs++;
+      if (!dayAttMap[a.Visit_Date]) dayAttMap[a.Visit_Date] = [];
+      dayAttMap[a.Visit_Date].push(a);
+    }
+    var dayAppMap = {};
+    for (var j = 0; j < apps.length; j++) {
+      var ap = apps[j];
+      if (!dayAppMap[ap.Appointment_Date]) dayAppMap[ap.Appointment_Date] = [];
+      dayAppMap[ap.Appointment_Date].push(ap);
+    }
+
+    var monthPres = 0, monthAbs = 0, monthSched = 0;
+    var cellsHtml = '';
+    for (var blank = 0; blank < firstDow; blank++) {
+      cellsHtml += '<div class="pt-cal-empty"></div>';
+    }
+    for (var d = 1; d <= daysInMonth; d++) {
+      var iso = ym + '-' + String(d).padStart(2, '0');
+      var attList = dayAttMap[iso] || [];
+      var appList = dayAppMap[iso] || [];
+      var primaryAtt = attList[0] || null;
+      var activeApp = null;
+      for (var apIdx = 0; apIdx < appList.length; apIdx++) {
+        if (appList[apIdx].Appointment_Status === 'Scheduled') { activeApp = appList[apIdx]; break; }
+      }
+      if (!activeApp && appList.length > 0) activeApp = appList[0];
+
+      var cls = 'pt-cal-cell';
+      var tagHtml = '';
+      var subHtml = '';
+      if (primaryAtt && primaryAtt.Attendance_Status === 'Present') {
+        monthPres++;
+        cls += ' pt-cal-present';
+        tagHtml = '<div class="day-tag">✓ Present</div>';
+        subHtml = '<div class="day-sub">' + (primaryAtt.Session_Number ? '#' + primaryAtt.Session_Number : 'Visit') + (primaryAtt.Arrival_Time ? ' ' + UI.esc(primaryAtt.Arrival_Time.slice(0, 5)) : '') + '</div>';
+      } else if (primaryAtt && primaryAtt.Attendance_Status === 'Absent') {
+        monthAbs++;
+        cls += ' pt-cal-absent';
+        tagHtml = '<div class="day-tag">✗ Absent</div>';
+        subHtml = '<div class="day-sub">Missed</div>';
+      } else if (activeApp && activeApp.Appointment_Status === 'Scheduled') {
+        monthSched++;
+        cls += ' pt-cal-scheduled';
+        tagHtml = '<div class="day-tag">⏰ Follow-up</div>';
+        subHtml = '<div class="day-sub">Scheduled</div>';
+      } else if (activeApp && activeApp.Appointment_Status === 'Cancelled') {
+        cls += ' pt-cal-cancelled';
+        tagHtml = '<div class="day-tag">Cancelled</div>';
+      } else if (pt.Next_Followup_Date === iso) {
+        monthSched++;
+        cls += ' pt-cal-scheduled';
+        tagHtml = '<div class="day-tag">⏰ Follow-up</div>';
+      }
+
+      if (iso === state.today) cls += ' pt-cal-today';
+      if (iso === state.profileCalSelectedDate) cls += ' pt-cal-selected';
+      var isRegDay = pt.Registration_Date === iso;
+
+      cellsHtml += '<button type="button" class="' + cls + '" onclick="App.selectProfileCalDate(\'' + iso + '\')">' +
+        '<div class="day-num"><span>' + d + '</span>' + (isRegDay ? '<span class="pt-cal-reg-dot" title="Registration Date"></span>' : '') + '</div>' +
+        tagHtml + subHtml +
+      '</button>';
+    }
+
+    var selDate = state.profileCalSelectedDate || (state.today && state.today.slice(0, 7) === ym ? state.today : ym + '-01');
+    var selAtts = dayAttMap[selDate] || [];
+    var selApps = dayAppMap[selDate] || [];
+    var selPrimary = selAtts[0] || null;
+    var selSchedApp = null;
+    for (var sa = 0; sa < selApps.length; sa++) {
+      if (selApps[sa].Appointment_Status === 'Scheduled') { selSchedApp = selApps[sa]; break; }
+    }
+
+    var detailInfo = 'No visit recorded on ' + UI.date(selDate) + (pt.Registration_Date === selDate ? ' (Registered on this day)' : '') + '.';
+    if (selPrimary) {
+      detailInfo = '<strong>' + UI.esc(selPrimary.Attendance_Status) + '</strong>' +
+        (selPrimary.Visit_Type ? ' (' + UI.esc(selPrimary.Visit_Type) + ')' : '') +
+        (selPrimary.Session_Number ? ' • Session #' + selPrimary.Session_Number : '') +
+        (selPrimary.Arrival_Time ? ' • Arrival: ' + UI.esc(selPrimary.Arrival_Time) : '') +
+        (selPrimary.Session_Notes ? ' • Notes: ' + UI.esc(selPrimary.Session_Notes) : '');
+    } else if (selSchedApp) {
+      detailInfo = '<strong>Scheduled ' + UI.esc(selSchedApp.Appointment_Type || 'Follow-up') + '</strong>' +
+        (selSchedApp.Notes ? ' • ' + UI.esc(selSchedApp.Notes) : '');
+    }
+
+    var monthRegPct = (monthPres + monthAbs) > 0 ? Math.round((monthPres / (monthPres + monthAbs)) * 100) + '%' : '—';
+    var overallAttempts = overallPres + overallAbs;
+    var overallPct = overallAttempts > 0 ? Math.round((overallPres / overallAttempts) * 100) + '%' : '—';
+
+    return '<div class="card" style="margin-bottom:16px;">' +
+      '<div class="card-header">' +
+        '<h3 class="card-title"><i data-lucide="calendar-days" style="width:16px;height:16px;vertical-align:-2px;margin-right:6px;"></i>Attendance Calendar — ' + UI.esc(formatMonthLabel(ym)) + '</h3>' +
+        '<div class="pt-cal-month-nav">' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftProfileCalMonth(-1)">◀ Prev</button>' +
+          '<input type="month" class="input" style="width:150px;height:32px;" value="' + UI.esc(ym) + '" onchange="App.setProfileCalMonth(this.value)">' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftProfileCalMonth(1)">Next ▶</button>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.setProfileCalMonth(\'' + UI.esc(state.currentMonth || state.today.slice(0, 7)) + '\')">This Month</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pt-cal-wrap">' +
+        '<div class="kpi-grid" style="margin-bottom:12px;">' +
+          '<div class="kpi-card accent-success"><div class="kpi-label">Present (This Month)</div><div class="kpi-value">' + monthPres + '</div><div class="kpi-sub">Total Present: ' + Math.max(overallPres, (prof.sessionStats && prof.sessionStats.completedSessions) || 0) + '</div></div>' +
+          '<div class="kpi-card accent-danger"><div class="kpi-label">Absent (This Month)</div><div class="kpi-value">' + monthAbs + '</div><div class="kpi-sub">Total Absent: ' + overallAbs + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Scheduled / Follow-up</div><div class="kpi-value">' + monthSched + '</div><div class="kpi-sub">' + (pt.Next_Followup_Date ? 'Next: ' + UI.date(pt.Next_Followup_Date) : 'None upcoming') + '</div></div>' +
+          '<div class="kpi-card accent-teal"><div class="kpi-label">Regularity (Month / All)</div><div class="kpi-value">' + monthRegPct + '</div><div class="kpi-sub">Overall: ' + overallPct + '</div></div>' +
+        '</div>' +
+        '<div class="pt-cal-legend">' +
+          '<span><span class="pt-cal-dot" style="background:#10B981;"></span>Present</span>' +
+          '<span><span class="pt-cal-dot" style="background:#EF4444;"></span>Absent</span>' +
+          '<span><span class="pt-cal-dot" style="background:#F59E0B;"></span>Scheduled / Follow-up</span>' +
+          '<span><span class="pt-cal-dot" style="background:#0EA5E9;"></span>Registered Date</span>' +
+        '</div>' +
+        '<div class="pt-cal-weekdays"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>' +
+        '<div class="pt-cal-grid">' + cellsHtml + '</div>' +
+        '<div class="pt-cal-detail">' +
+          '<div>' +
+            '<div style="font-weight:700;color:var(--navy);margin-bottom:2px;">Selected Date: ' + UI.esc(UI.date(selDate)) + '</div>' +
+            '<div class="help-text" style="color:var(--text);">' + detailInfo + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            (selPrimary
+              ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(selPrimary.Attendance_ID) + '\', \'' + UI.esc(selPrimary.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct Status</button>'
+              : '<button type="button" class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(selSchedApp ? selSchedApp.Appointment_ID : '') + '\', \'\', \'' + UI.esc(selDate) + '\', ' + (!selSchedApp ? 'true' : 'false') + ')">Mark Present</button>' +
+                '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(selSchedApp ? selSchedApp.Appointment_ID : '') + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(selDate) + '\')">Mark Absent</button>') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
   function renderPatientProfile(prof) {
     state.activeProfileData = prof;
     var pt = prof.patient;
@@ -1272,7 +1457,7 @@ var App = (function () {
 
     var tabButtons = [
       { id: 'overview', label: 'Overview & Treatment' },
-      { id: 'attendance', label: 'Attendance (' + prof.attendanceHistory.length + ')' },
+      { id: 'attendance', label: 'Attendance Calendar (' + prof.attendanceHistory.length + ')' },
       { id: 'appointments', label: 'Appointments (' + (prof.appointments ? prof.appointments.length : 0) + ')' },
       { id: 'payments', label: 'Payments & Charges (' + prof.payments.length + ')' },
       { id: 'clinical', label: 'Treatment Records (' + prof.treatmentRecords.length + ')' }
@@ -1310,9 +1495,10 @@ var App = (function () {
           '</div></div>' +
         '</div>';
     } else if (state.profileTab === 'attendance') {
-      tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Attendance History</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
+      tabBody = buildPatientAttendanceCalendarHtml(prof) +
+        '<div class="card"><div class="card-header"><h3 class="card-title">Complete Attendance Log (' + prof.attendanceHistory.length + ')</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
         (prof.attendanceHistory.length === 0
-          ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the button above.')
+          ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the calendar above.')
           : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
             prof.attendanceHistory.map(function (a) {
               return '<tr>' +
@@ -1442,6 +1628,7 @@ var App = (function () {
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
+            '<button class="btn btn-teal btn-sm" onclick="App.switchProfileTab(\'attendance\')"><i data-lucide="calendar-days"></i> Attendance Calendar</button>' +
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
             (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
@@ -3634,28 +3821,43 @@ var App = (function () {
       return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
           '<div><strong style="font-size:15px;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span> ' +
           UI.statusBadge(pt.Patient_Status) + ' ' + UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
-          '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + '</div></div>' +
+          '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + (pt.Age ? ' • Age: ' + UI.esc(pt.Age) : '') + '</div></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             (callHref ? '<a href="' + UI.esc(callHref) + '" class="btn btn-success-outline btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+            '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\', \'attendance\')"><i data-lucide="calendar-days"></i> Calendar</button>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Open Profile</button>' +
             (fin.outstandingDues > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Collect Due</button>' : '') +
           '</div>' +
         '</div>' +
         '<div class="ai-analysis-grid">' +
-          '<div class="ai-stat-pill"><div class="lbl">Sessions / Regularity</div><div class="val">' + ss.completedSessions + (ss.plannedSessions ? '/' + ss.plannedSessions : '') + (reply.regularityPct !== null ? ' (' + reply.regularityPct + '%)' : '') + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Total Paid</div><div class="val mono">' + UI.money(fin.totalDirectPayments + fin.totalAdvanceDeposits) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Present / Absent</div><div class="val"><span style="color:var(--success);">' + (reply.presentCount !== undefined ? reply.presentCount : ss.completedSessions) + ' Present</span> / <span style="color:var(--danger);">' + reply.absentCount + ' Absent</span>' + (reply.regularityPct !== null ? ' (' + reply.regularityPct + '%)' : '') + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Total Paid (UPI/Cash)</div><div class="val mono">' + UI.money(fin.totalDirectPayments + fin.totalAdvanceDeposits) + '</div></div>' +
           '<div class="ai-stat-pill" style="' + (fin.outstandingDues > 0 ? 'background:#FEF6F6;border-color:#F4C4C4;' : '') + '"><div class="lbl">Pending Dues</div><div class="val mono" style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</div></div>' +
           '<div class="ai-stat-pill"><div class="lbl">Available Advance</div><div class="val mono" style="color:var(--teal);">' + UI.money(fin.availableAdvance) + '</div></div>' +
         '</div>' +
         '<div class="help-text">' +
           '<strong>Registered:</strong> ' + UI.esc(UI.date(pt.Registration_Date)) +
+          ' • <strong>First Visit:</strong> ' + UI.esc(pt.First_Visit_Date ? UI.date(pt.First_Visit_Date) : '—') +
           ' • <strong>Last Visit:</strong> ' + UI.esc(reply.lastVisit ? UI.date(reply.lastVisit) : 'Not visited yet') +
-          ' • <strong>Absences:</strong> ' + reply.absentCount +
+          (ss.plannedSessions ? ' • <strong>Planned:</strong> ' + ss.completedSessions + '/' + ss.plannedSessions : '') +
           (pt.Next_Followup_Date ? ' • <strong>Next Follow-up:</strong> ' + UI.esc(UI.date(pt.Next_Followup_Date)) : '') +
         '</div>' +
+        (reply.modeTotals ? '<div class="help-text" style="margin-top:4px;"><strong>Paid Breakdown:</strong> UPI ' + UI.money(reply.modeTotals.UPI || 0) + ' • Cash ' + UI.money(reply.modeTotals.Cash || 0) + ' • Card ' + UI.money(reply.modeTotals.Card || 0) + (reply.modeTotals['Bank Transfer'] ? ' • Bank ' + UI.money(reply.modeTotals['Bank Transfer']) : '') + ' • <strong>Total Billed:</strong> ' + UI.money(fin.totalCharges) + '</div>' : '') +
+        (reply.presentDates && reply.presentDates.length > 0 ? '<div style="margin-top:6px;"><span class="help-text"><strong>Present Dates (' + reply.presentDates.length + '):</strong></span><div class="ai-date-chip-row">' +
+          reply.presentDates.slice(0, 12).map(function (d) {
+            return '<span class="ai-date-chip present">' + UI.esc(UI.date(d.date)) + (d.sessionNumber ? ' #' + d.sessionNumber : '') + '</span>';
+          }).join('') +
+          (reply.presentDates.length > 12 ? '<span class="ai-date-chip">+' + (reply.presentDates.length - 12) + ' more</span>' : '') +
+        '</div></div>' : '') +
+        (reply.absentDates && reply.absentDates.length > 0 ? '<div style="margin-top:6px;"><span class="help-text"><strong>Absent Dates (' + reply.absentDates.length + '):</strong></span><div class="ai-date-chip-row">' +
+          reply.absentDates.slice(0, 10).map(function (d) {
+            return '<span class="ai-date-chip absent">' + UI.esc(UI.date(d.date)) + '</span>';
+          }).join('') +
+        '</div></div>' : '') +
         (pt.Diagnosis && pt.Diagnosis !== '[Restricted]' ? '<div style="margin-top:6px;"><strong>Diagnosis:</strong> ' + UI.esc(pt.Diagnosis) + '</div>' : '') +
+        (pt.Treatment_Plan && pt.Treatment_Plan !== '[Restricted]' ? '<div style="margin-top:3px;"><strong>Treatment Plan:</strong> ' + UI.esc(pt.Treatment_Plan) + '</div>' : '') +
         (reply.latestNote ? '<div style="margin-top:4px;"><strong>Latest Progress (' + UI.esc(UI.date(reply.latestNote.Record_Date)) + '):</strong> ' + UI.esc(reply.latestNote.Treatment_Provided || '') + (reply.latestNote.Progress_Notes ? ' — ' + UI.esc(reply.latestNote.Progress_Notes) : '') + '</div>' : '') +
-        (reply.activePkg ? '<div style="margin-top:4px;"><strong>Active Package:</strong> ' + UI.esc(reply.activePkg.Package_Name) + ' (' + reply.activePkg.Sessions_Remaining + ' left)</div>' : '') +
+        (reply.activePkg ? '<div style="margin-top:4px;"><strong>Active Package:</strong> ' + UI.esc(reply.activePkg.Package_Name) + ' (' + reply.activePkg.Sessions_Remaining + ' left of ' + reply.activePkg.Total_Sessions + ')</div>' : '') +
         (altMatches.length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><span class="help-text">Other matches (tap to analyze):</span><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
           altMatches.map(function (m) {
             return '<button type="button" class="chip-btn" onclick="App.askAi(\'' + UI.esc(m.Patient_ID) + '\')">' + UI.esc(m.Patient_Name) + ' (' + UI.esc(m.Patient_ID) + ')</button>';
@@ -3838,6 +4040,9 @@ var App = (function () {
     submitRegisterPatient: submitRegisterPatient,
     openProfile: openProfile,
     switchProfileTab: switchProfileTab,
+    shiftProfileCalMonth: shiftProfileCalMonth,
+    setProfileCalMonth: setProfileCalMonth,
+    selectProfileCalDate: selectProfileCalDate,
     exportPatientSummaryCsv: exportPatientSummaryCsv,
     openEditPatientModal: openEditPatientModal,
     saveEditedPatient: saveEditedPatient,

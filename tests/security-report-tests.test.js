@@ -293,6 +293,16 @@ test('ClinicAI local engine & live voice helpers execute without ReferenceErrors
   const ptRes = sandbox.ClinicAI.answer('shivam ka dues batao');
   assert.equal(ptRes.type, 'patient');
   assert.equal(ptRes.patient.Patient_Name, 'Shivam Kumar');
+  assert.equal(ptRes.presentCount, 1);
+  assert.equal(ptRes.absentCount, 0);
+  assert.equal(ptRes.presentDates.length, 1);
+  assert.equal(ptRes.modeTotals.UPI, 200);
+
+  const ctx = sandbox.ClinicAI.buildPromptContext('how many days shivam present');
+  assert.equal(ctx.allPatientsRoster.length >= 1, true);
+  assert.equal(ctx.focusedPatients.length, 1);
+  assert.equal(ctx.focusedPatients[0].presentCount, 1);
+  assert.equal(ctx.focusedPatients[0].attendanceHistory.length, 1);
 
   const presentRes = sandbox.ClinicAI.answer('who is present today');
   assert.equal(presentRes.type, 'day_summary');
