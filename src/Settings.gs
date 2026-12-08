@@ -41,6 +41,14 @@ var SettingsService = (function () {
 
   function invalidateCache() {
     _cacheMap = null;
+    try {
+      var sid = (typeof Database !== 'undefined' && Database.getSpreadsheetId) ? Database.getSpreadsheetId() : '';
+      var cache = CacheService.getScriptCache();
+      cache.put('SETTINGS_MAP_' + sid, '', 1);
+      cache.put('SETTINGS_LIST_' + sid, '', 1);
+    } catch (e) {
+      // ignore cache errors
+    }
   }
 
   function ensureDefaultSettings() {
@@ -89,6 +97,16 @@ var SettingsService = (function () {
     if (!Database.isConfigured()) {
       return map;
     }
+    var sid = Database.getSpreadsheetId();
+    try {
+      var cachedRaw = CacheService.getScriptCache().get('SETTINGS_MAP_' + sid);
+      if (cachedRaw) {
+        _cacheMap = JSON.parse(cachedRaw);
+        return _cacheMap;
+      }
+    } catch (e) {
+      // ignore cache read issues
+    }
     var rows = Database.readSheetObjects(CONFIG.SHEETS.SETTINGS);
     for (var r = 0; r < rows.length; r++) {
       var k = String(rows[r].Setting_Key || '').trim();
@@ -99,6 +117,11 @@ var SettingsService = (function () {
       }
     }
     _cacheMap = map;
+    try {
+      CacheService.getScriptCache().put('SETTINGS_MAP_' + sid, JSON.stringify(map), 600);
+    } catch (e) {
+      // ignore cache write issues
+    }
     return map;
   }
 

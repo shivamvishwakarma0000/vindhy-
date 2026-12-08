@@ -293,7 +293,12 @@ var Security = (function () {
 
   function getAuthTokenVersion_() {
     try {
-      return PropertiesService.getScriptProperties().getProperty('AUTH_TOKEN_VERSION') || '1';
+      var c = CacheService.getScriptCache();
+      var cached = c.get('AUTH_TOKEN_VER_CACHE');
+      if (cached) return cached;
+      var ver = PropertiesService.getScriptProperties().getProperty('AUTH_TOKEN_VERSION') || '1';
+      c.put('AUTH_TOKEN_VER_CACHE', ver, 1800);
+      return ver;
     } catch (e) {
       return '1';
     }
@@ -339,8 +344,10 @@ var Security = (function () {
     try {
       var props = PropertiesService.getScriptProperties();
       var cur = parseInt(props.getProperty('AUTH_TOKEN_VERSION') || '1', 10) || 1;
-      props.setProperty('AUTH_TOKEN_VERSION', String(cur + 1));
+      var nextVer = String(cur + 1);
+      props.setProperty('AUTH_TOKEN_VERSION', nextVer);
       props.setProperty('AUTH_DEVICE_TOKENS', '[]');
+      try { CacheService.getScriptCache().put('AUTH_TOKEN_VER_CACHE', nextVer, 1800); } catch (e2) {}
     } catch (e) {
       // ignore
     }

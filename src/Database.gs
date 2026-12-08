@@ -15,6 +15,11 @@ var Database = (function () {
     } else {
       _sheetCache = {};
     }
+    try {
+      CacheService.getScriptCache().put('CLINIC_SNAP_VER', String(Date.now()), 21600);
+    } catch (e) {
+      // ignore cache errors
+    }
   }
 
   function getSpreadsheetId() {
@@ -58,6 +63,13 @@ var Database = (function () {
     }
     PropertiesService.getScriptProperties().setProperty(SPREADSHEET_ID_PROP, clean);
     _cachedSpreadsheet = ss;
+    _sheetCache = {};
+    try {
+      var c = CacheService.getScriptCache();
+      c.put('DB_VALID_' + clean, '', 1);
+      c.put('SETTINGS_MAP_' + clean, '', 1);
+      c.put('CLINIC_SNAP_VER', String(Date.now()), 21600);
+    } catch (e) {}
     return {
       spreadsheetId: clean,
       spreadsheetName: ssName,
@@ -241,7 +253,7 @@ var Database = (function () {
       var sheetsResult = createMissingSheets();
       var headersResult = initializeHeaders();
       var settingsResult = createDefaultSettings();
-      var validation = validateDatabase();
+      var validation = validateDatabase(true);
 
       if (typeof Security !== 'undefined') {
         Security.logAudit('Database', perm.spreadsheetId, 'SETUP_DATABASE', 'Database setup verified safely.', null, {
@@ -264,7 +276,23 @@ var Database = (function () {
   /**
    * Checks spreadsheet connectivity, missing tabs, missing columns, and duplicate IDs.
    */
-  function validateDatabase() {
+  function validateDatabase(skipCache) {
+    var id = getSpreadsheetId();
+    if (!id) {
+      return { valid: false, issues: ['SPREADSHEET_ID is not configured.'], tabs: {} };
+    }
+    if (!skipCache) {
+      try {
+        var cachedValid = CacheService.getScriptCache().get('DB_VALID_' + id);
+        if (cachedValid) {
+          var parsedValid = JSON.parse(cachedValid);
+          if (parsedValid && parsedValid.valid) return parsedValid;
+        }
+      } catch (e) {
+        // ignore cache error
+      }
+    }
+
     var perm = checkPermissions();
     if (!perm.ok) {
       return { valid: false, issues: [perm.message], tabs: {} };
@@ -302,7 +330,7 @@ var Database = (function () {
       };
     }
 
-    return {
+    var out = {
       valid: issues.length === 0,
       spreadsheetName: perm.spreadsheetName,
       spreadsheetId: perm.spreadsheetId,
@@ -310,6 +338,14 @@ var Database = (function () {
       issues: issues,
       tabs: tabs
     };
+    if (out.valid) {
+      try {
+        CacheService.getScriptCache().put('DB_VALID_' + id, JSON.stringify(out), 1800);
+      } catch (e) {
+        // ignore cache error
+      }
+    }
+    return out;
   }
 
   function getSheetOrThrow_(sheetName) {

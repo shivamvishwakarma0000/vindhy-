@@ -185,10 +185,18 @@ test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & n
   const wrongUnlock = env.apiUnlockClinic('wrongpass', null);
   assert.equal(wrongUnlock.ok, false);
 
-  // Default password 'vindhy' unlocks and returns bootstrapData without exposing password
+  // Cold fast unlock defers heavy sheet reads & verifies password in 1 fast call
+  const coldFastUnlock = env.apiUnlockClinic('vindhy', null, true);
+  assert.equal(coldFastUnlock.ok, true);
+  assert.equal(coldFastUnlock.data.bootstrapData.fastDeferred, true);
+  assert.equal(coldFastUnlock.data.bootstrapData.snapshot, null);
+  assert.equal(coldFastUnlock.data.bootstrapData.settings.clinic_access_password, undefined);
+
+  // Full unlock warms snapshot cache and returns bootstrapData without exposing password
   const unlock = env.apiUnlockClinic('vindhy', null);
   assert.equal(unlock.ok, true);
   assert.ok(unlock.data.token);
+  assert.ok(unlock.data.bootstrapData.snapshot);
   assert.equal(unlock.data.bootstrapData.settings.clinic_access_password, undefined);
 
   // Subsequent apiRpc with valid token succeeds
@@ -216,12 +224,12 @@ test('Clinic Password Gate (default: vindhy) for ANYONE_ANONYMOUS web access & n
   }).getContent());
   assert.equal(postOtherEmail.ok, true);
 
-  // Fast unlock defers heavy snapshot & still verifies password cleanly
+  // Warm fast unlock reuses CacheService snapshot immediately in one single trip
   env.__setActiveUserEmail('');
   const fastUnlock = env.apiUnlockClinic('vindhy', null, true);
   assert.equal(fastUnlock.ok, true);
-  assert.equal(fastUnlock.data.bootstrapData.fastDeferred, true);
-  assert.equal(fastUnlock.data.bootstrapData.snapshot, null);
+  assert.equal(fastUnlock.data.bootstrapData.fastDeferred, false);
+  assert.ok(fastUnlock.data.bootstrapData.snapshot);
   assert.equal(fastUnlock.data.bootstrapData.settings.clinic_access_password, undefined);
 
   // Changing clinic password revokes previously issued persistent device tokens

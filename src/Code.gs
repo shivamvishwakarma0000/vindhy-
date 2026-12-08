@@ -99,6 +99,16 @@ function bumpSnapCacheVer_() {
   }
 }
 
+function getCachedClinicSnapshotOnly_(role) {
+  try {
+    var cacheKey = 'CLINIC_SNAP_' + getSnapCacheVer_() + '_' + (role || 'Admin');
+    var cached = CacheService.getScriptCache().get(cacheKey);
+    return cached ? JSON.parse(cached) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function buildClinicSnapshot_(forceFresh) {
   if (!Database.isConfigured()) return null;
   var ctx = Security.getUserContext();
@@ -114,13 +124,14 @@ function buildClinicSnapshot_(forceFresh) {
   var dbStatus = Database.validateDatabase();
   if (!dbStatus.valid) return null;
 
+  var settingsMap = SettingsService.getAllSettingsMapSafe();
   var snap = {
     syncedAt: Validation.nowTimestampIST(),
     today: Validation.todayIST(),
     currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
     dbStatus: dbStatus,
-    settings: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe()),
-    settingsList: SettingsService.getSettingsList().filter(function (s) { return s.key !== 'clinic_access_password' && s.key !== 'gemini_api_key'; }),
+    settings: Security.sanitizePublicSettings(settingsMap),
+    settingsList: [],
     patients: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PATIENTS), ctx, true),
     appointments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS), ctx, false),
     attendance: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE), ctx, true),
@@ -133,7 +144,7 @@ function buildClinicSnapshot_(forceFresh) {
   try {
     var jsonStr = JSON.stringify(snap);
     if (jsonStr.length < 95000) {
-      CacheService.getScriptCache().put(cacheKey, jsonStr, 45);
+      CacheService.getScriptCache().put(cacheKey, jsonStr, 1800);
     }
   } catch (e) {
     // ignore CacheService 100KB limit
@@ -146,8 +157,9 @@ function buildBootstrapPayload_(selectedDate, fastMode) {
   var configured = Database.isConfigured();
   var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
   var settings = Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe());
-  var snapshot = (!fastMode && configured && dbStatus.valid) ? buildClinicSnapshot_() : null;
-  var dashboard = (!fastMode && configured && dbStatus.valid) ? ReportsService.getDashboardSummary(selectedDate) : null;
+  var warmSnap = (fastMode && configured && dbStatus.valid) ? getCachedClinicSnapshotOnly_(ctx.role) : null;
+  var snapshot = warmSnap || ((!fastMode && configured && dbStatus.valid) ? buildClinicSnapshot_(false) : null);
+  var dashboard = (!fastMode && configured && dbStatus.valid && !snapshot) ? ReportsService.getDashboardSummary(selectedDate) : null;
 
   return {
     user: ctx,
@@ -159,7 +171,7 @@ function buildBootstrapPayload_(selectedDate, fastMode) {
     enums: CONFIG.ENUMS,
     dashboard: dashboard,
     snapshot: snapshot,
-    fastDeferred: !!fastMode
+    fastDeferred: !!fastMode && !snapshot
   };
 }
 
@@ -316,9 +328,9 @@ function apiRpc(token, fnName, args) {
   }
 }
 
-function apiGetClinicSnapshot() {
+function apiGetClinicSnapshot(forceFresh) {
   return executeApi_('app.bootstrap', function () {
-    return buildClinicSnapshot_(true);
+    return buildClinicSnapshot_(!!forceFresh);
   });
 }
 
@@ -344,7 +356,7 @@ function apiRunSetupDatabase() {
 
 function apiValidateDatabase() {
   return executeApi_('database.setup', function () {
-    return Database.validateDatabase();
+    return Database.validateDatabase(true);
   });
 }
 

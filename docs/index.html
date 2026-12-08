@@ -3501,7 +3501,7 @@ var App = (function () {
       var ic = btn.querySelector('svg');
       if (ic) ic.classList.add('spin-icon');
     }
-    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', []).then(function (res) {
+    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', [!quiet]).then(function (res) {
       if (btn) {
         btn.disabled = false;
         var icDone = btn.querySelector('svg');
@@ -3663,7 +3663,17 @@ var App = (function () {
       }
       if (res && res.ok) {
         saveAuthToken(res.data.token);
-        applyBootstrapData(res.data.bootstrapData, false);
+        var boot = res.data.bootstrapData || {};
+        if (!boot.snapshot && boot.fastDeferred) {
+          var prevCached = loadCachedBootstrap();
+          if (prevCached && prevCached.snapshot) {
+            boot.snapshot = prevCached.snapshot;
+            applyBootstrapData(boot, true);
+            syncNow(true);
+            return;
+          }
+        }
+        applyBootstrapData(boot, false);
       } else {
         if (errEl) errEl.textContent = (res && res.error) ? res.error : 'Incorrect password.';
         if (input) input.select();
