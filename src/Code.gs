@@ -13,7 +13,7 @@ function doGet(e) {
     .setTitle('Vindhy — ' + CONFIG.CLINIC_NAME)
     .setFaviconUrl('https://shivamvishwakarma0000.github.io/vindhy-/favicon-32.png')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
 }
 
 function include(filename) {
@@ -710,4 +710,14 @@ function apiAskGeminiAi(query, clinicContext, chatHistory) {
       answer: answerText
     };
   });
+}
+
+/**
+ * One-click helper in Apps Script Editor: triggers UrlFetchApp / Gemini OAuth consent
+ * and verifies that the saved Gemini API key replies cleanly.
+ */
+function authorizeGeminiPermission() {
+  var res = apiAskGeminiAi('Reply with OK if connected.', { status: 'permission_check' }, []);
+  Logger.log(JSON.stringify(res));
+  return res;
 }
