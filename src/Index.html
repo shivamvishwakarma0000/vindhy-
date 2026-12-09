@@ -152,6 +152,7 @@
             placeholder="Search or speak patient, phone, ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
+            onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)"
           >
           <div class="search-action-cluster">
             <button

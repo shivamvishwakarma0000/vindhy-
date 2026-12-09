@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#142B45">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -52,6 +52,8 @@
     padding: 0;
     width: 100%;
     max-width: 100%;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
     background: var(--bg);
     color: var(--text);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -1709,7 +1711,9 @@
     .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-filter-group { width: 100%; }
-    .pay-filter-group .input { flex: 1; min-width: 90px; }
+    .pay-filter-group .input { flex: 1 1 135px; min-width: 130px; }
+    .pay-filter-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pay-filter-actions .btn { width: 100%; justify-content: center; }
     .card-header { flex-wrap: wrap; gap: 10px; }
     .tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .tabs::-webkit-scrollbar { display: none; }
@@ -1822,31 +1826,27 @@
   .badge-reg-date {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 4px;
+    padding: 2px 7px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     background: #EFF6FF;
     color: #1E40AF;
     border: 1px solid #BFDBFE;
   }
-  .badge-reg-date svg { width: 12px; height: 12px; }
+  .badge-reg-date svg { width: 11px; height: 11px; }
   .badge-sessions {
     background: #EEF2FF;
     color: #3730A3;
     border: 1px solid #C7D2FE;
   }
-  .pt-card-top-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed #E2E8F0;
+  .pt-card-compact {
+    padding: 11px 12px !important;
+    gap: 7px !important;
   }
   .pt-card-name {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 700;
     color: var(--navy);
     line-height: 1.25;
@@ -1854,18 +1854,18 @@
   .pt-card-actions {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
     margin-top: 2px;
   }
   .pt-card-actions .btn {
     width: 100%;
-    height: 40px;
-    min-height: 40px;
-    font-size: 13.5px;
+    height: 36px;
+    min-height: 36px;
+    font-size: 13px;
     font-weight: 600;
-    border-radius: 9px;
+    border-radius: 8px;
     justify-content: center;
-    padding: 0 8px;
+    padding: 0 6px;
   }
   .btn-soft-navy {
     background: #EEF3F8;
@@ -2046,6 +2046,7 @@
             placeholder="Search or speak patient, phone, ID..."
             autocomplete="off"
             aria-label="Global Patient Search"
+            onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)"
           >
           <div class="search-action-cluster">
             <button
@@ -5442,24 +5443,18 @@ var App = (function () {
       cardsHtml = '<div class="mobile-cards">' +
         res.items.map(function (pt) {
           var boxCls = Number(pt.Outstanding_Dues) > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
-          return '<div class="mobile-card ' + boxCls + '">' +
-            '<div class="pt-card-top-meta">' +
-              '<span class="badge-reg-date mono"><i data-lucide="calendar"></i> Reg: ' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span>' +
+          return '<div class="mobile-card pt-card-compact ' + boxCls + '">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">' +
+              '<strong class="pt-card-name" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="cursor:pointer;">' + UI.esc(pt.Patient_Name) + '</strong>' +
+              '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
+              '<span class="badge-reg-date mono" title="Registered Date">' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span>' +
               UI.statusBadge(pt.Patient_Status) +
             '</div>' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
-              '<div style="min-width:0;">' +
-                '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
-                  '<strong class="pt-card-name" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="cursor:pointer;">' + UI.esc(pt.Patient_Name) + '</strong>' +
-                  '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
-                '</div>' +
-                '<div style="margin-top:4px;font-size:13.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-                  (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : '<span>No phone</span>') +
-                  '<span>•</span><strong style="color:var(--navy);">' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</strong>' +
-                '</div>' +
-              '</div>' +
+            '<div style="font-size:13.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : '<span>No phone</span>') +
+              '<span>•</span><strong style="color:var(--navy);">' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</strong>' +
             '</div>' +
-            '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') +
               '<span class="badge badge-sessions">Sessions: ' + pt.Completed_Sessions + (pt.Total_Planned_Sessions ? '/' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span>' +
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '<span class="badge badge-success">No Dues</span>') +
@@ -7109,6 +7104,7 @@ var App = (function () {
   }
 
   function renderPaymentsView(data) {
+    state.lastPaymentsViewData = data;
     updateChrome('payments', 'Payments & Dues');
     var t = data.totals;
     var ms = data.monthSummary || { month: state.currentMonth, totalEarning: 0, netEarning: 0, totalBilled: 0, pendingInRange: 0, refunds: 0, txCount: 0, modeBreakdown: {}, modeCounts: {} };
@@ -7227,7 +7223,9 @@ var App = (function () {
           '<div><h3 class="card-title"><i data-lucide="calendar-check-2" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Monthly Financial Summary</h3>' +
           '<div class="help-text">Complete month-wise collection, billing &amp; payment mode breakdown</div></div>' +
           '<div class="toolbar-group" style="width:auto;">' +
-            '<input id="paySummaryMonth" type="month" class="input" style="width:165px;height:34px;" value="' + UI.esc(ms.month) + '" onchange="App.setPaySummaryMonth(this.value)">' +
+            '<input id="paySummaryMonth" type="month" class="input" style="width:160px;height:34px;" value="' + UI.esc(ms.month) + '" onchange="App.setPaySummaryMonth(this.value)">' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadMonthlySummaryCsv()" title="Download Monthly Report CSV"><i data-lucide="download"></i> CSV</button>' +
+            '<button type="button" class="btn btn-soft-blue btn-sm" onclick="App.shareMonthlySummaryReport()" title="Send / Share Monthly Report"><i data-lucide="share-2"></i> Send</button>' +
           '</div>' +
         '</div>' +
         '<div class="card-body">' +
@@ -7245,6 +7243,11 @@ var App = (function () {
         '<div class="card-header">' +
           '<div><h3 class="card-title"><i data-lucide="sliders-horizontal" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Day &amp; Date Earning Filter</h3>' +
           '<div class="help-text">Active range: <strong>' + UI.esc(UI.date(ps.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(ps.endDate)) + '</strong> (' + ps.days + ' day' + (ps.days === 1 ? '' : 's') + ') • ' + ps.txCount + ' txn(s)</div></div>' +
+          '<div class="pay-filter-actions" style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.downloadFilteredPaymentsCsv()"><i data-lucide="download"></i> Download Report</button>' +
+            '<button type="button" class="btn btn-soft-blue btn-sm" onclick="App.shareFilteredPaymentsReport()"><i data-lucide="share-2"></i> Share / Send</button>' +
+            '<button type="button" class="btn btn-sm" style="background:#E8FAF0;color:#128C4A;border:1px solid #B7E4C7;" onclick="App.shareFilteredPaymentsReport(\'whatsapp\')"><i data-lucide="message-circle"></i> WhatsApp</button>' +
+          '</div>' +
         '</div>' +
         '<div class="card-body">' +
           '<div class="pay-preset-bar">' +
@@ -7324,6 +7327,168 @@ var App = (function () {
   }
 
   function switchPaymentsTab(t) { state.paymentsTab = t; loadPayments(); }
+
+  function csvSafeCell(v) {
+    var s = String(v === null || v === undefined ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function getPaymentsExportBundle(scope) {
+    var data = state.lastPaymentsViewData || (Store.hasSnapshot() ? Store.getPaymentsAndDuesOverview(getPayFiltersPayload()) : null);
+    if (!data) return null;
+    if (scope === 'month') {
+      var ms = data.monthSummary || {};
+      var ym = ms.month || state.currentMonth;
+      var monthTxs = (Store.hasSnapshot() ? (Store.getSnapshot().payments || []) : (data.recentTransactions || []))
+        .filter(function (tx) { return tx.Correction_Status !== 'Voided' && String(tx.Transaction_Date || '').slice(0, 7) === ym; })
+        .map(function (tx) {
+          if (tx.Patient_Name) return tx;
+          var pt = Store.hasSnapshot() ? (Store.getSnapshot().patients || []).find(function (p) { return p.Patient_ID === tx.Patient_ID; }) : null;
+          return Object.assign({}, tx, { Patient_Name: pt ? pt.Patient_Name : tx.Patient_ID });
+        });
+      var mLabel = 'Month ' + UI.month(ym);
+      return {
+        label: mLabel,
+        fileKey: 'Month_' + UI.month(ym).replace('/', '-'),
+        summary: ms,
+        txs: monthTxs
+      };
+    }
+    var ps = data.periodSummary || {};
+    var startStr = UI.date(ps.startDate || state.today);
+    var endStr = UI.date(ps.endDate || state.today);
+    return {
+      label: startStr + ' to ' + endStr + ' (' + (ps.days || 1) + ' day' + ((ps.days || 1) === 1 ? '' : 's') + ')',
+      fileKey: startStr.replace(/\//g, '-') + '_to_' + endStr.replace(/\//g, '-'),
+      summary: ps,
+      txs: data.filteredTransactions || []
+    };
+  }
+
+  function buildEarningCsvContent(bundle) {
+    var s = bundle.summary || {};
+    var mb = s.modeBreakdown || {};
+    var mc = s.modeCounts || {};
+    var lines = [
+      [csvSafeCell('VINDHY PHYSIOTHERAPY AND REHAB CENTER'), csvSafeCell('Financial Report'), csvSafeCell(bundle.label)].join(','),
+      [csvSafeCell('Generated On'), csvSafeCell(UI.date(state.today)), csvSafeCell('Total Transactions'), csvSafeCell(bundle.txs.length)].join(','),
+      '',
+      [csvSafeCell('Summary Metric'), csvSafeCell('Amount (INR)')].join(','),
+      [csvSafeCell('Filtered Total Earning'), csvSafeCell(s.totalEarning || 0)].join(','),
+      [csvSafeCell('Direct Payments'), csvSafeCell(s.directPayments || 0)].join(','),
+      [csvSafeCell('Advance Deposits'), csvSafeCell(s.advanceDeposits || 0)].join(','),
+      [csvSafeCell('Refunds'), csvSafeCell(s.refunds || 0)].join(','),
+      [csvSafeCell('Net After Refunds'), csvSafeCell(s.netEarning || 0)].join(','),
+      [csvSafeCell('Total Billed'), csvSafeCell(s.totalBilled || 0)].join(','),
+      [csvSafeCell('Pending Unpaid in Period'), csvSafeCell(s.pendingInRange || 0)].join(','),
+      '',
+      [csvSafeCell('Payment Mode'), csvSafeCell('Amount (INR)'), csvSafeCell('Transactions')].join(',')
+    ];
+    ['UPI', 'Cash', 'Card', 'Bank Transfer', 'Other'].forEach(function (m) {
+      lines.push([csvSafeCell(m), csvSafeCell(mb[m] || 0), csvSafeCell(mc[m] || 0)].join(','));
+    });
+    lines.push('');
+    lines.push(['Date', 'Transaction ID', 'Patient ID', 'Patient Name', 'Type', 'Payment Mode', 'Amount (INR)', 'Notes'].map(csvSafeCell).join(','));
+    bundle.txs.forEach(function (tx) {
+      lines.push([
+        UI.date(tx.Transaction_Date),
+        tx.Transaction_ID,
+        tx.Patient_ID,
+        tx.Patient_Name || tx.Patient_ID,
+        tx.Transaction_Type,
+        tx.Payment_Mode,
+        tx.Amount,
+        UI.dateText(tx.Notes || '')
+      ].map(csvSafeCell).join(','));
+    });
+    return lines.join('\r\n');
+  }
+
+  function buildEarningShareText(bundle) {
+    var s = bundle.summary || {};
+    var mb = s.modeBreakdown || {};
+    var mc = s.modeCounts || {};
+    var lines = [
+      '*VINDHY PHYSIOTHERAPY AND REHAB CENTER*',
+      '*Financial Report:* ' + bundle.label,
+      '----------------------------------',
+      'Total Earning: ' + UI.money(s.totalEarning || 0),
+      '• Direct Payments: ' + UI.money(s.directPayments || 0),
+      '• Advance Deposits: ' + UI.money(s.advanceDeposits || 0),
+      '• Refunds: ' + UI.money(s.refunds || 0),
+      '• Net Earning: ' + UI.money(s.netEarning || 0),
+      '',
+      '*By Payment Mode:*',
+      '• UPI: ' + UI.money(mb.UPI || 0) + ' (' + (mc.UPI || 0) + ' txns)',
+      '• Cash: ' + UI.money(mb.Cash || 0) + ' (' + (mc.Cash || 0) + ' txns)',
+      '• Card: ' + UI.money(mb.Card || 0) + ' (' + (mc.Card || 0) + ' txns)',
+      '• Bank Transfer: ' + UI.money(mb['Bank Transfer'] || 0) + ' (' + (mc['Bank Transfer'] || 0) + ' txns)',
+      '• Other: ' + UI.money(mb.Other || 0) + ' (' + (mc.Other || 0) + ' txns)'
+    ];
+    if (bundle.txs.length > 0) {
+      lines.push('');
+      lines.push('*Transactions (' + bundle.txs.length + '):*');
+      bundle.txs.slice(0, 25).forEach(function (tx, i) {
+        lines.push((i + 1) + '. ' + UI.date(tx.Transaction_Date) + ' — ' + (tx.Patient_Name || tx.Patient_ID) + ' (' + tx.Patient_ID + ') — ' + UI.money(tx.Amount) + ' [' + tx.Payment_Mode + ']');
+      });
+      if (bundle.txs.length > 25) lines.push('...and ' + (bundle.txs.length - 25) + ' more (see CSV file).');
+    }
+    return lines.join('\n');
+  }
+
+  function downloadFilteredPaymentsCsv(scope) {
+    var bundle = getPaymentsExportBundle(scope || 'filter');
+    if (!bundle) { toast('Load Payments data first.', 'warning'); return; }
+    var filename = 'Vindhy_Earning_Report_' + bundle.fileKey + '.csv';
+    UI.downloadTextFile(filename, buildEarningCsvContent(bundle), 'text/csv;charset=utf-8;');
+    toast('✓ Downloaded ' + filename, 'success');
+  }
+
+  function downloadMonthlySummaryCsv() { downloadFilteredPaymentsCsv('month'); }
+
+  function shareFilteredPaymentsReport(channel, scope) {
+    var bundle = getPaymentsExportBundle(scope || 'filter');
+    if (!bundle) { toast('Load Payments data first.', 'warning'); return; }
+    var txt = buildEarningShareText(bundle);
+
+    if (channel === 'whatsapp') {
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+      return;
+    }
+
+    var filename = 'Vindhy_Earning_Report_' + bundle.fileKey + '.csv';
+    var csv = buildEarningCsvContent(bundle);
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        var sharePayload = { title: 'Vindhy Earning Report (' + bundle.label + ')', text: txt };
+        if (typeof File === 'function' && navigator.canShare) {
+          var csvFile = new File([csv], filename, { type: 'text/csv' });
+          if (navigator.canShare({ files: [csvFile] })) {
+            sharePayload.files = [csvFile];
+          }
+        }
+        navigator.share(sharePayload).catch(function () {});
+        return;
+      } catch (e) {}
+    }
+
+    // Desktop / non-WebShare fallback modal with 1-tap Copy, WhatsApp & CSV Download
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).catch(function () {});
+    }
+    var mBody =
+      '<div class="alert alert-info">Report summary ready to send or download for <strong>' + UI.esc(bundle.label) + '</strong>.</div>' +
+      '<textarea id="shareReportTxt" class="textarea mono" rows="10" style="font-size:12px;" readonly>' + UI.esc(txt) + '</textarea>';
+    var mFoot =
+      '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
+      '<button type="button" class="btn btn-teal" onclick="App.downloadFilteredPaymentsCsv(\'' + UI.esc(scope || 'filter') + '\')"><i data-lucide="download"></i> Download CSV</button>' +
+      '<a href="https://wa.me/?text=' + encodeURIComponent(txt) + '" target="_blank" rel="noopener" class="btn" style="background:#16A34A;color:#fff;text-decoration:none;"><i data-lucide="message-circle"></i> Send via WhatsApp</a>';
+    openModal('Send / Share Earning Report', mBody, mFoot, false);
+    toast('Summary copied! Choose WhatsApp or Download CSV.', 'success');
+  }
+
+  function shareMonthlySummaryReport(channel) { shareFilteredPaymentsReport(channel, 'month'); }
 
   function openRecordPaymentModal(preselectedPatientId, preselectedType) {
     var idempKey = UI.generateIdempotencyKey('PAY');
@@ -8681,7 +8846,7 @@ var App = (function () {
 
         '<div class="ai-composer-card">' +
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Search or ask patient, payment, summary..." autocomplete="off">' +
+            '<input id="aiQueryInput" class="input" placeholder="Search or ask patient, payment, summary..." autocomplete="off" onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
             '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
@@ -8792,6 +8957,10 @@ var App = (function () {
     setPayFilterPreset: setPayFilterPreset,
     applyCustomPayDays: applyCustomPayDays,
     applyCustomPayRange: applyCustomPayRange,
+    downloadFilteredPaymentsCsv: downloadFilteredPaymentsCsv,
+    downloadMonthlySummaryCsv: downloadMonthlySummaryCsv,
+    shareFilteredPaymentsReport: shareFilteredPaymentsReport,
+    shareMonthlySummaryReport: shareMonthlySummaryReport,
     setQuickDate: setQuickDate,
     openRecordPaymentModal: openRecordPaymentModal,
     searchPayModalPatient: searchPayModalPatient,
@@ -8832,7 +9001,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg8iz2m","builtAt":"2026-12-09T14:40:08.206Z","parentCommit":"28abf52c2e00b78ffc205d8141fcfb528d0975df","parentShort":"28abf52"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg8xc1d","builtAt":"2026-12-09T14:51:18.193Z","parentCommit":"4aff14ebbf0ef71f277fdd86b6277ac0c85d3a4e","parentShort":"4aff14e"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

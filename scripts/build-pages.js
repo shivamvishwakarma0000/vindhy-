@@ -34,7 +34,7 @@ const componentsRaw = fs.readFileSync(path.join(srcDir, 'Components.html'), 'utf
 const jsRaw = fs.readFileSync(path.join(srcDir, 'JavaScript.html'), 'utf8');
 
 const pwaHeadTags = [
-  '  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">',
+  '  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">',
   '  <meta name="theme-color" content="#142B45">',
   '  <meta name="mobile-web-app-capable" content="yes">',
   '  <meta name="apple-mobile-web-app-capable" content="yes">',

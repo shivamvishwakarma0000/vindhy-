@@ -370,10 +370,13 @@ test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update 
   assert.ok(js.includes('applyAppUpdateNow: applyAppUpdateNow'));
   assert.ok(js.includes('submitGlobalSearch: submitGlobalSearch'));
   assert.ok(js.includes('updatePresentDuePreview: updatePresentDuePreview'));
+  assert.ok(js.includes('downloadFilteredPaymentsCsv: downloadFilteredPaymentsCsv'));
+  assert.ok(js.includes('shareFilteredPaymentsReport: shareFilteredPaymentsReport'));
   assert.ok(js.includes('buildUnpaidDueLookup'));
   assert.ok(js.includes('enqueueBackgroundWrite'));
   assert.ok(styles.includes('.due-date-tag-solid'));
   assert.ok(styles.includes('.row-due-unpaid'));
+  assert.ok(styles.includes('.pt-card-compact'));
   assert.ok(versionMeta.buildId && versionMeta.builtAt);
 });
 

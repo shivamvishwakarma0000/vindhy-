@@ -31,6 +31,8 @@
     padding: 0;
     width: 100%;
     max-width: 100%;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
     background: var(--bg);
     color: var(--text);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -1688,7 +1690,9 @@
     .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pay-filter-group { width: 100%; }
-    .pay-filter-group .input { flex: 1; min-width: 90px; }
+    .pay-filter-group .input { flex: 1 1 135px; min-width: 130px; }
+    .pay-filter-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pay-filter-actions .btn { width: 100%; justify-content: center; }
     .card-header { flex-wrap: wrap; gap: 10px; }
     .tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .tabs::-webkit-scrollbar { display: none; }
@@ -1801,31 +1805,27 @@
   .badge-reg-date {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
+    gap: 4px;
+    padding: 2px 7px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     background: #EFF6FF;
     color: #1E40AF;
     border: 1px solid #BFDBFE;
   }
-  .badge-reg-date svg { width: 12px; height: 12px; }
+  .badge-reg-date svg { width: 11px; height: 11px; }
   .badge-sessions {
     background: #EEF2FF;
     color: #3730A3;
     border: 1px solid #C7D2FE;
   }
-  .pt-card-top-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed #E2E8F0;
+  .pt-card-compact {
+    padding: 11px 12px !important;
+    gap: 7px !important;
   }
   .pt-card-name {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 700;
     color: var(--navy);
     line-height: 1.25;
@@ -1833,18 +1833,18 @@
   .pt-card-actions {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
     margin-top: 2px;
   }
   .pt-card-actions .btn {
     width: 100%;
-    height: 40px;
-    min-height: 40px;
-    font-size: 13.5px;
+    height: 36px;
+    min-height: 36px;
+    font-size: 13px;
     font-weight: 600;
-    border-radius: 9px;
+    border-radius: 8px;
     justify-content: center;
-    padding: 0 8px;
+    padding: 0 6px;
   }
   .btn-soft-navy {
     background: #EEF3F8;
