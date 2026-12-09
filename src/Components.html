@@ -34,6 +34,15 @@ var UI = (function () {
     return cleaned ? 'tel:' + cleaned : '';
   }
 
+  function whatsappHref(val, prefillText) {
+    if (!val) return '';
+    var digits = String(val).replace(/\D/g, '');
+    if (!digits || digits.length < 7) return '';
+    if (digits.length === 11 && digits.charAt(0) === '0') digits = digits.slice(1);
+    if (digits.length === 10) digits = '91' + digits;
+    return 'https://wa.me/' + digits + (prefillText ? '?text=' + encodeURIComponent(prefillText) : '');
+  }
+
   function phoneLink(val) {
     var href = phoneHref(val);
     if (!href) return esc(val || 'Not provided');
@@ -90,6 +99,7 @@ var UI = (function () {
     money: money,
     date: date,
     phoneHref: phoneHref,
+    whatsappHref: whatsappHref,
     phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,

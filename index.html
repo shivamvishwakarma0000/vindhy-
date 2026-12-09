@@ -1871,6 +1871,15 @@ var UI = (function () {
     return cleaned ? 'tel:' + cleaned : '';
   }
 
+  function whatsappHref(val, prefillText) {
+    if (!val) return '';
+    var digits = String(val).replace(/\D/g, '');
+    if (!digits || digits.length < 7) return '';
+    if (digits.length === 11 && digits.charAt(0) === '0') digits = digits.slice(1);
+    if (digits.length === 10) digits = '91' + digits;
+    return 'https://wa.me/' + digits + (prefillText ? '?text=' + encodeURIComponent(prefillText) : '');
+  }
+
   function phoneLink(val) {
     var href = phoneHref(val);
     if (!href) return esc(val || 'Not provided');
@@ -1927,6 +1936,7 @@ var UI = (function () {
     money: money,
     date: date,
     phoneHref: phoneHref,
+    whatsappHref: whatsappHref,
     phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,
@@ -4121,6 +4131,7 @@ var App = (function () {
         '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
         res.items.map(function (pt) {
           var callHref = UI.phoneHref(pt.Phone_Number);
+          var waHref = UI.whatsappHref(pt.Phone_Number);
           return (
             '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.Patient_ID) + '\')">' +
               '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
@@ -4135,8 +4146,9 @@ var App = (function () {
                   '</div>' +
                 '</div>' +
               '</div>' +
-              '<div class="search-result-right" style="gap:6px;flex-direction:row;align-items:center;flex-shrink:0;">' +
+              '<div class="search-result-right" style="gap:6px;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;flex-shrink:0;">' +
                 (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;" title="Call ' + UI.esc(pt.Phone_Number) + '"><i data-lucide="phone"></i> Call</a>' : '') +
+                (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="btn btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;background:#E8FAF0;color:#128C4A;border:1px solid #B7E4C7;" title="WhatsApp ' + UI.esc(pt.Phone_Number) + '"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
                 '<button type="button" onclick="event.stopPropagation();document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askAi(\'Full analysis of ' + UI.esc(pt.Patient_ID) + '\')" class="btn btn-secondary btn-sm" style="height:28px;min-height:28px;padding:0 8px;" title="AI Analysis"><i data-lucide="sparkles"></i></button>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">' +
                   (Number(pt.Outstanding_Dues) > 0
@@ -4897,6 +4909,7 @@ var App = (function () {
     }
 
     var profCallHref = UI.phoneHref(pt.Phone_Number || pt.Alternate_Phone);
+    var profWaHref = UI.whatsappHref(pt.Phone_Number || pt.Alternate_Phone);
     var profBoxCls = fin.outstandingDues > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
     document.getElementById('mainContent').innerHTML =
       '<div class="card ' + profBoxCls + '" style="margin-bottom:16px;">' +
@@ -4917,6 +4930,7 @@ var App = (function () {
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
+            (profWaHref ? '<a href="' + UI.esc(profWaHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;background:#16A34A;color:#fff;border:1px solid #16A34A;" title="Message ' + UI.esc(pt.Patient_Name) + ' on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
@@ -7222,6 +7236,7 @@ var App = (function () {
       var fin = reply.profile.financialSummary;
       var ss = reply.profile.sessionStats;
       var callHref = UI.phoneHref(pt.Phone_Number || pt.Alternate_Phone);
+      var waHref = UI.whatsappHref(pt.Phone_Number || pt.Alternate_Phone);
       var altMatches = (reply.matches || []).filter(function (m) { return m.Patient_ID !== pt.Patient_ID; });
 
       return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
@@ -7230,6 +7245,7 @@ var App = (function () {
           '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + '</div></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             (callHref ? '<a href="' + UI.esc(callHref) + '" class="btn btn-success-outline btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+            (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;background:#E8FAF0;color:#128C4A;border:1px solid #B7E4C7;" title="Message ' + UI.esc(pt.Patient_Name) + ' on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
             '<button class="btn btn-teal btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Open Profile</button>' +
             (fin.outstandingDues > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Collect Due</button>' : '') +
           '</div>' +
