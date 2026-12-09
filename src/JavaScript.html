@@ -44,6 +44,7 @@ var App = (function () {
 
   var _activeRequests = 0;
   var _authToken = '';
+  var _isUnlocked = false;
   var _viewCache = {};
   var TOKEN_STORAGE_KEY = 'vindhy_session_token';
   var CACHE_STORAGE_KEY = 'vindhy_cached_bootstrap_v1';
@@ -302,6 +303,7 @@ var App = (function () {
   }
 
   function showLockScreen(msg) {
+    _isUnlocked = false;
     var overlay = document.getElementById('lockOverlay');
     var form = document.getElementById('lockForm');
     var statusEl = document.getElementById('lockStatusMsg');
@@ -451,13 +453,13 @@ var App = (function () {
   var _syncTimer = null;
 
   function syncNow(quiet, forceFresh) {
-    if (!_authToken) {
+    if (!_isUnlocked) {
       if (!quiet) toast('Please unlock the clinic first.', 'warning');
-      return Promise.resolve();
+      return Promise.reject(new Error('Clinic is locked.'));
     }
     if (!state.configured) {
       if (!quiet) toast('Connect your Google Spreadsheet in Settings first.', 'warning');
-      return Promise.resolve();
+      return Promise.reject(new Error('Spreadsheet is not configured.'));
     }
     var btn = document.getElementById('syncBtn');
     if (btn && !quiet) {
@@ -500,11 +502,15 @@ var App = (function () {
         else if (state.page === 'payments') loadPayments();
         else if (state.page === 'reports') loadReports();
         else if (state.page === 'profile' && state.selectedPatientId) openProfile(state.selectedPatientId);
+        return res.data;
       } else if (res && res.error && res.error.indexOf('AUTH_REQUIRED') !== -1) {
         saveAuthToken('');
         showLockScreen('Session expired. Please enter clinic password.');
-      } else if (!quiet && res && res.error) {
-        toast('Sync failed: ' + res.error, 'error');
+        throw new Error(res.error);
+      } else {
+        var errStr = (res && res.error) ? res.error : 'Unable to sync clinic data.';
+        if (!quiet) toast('Sync failed: ' + errStr, 'error');
+        throw new Error(errStr);
       }
     }, function (err) {
       if (btn) {
@@ -515,6 +521,7 @@ var App = (function () {
       if (!quiet) {
         toast((err && err.message) ? err.message : 'Sync failed. Check internet and tap Refresh again.', 'error');
       }
+      throw err;
     });
   }
 
@@ -524,7 +531,7 @@ var App = (function () {
       btnEl.innerHTML = '<i data-lucide="refresh-cw" class="spin-icon"></i> Syncing...';
       UI.refreshIcons();
     }
-    syncNow(true, false).then(function () {
+    syncNow(true, true).then(function () {
       state.justRefreshedSection = sectionName;
       toast('Synced latest Google Sheet data.', 'success');
       if (sectionName === 'dashboard') loadDashboard();
@@ -572,6 +579,7 @@ var App = (function () {
   }
 
   function applyBootstrapData(data, fromLocalCache) {
+    _isUnlocked = true;
     state.user = data.user;
     state.settings = data.settings || {};
     state.enums = data.enums || {};
@@ -1204,7 +1212,8 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
-              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Remove</button>' : '') +
+              (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
+              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -1229,7 +1238,8 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
-              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Remove</button>' : '') +
+              (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
+              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
             '</div>' +
           '</div>';
         }).join('') +
@@ -1624,7 +1634,8 @@ var App = (function () {
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
             (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
-            (pt.Patient_Status === 'Dropped' && isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="trash-2"></i> Remove Patient</button>' : '') +
+            (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="rotate-ccw"></i> Revoke Dropped</button>' : '') +
+            (pt.Patient_Status === 'Dropped' && isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="trash-2"></i> Delete Patient</button>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="calendar-plus"></i> Schedule Follow-up</button>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
             '<button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="package"></i> Add Package</button>' +
@@ -1657,6 +1668,16 @@ var App = (function () {
     });
   }
 
+  function revokeDroppedPatient(patientId, patientName) {
+    if (!window.confirm('Revoke Dropped status for "' + (patientName || patientId) + '" and restore them as Active?')) return;
+    callApi('apiUpdatePatient', patientId, { patientStatus: 'Active' }).then(function () {
+      toast('Dropped status revoked. Patient is Active again.', 'success');
+      if (state.page === 'profile') openProfile(patientId);
+      else if (state.page === 'eod') loadEndOfDay();
+      else loadPatients();
+    });
+  }
+
   function openDeletePatientModal(patientId, patientName) {
     var prof = Store.getPatientProfile(patientId);
     var fin = prof && prof.financialSummary ? prof.financialSummary : null;
@@ -1666,27 +1687,42 @@ var App = (function () {
 
     var body =
       '<div class="alert alert-danger">' +
-        '<strong>Permanent Delete Warning:</strong> Removing Dropped patient <strong>' + UI.esc(patientName) + ' (' + UI.esc(patientId) + ')</strong> will permanently delete ALL of their records from Google Sheets (Patients, Attendance, Appointments, Payments, Charges, Packages &amp; Notes).' +
+        '<strong>Confirmation (1 of 2) — Delete Patient:</strong> Deleting Dropped patient <strong>' + UI.esc(patientName) + ' (' + UI.esc(patientId) + ')</strong> will permanently erase ALL of their records from Google Sheets (Patients, Attendance, Appointments, Payments, Charges, Packages &amp; Notes).' +
       '</div>' +
       (fin
         ? '<div class="ai-analysis-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">' +
-            '<div class="ai-stat-pill"><div class="lbl">Visits Erased</div><div class="val">' + visitsCount + '</div></div>' +
-            '<div class="ai-stat-pill"><div class="lbl">Removed from Earnings</div><div class="val mono" style="color:var(--danger);">' + UI.money(paidAmt) + '</div></div>' +
-            '<div class="ai-stat-pill"><div class="lbl">Dues Removed</div><div class="val mono">' + UI.money(duesAmt) + '</div></div>' +
+            '<div class="ai-stat-pill"><div class="lbl">Visits Deleted</div><div class="val">' + visitsCount + '</div></div>' +
+            '<div class="ai-stat-pill"><div class="lbl">Minus from Earnings</div><div class="val mono" style="color:var(--danger);">' + UI.money(paidAmt) + '</div></div>' +
+            '<div class="ai-stat-pill"><div class="lbl">Dues Deleted</div><div class="val mono">' + UI.money(duesAmt) + '</div></div>' +
           '</div>'
         : '') +
-      '<div class="help-text" style="margin-top:8px;">All clinic totals, daily/monthly earnings, and reports will automatically exclude this patient after deletion. This cannot be undone.</div>';
+      '<div class="help-text" style="margin-top:8px;">All monthly earnings, daily collections, and clinic records of this patient will be subtracted and erased.</div>';
 
-    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Keep Record</button>' +
-      '<button id="delPtSubmitBtn" type="button" class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.submitDeleteDroppedPatient(\'' + UI.esc(patientId) + '\')">Delete Forever</button>';
-    openModal('Remove Dropped Patient', body, footer, false);
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button type="button" class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeleteConfirmStep2Modal(\'' + UI.esc(patientId) + '\', \'' + UI.esc(patientName) + '\', ' + Number(paidAmt || 0) + ')">Continue Delete (1/2) →</button>';
+    openModal('Delete Patient — Step 1 of 2', body, footer, false);
+  }
+
+  function openDeleteConfirmStep2Modal(patientId, patientName, paidAmt) {
+    var body =
+      '<div class="alert alert-danger">' +
+        '<strong>Final Confirmation (2 of 2):</strong> Are you completely sure you want to permanently delete <strong>' + UI.esc(patientName) + ' (' + UI.esc(patientId) + ')</strong>?' +
+      '</div>' +
+      '<div style="font-size:13.5px;color:var(--navy);line-height:1.6;">' +
+        '• Total fees of <strong style="color:var(--danger);">' + UI.money(paidAmt || 0) + '</strong> will be removed from monthly &amp; clinic earnings.<br>' +
+        '• All past visits, appointments, payments, charges, and notes will be erased from Google Sheets forever.' +
+      '</div>';
+
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">No, Keep Patient</button>' +
+      '<button id="delPtSubmitBtn" type="button" class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.submitDeleteDroppedPatient(\'' + UI.esc(patientId) + '\')">Yes, Delete Patient Forever</button>';
+    openModal('Confirm Delete Patient (2 of 2)', body, footer, false);
   }
 
   function submitDeleteDroppedPatient(patientId) {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
     var btn = document.getElementById('delPtSubmitBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Removing...'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Deleting...'; }
     callApi('apiDeleteDroppedPatient', patientId).then(function (res) {
       closeModal();
       if (Store.hasSnapshot()) {
@@ -1696,13 +1732,13 @@ var App = (function () {
           settings: state.settings, enums: state.enums, snapshot: Store.getSnapshot()
         });
       }
-      toast('Removed ' + ((res && res.deletedPatientName) || patientId) + ' and erased all fees & records from Google Sheets.', 'success');
+      toast('Deleted ' + ((res && res.deletedPatientName) || patientId) + ' and erased all fees & records from Google Sheets.', 'success');
       if (state.page === 'profile') navigate('patients');
       else if (state.page === 'eod') loadEndOfDay();
       else loadPatients();
     }).catch(function () {
       state.activeModalSubmitLock = false;
-      if (btn) { btn.disabled = false; btn.textContent = 'Delete Forever'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Yes, Delete Patient Forever'; }
     });
   }
 
@@ -3618,8 +3654,9 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Profile</button>' +
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Complete</button>' : '') +
               (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped</button>' : '') +
-              ((p.Patient_Status === 'Completed' || p.Patient_Status === 'Dropped') ? '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>' : '') +
-              (p.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Remove</button>' : '') +
+              (p.Patient_Status === 'Completed' ? '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>' : '') +
+              (p.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
+              (p.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Delete Patient</button>' : '') +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -3642,7 +3679,7 @@ var App = (function () {
             '<div class="fu-actions-grid">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Open Profile</button>' +
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Mark Complete</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>') +
-              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : (state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Remove Forever</button>' : '')) +
+              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Revoke Dropped</button>' + (state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Delete Patient</button>' : '')) +
             '</div>' +
           '</div>';
         }).join('') +
@@ -4144,7 +4181,9 @@ var App = (function () {
     openProfile: openProfile,
     switchProfileTab: switchProfileTab,
     exportPatientSummaryCsv: exportPatientSummaryCsv,
+    revokeDroppedPatient: revokeDroppedPatient,
     openDeletePatientModal: openDeletePatientModal,
+    openDeleteConfirmStep2Modal: openDeleteConfirmStep2Modal,
     submitDeleteDroppedPatient: submitDeleteDroppedPatient,
     openEditPatientModal: openEditPatientModal,
     saveEditedPatient: saveEditedPatient,

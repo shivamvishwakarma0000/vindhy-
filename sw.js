@@ -1,5 +1,5 @@
 /* Lightweight PWA Service Worker for Vindhy Clinic Launcher */
-const CACHE_NAME = 'vindhy-pwa-shell-v2';
+const CACHE_NAME = 'vindhy-pwa-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -37,7 +37,7 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   event.respondWith(
-    fetch(event.request).catch(function () {
+    fetch(event.request, { cache: 'no-store' }).catch(function () {
       return caches.match(event.request);
     })
   );

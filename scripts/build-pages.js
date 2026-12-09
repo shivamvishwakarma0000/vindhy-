@@ -33,7 +33,9 @@ const pwaHeadTags = [
 const swBootScript = `
 <script>
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
+      if (reg && reg.update) reg.update();
+    }).catch(function () {});
   }
 </script>
 </body>`;
