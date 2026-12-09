@@ -128,6 +128,9 @@ var SettingsService = (function () {
             : '';
         }
       }
+      if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(String(map.day_close_cutoff_time || ''))) {
+        map.day_close_cutoff_time = '20:00';
+      }
       _cacheMap = map;
       try {
         CacheService.getScriptCache().put('SETTINGS_MAP_' + sid, JSON.stringify(map), 600);

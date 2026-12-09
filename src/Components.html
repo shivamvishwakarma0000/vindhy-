@@ -960,11 +960,28 @@ var ClinicAI = (function () {
     return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
   }
 
+  function parseDateMention(rawQuery, defaultYear) {
+    var s = String(rawQuery || '').trim();
+    var iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(s);
+    if (iso) return iso[1];
+    var dmy = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/.exec(s);
+    if (dmy) {
+      return dmy[3] + '-' + String(Number(dmy[2])).padStart(2, '0') + '-' + String(Number(dmy[1])).padStart(2, '0');
+    }
+    var monMap = { jan: '01', january: '01', feb: '02', february: '02', mar: '03', march: '03', apr: '04', april: '04', may: '05', jun: '06', june: '06', jul: '07', july: '07', aug: '08', august: '08', sep: '09', sept: '09', september: '09', oct: '10', october: '10', nov: '11', november: '11', dec: '12', december: '12' };
+    var dMon = /\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(\d{4}))?\b/i.exec(s);
+    if (dMon) {
+      var yr = dMon[3] || defaultYear || String(new Date().getFullYear());
+      return yr + '-' + monMap[dMon[2].toLowerCase()] + '-' + String(Number(dMon[1])).padStart(2, '0');
+    }
+    return '';
+  }
+
   function extractPatientCandidate(rawQuery) {
     var cleaned = String(rawQuery || '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
-      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|open|give|get|list|all|who|what|when|where|how|many|much|is|are|was|were|will|can|you|do|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|balance|payment|payments|paid|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna)\b/g, ' ')
+      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|phone|mobile|contact|number|open|give|get|list|all|every|each|who|what|when|where|how|many|much|which|is|are|was|were|will|can|could|would|do|does|did|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|owes|owe|balance|payment|payments|paid|pay|transactions?|receipts?|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|discount|discounts|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|diagnosis|treatment|pain|reason|condition|plan|package|packages|session|sessions|visit|visits|notes?|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna|kaun|kisko|sabhi|puri)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     return cleaned;
@@ -1065,10 +1082,11 @@ var ClinicAI = (function () {
       }
     }
 
-    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|upi|cash|card|bank|refund|advance|month|monthly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?)\b/i.test(q);
+    var explicitDate = parseDateMention(qRaw, snap.today.slice(0, 4));
+    var isTopicKeywordOnly = /\b(today|yesterday|aaj|kal|end of day|eod|close day|present|absent|pending|walk[\s-]?in|registered|attendance|due|dues|unpaid|owes|owe|balance|earning|earnings|income|revenue|collection|collected|payment|payments|paid|transactions?|receipts?|upi|cash|card|bank|refund|advance|discount|month|monthly|week|weekly|follow[\s-]?ups?|tomorrow|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|summary|reports?|how many|kitne|kitna|patients?|packages?|per[\s-]?session|all|list)\b/i.test(q) || !!explicitDate;
     var candidate = extractPatientCandidate(qRaw);
 
-    if (candidate && candidate.length >= 2) {
+    if (candidate && candidate.length >= 2 && !explicitDate) {
       var ptSearch = Store.searchPatients(candidate, { page: 1, pageSize: 6 });
       if (ptSearch.items && ptSearch.items.length > 0) {
         var topProf = Store.getPatientProfile(ptSearch.items[0].Patient_ID);
@@ -1078,25 +1096,57 @@ var ClinicAI = (function () {
           return ptAnalysis;
         }
       }
+      // Check if candidate matches condition/diagnosis/reason across patients
+      var condMatches = snap.patients.filter(function (pt) {
+        var hay = (String(pt.Primary_Reason || '') + ' ' + String(pt.Diagnosis || '') + ' ' + String(pt.Treatment_Plan || '')).toLowerCase();
+        return hay.indexOf(candidate) !== -1;
+      });
+      if (condMatches.length > 0) {
+        return {
+          type: 'patient_list',
+          title: 'Patients matching "' + candidate + '"',
+          patients: condMatches,
+          summaryText: 'Found ' + condMatches.length + ' patient(s) matching "' + candidate + '": ' +
+            condMatches.slice(0, 8).map(function (p) { return p.Patient_Name + ' (' + p.Patient_ID + ')'; }).join(', ') + '.'
+        };
+      }
       if (!isTopicKeywordOnly) {
         return {
           type: 'text',
-          title: 'Patient / Query Notice',
+          title: 'No Exact Record Found',
           needsExternalAi: true,
-          summaryText: 'No patient matched "' + candidate + '". Try searching by patient name, phone digits, or ID — or add a free Gemini API key in Settings for general AI conversation.'
+          summaryText: 'No patient or clinical condition matched "' + candidate + '". You can ask by patient name, ID, phone, condition (e.g. knee/back pain), date (e.g. 03/12/2026), dues, or UPI/Cash.'
         };
       }
     }
 
-    // 3. Financial / Dues / UPI / Cash / N-Days questions
-    if (/\b(due|dues|unpaid|balance|earning|earnings|income|revenue|collection|collected|payment|payments|paid|upi|cash|card|bank|refund|advance|money|days?|month|monthly)\b/i.test(q)) {
+    // 3. Explicit date query (e.g. 03/12/2026 or 3 dec)
+    if (explicitDate && !/\b(earning|income|revenue|collection|payment|upi|cash|card)\b/i.test(q)) {
+      var dateEod = Store.getEndOfDaySummary(explicitDate);
+      return {
+        type: 'day_summary',
+        eod: dateEod,
+        summaryText: 'Summary for ' + UI.date(explicitDate) + ': ' + dateEod.counts.registeredToday + ' registered, ' +
+          dateEod.counts.present + ' present, ' + dateEod.counts.absent + ' absent, ' + dateEod.counts.pending + ' pending. ' +
+          'Total collection: ' + UI.money(dateEod.financials.totalCollected) + ' (UPI: ' + UI.money(dateEod.financials.upi) + ', Cash: ' + UI.money(dateEod.financials.cash) + ').'
+      };
+    }
+
+    // 4. Financial / Dues / UPI / Cash / Transactions / N-Days questions
+    if (/\b(due|dues|unpaid|owes|owe|balance|earning|earnings|income|revenue|collection|collected|payment|payments|paid|transactions?|receipts?|upi|cash|card|bank|refund|advance|discount|money|days?|month|monthly|week|weekly)\b/i.test(q) && !/\bmonthly patients?\b/i.test(q)) {
       var daysMatch = /(\d+)\s*days?/i.exec(q);
       var filterOpts = { month: snap.currentMonth, days: 10, endDate: snap.today };
       var rangeLabel = 'Last 10 Days';
-      if (daysMatch) {
+      if (explicitDate) {
+        filterOpts = { month: explicitDate.slice(0, 7), days: 1, startDate: explicitDate, endDate: explicitDate };
+        rangeLabel = UI.date(explicitDate);
+      } else if (daysMatch) {
         var nDays = Math.max(1, Math.min(3650, parseInt(daysMatch[1], 10) || 10));
         filterOpts = { month: snap.currentMonth, days: nDays, endDate: snap.today };
         rangeLabel = 'Last ' + nDays + ' Days';
+      } else if (/\b(week|weekly|7\s*d)\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, days: 7, endDate: snap.today };
+        rangeLabel = 'Last 7 Days';
       } else if (/\b(today|aaj)\b/.test(q)) {
         filterOpts = { month: snap.currentMonth, days: 1, startDate: snap.today, endDate: snap.today };
         rangeLabel = 'Today (' + UI.date(snap.today) + ')';
@@ -1107,6 +1157,9 @@ var ClinicAI = (function () {
       } else if (/\b(this month|month|monthly)\b/.test(q)) {
         filterOpts = { month: snap.currentMonth, startDate: snap.today.slice(0, 7) + '-01', endDate: snap.today };
         rangeLabel = 'This Month (' + snap.currentMonth + ')';
+      } else if (/\b(transactions?|receipts?|history|all)\b/.test(q)) {
+        filterOpts = { month: snap.currentMonth, days: 30, endDate: snap.today };
+        rangeLabel = 'Last 30 Days';
       }
       var ov = Store.getPaymentsAndDuesOverview(filterOpts);
       var ps = ov.periodSummary;
@@ -1123,7 +1176,7 @@ var ClinicAI = (function () {
       };
     }
 
-    // 4. End of Day / Today / Yesterday Attendance Summary
+    // 5. End of Day / Today / Yesterday Attendance Summary
     if (/\b(today|yesterday|aaj|kal|end of day|eod|present|absent|pending|walk[\s-]?in|registered|attendance|summary|kitne)\b/i.test(q) && !/\bfollow/i.test(q)) {
       var targetDate = /\b(yesterday|kal)\b/.test(q) ? shiftIsoDate(snap.today, -1) : snap.today;
       var eod = Store.getEndOfDaySummary(targetDate);
@@ -1137,7 +1190,7 @@ var ClinicAI = (function () {
       };
     }
 
-    // 5. Follow-ups / Overdue / Missed / Inactive
+    // 6. Follow-ups / Overdue / Missed / Inactive
     if (/\b(follow|tomorrow|upcoming|overdue|missed|inactive|no recent)\b/i.test(q)) {
       var fu = Store.getFollowupsDashboard(snap.today);
       return {
@@ -1148,7 +1201,29 @@ var ClinicAI = (function () {
       };
     }
 
-    // 6. Outcomes (Completed / Dropped / Active / Total Patients)
+    // 7. Fee-type / All Patients / Directory queries
+    if (/\b(all patients?|patient list|directory|monthly patients?|per[\s-]?session|packages?)\b/i.test(q)) {
+      var filteredPts = snap.patients.slice();
+      var titleLbl = 'All Registered Patients (' + filteredPts.length + ')';
+      if (/monthly/.test(q)) {
+        filteredPts = filteredPts.filter(function (p) { return p.Fee_Type === 'Monthly'; });
+        titleLbl = 'Monthly Plan Patients (' + filteredPts.length + ')';
+      } else if (/per[\s-]?session/.test(q)) {
+        filteredPts = filteredPts.filter(function (p) { return p.Fee_Type === 'Per-session'; });
+        titleLbl = 'Per-session Patients (' + filteredPts.length + ')';
+      } else if (/package/.test(q)) {
+        filteredPts = filteredPts.filter(function (p) { return p.Fee_Type === 'Advance/Package'; });
+        titleLbl = 'Package / Advance Patients (' + filteredPts.length + ')';
+      }
+      return {
+        type: 'patient_list',
+        title: titleLbl,
+        patients: filteredPts,
+        summaryText: titleLbl + ': ' + filteredPts.slice(0, 10).map(function (p) { return p.Patient_Name + ' (' + p.Patient_ID + ')'; }).join(', ') + '.'
+      };
+    }
+
+    // 8. Outcomes (Completed / Dropped / Active / Total Patients)
     if (/\b(complete|completed|drop|dropped|left|active|outcomes?|total patient|patients?)\b/i.test(q)) {
       var active = [], completed = [], dropped = [], paused = [];
       for (var pIdx = 0; pIdx < snap.patients.length; pIdx++) {
@@ -1170,7 +1245,7 @@ var ClinicAI = (function () {
       };
     }
 
-    // 7. Full Clinic Overview Catch-All
+    // 9. Full Clinic Overview Catch-All
     var dash = Store.getDashboardSummary(snap.today);
     var ovAll = Store.getPaymentsAndDuesOverview({ month: snap.currentMonth, days: 10, endDate: snap.today });
     var eodAll = Store.getEndOfDaySummary(snap.today);

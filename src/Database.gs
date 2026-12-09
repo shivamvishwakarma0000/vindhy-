@@ -8,12 +8,14 @@ var Database = (function () {
   var SPREADSHEET_ID_PROP = 'SPREADSHEET_ID';
   var _cachedSpreadsheet = null;
   var _sheetCache = {};
+  var _sheetHandleMap = null;
 
   function invalidateSheetCache(sheetName) {
     if (sheetName) {
       delete _sheetCache[sheetName];
     } else {
       _sheetCache = {};
+      _sheetHandleMap = null;
     }
     try {
       CacheService.getScriptCache().put('CLINIC_SNAP_VER', String(Date.now()), 21600);
@@ -64,6 +66,7 @@ var Database = (function () {
     PropertiesService.getScriptProperties().setProperty(SPREADSHEET_ID_PROP, clean);
     _cachedSpreadsheet = ss;
     _sheetCache = {};
+    _sheetHandleMap = null;
     try {
       var c = CacheService.getScriptCache();
       c.put('DB_VALID_' + clean, '', 1);
@@ -80,6 +83,7 @@ var Database = (function () {
   function clearSpreadsheetCache() {
     _cachedSpreadsheet = null;
     _sheetCache = {};
+    _sheetHandleMap = null;
   }
 
   function getSpreadsheet() {
@@ -350,7 +354,18 @@ var Database = (function () {
 
   function getSheetOrThrow_(sheetName) {
     var ss = getSpreadsheet();
-    var sheet = ss.getSheetByName(sheetName);
+    if (!_sheetHandleMap) {
+      _sheetHandleMap = {};
+      try {
+        var all = ss.getSheets();
+        for (var i = 0; i < all.length; i++) {
+          _sheetHandleMap[all[i].getName()] = all[i];
+        }
+      } catch (e) {
+        _sheetHandleMap = null;
+      }
+    }
+    var sheet = (_sheetHandleMap && _sheetHandleMap[sheetName]) || ss.getSheetByName(sheetName);
     if (!sheet) {
       throw new Error('Required database sheet "' + sheetName + '" is missing. Please run Database Setup from Settings.');
     }
@@ -360,6 +375,9 @@ var Database = (function () {
   function normalizeCellValue_(header, rawVal) {
     if (rawVal === null || rawVal === undefined) return '';
     if (Object.prototype.toString.call(rawVal) === '[object Date]' && !isNaN(rawVal.getTime())) {
+      if (rawVal.getFullYear() === 1899) {
+        return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'HH:mm');
+      }
       if (/Time|Created_At|Updated_At|Timestamp/i.test(header)) {
         if (/Arrival_Time/i.test(header)) {
           return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'HH:mm:ss');

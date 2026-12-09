@@ -443,6 +443,8 @@ var App = (function () {
       var p = navBtns[i].getAttribute('data-page');
       navBtns[i].classList.toggle('active', p === pageKey || (pageKey === 'profile' && p === 'patients'));
     }
+    var sbInstall = document.getElementById('sidebarInstallBtn');
+    if (sbInstall) sbInstall.style.display = isAppStandaloneOrFramed() ? 'none' : '';
     toggleMobileSidebar(false);
   }
 
@@ -522,9 +524,9 @@ var App = (function () {
       btnEl.innerHTML = '<i data-lucide="refresh-cw" class="spin-icon"></i> Syncing...';
       UI.refreshIcons();
     }
-    syncNow(true, true).then(function () {
+    syncNow(true, false).then(function () {
       state.justRefreshedSection = sectionName;
-      toast('Refreshed! Latest Google Sheet data loaded.', 'success');
+      toast('Synced latest Google Sheet data.', 'success');
       if (sectionName === 'dashboard') loadDashboard();
       else if (sectionName === 'attendance') loadAttendance();
       else if (sectionName === 'eod') loadEndOfDay();
@@ -534,7 +536,7 @@ var App = (function () {
           if (state.page === 'dashboard' && sectionName === 'dashboard') loadDashboard();
           else if (state.page === 'attendance' && sectionName === 'attendance') loadAttendance();
         }
-      }, 1500);
+      }, 900);
     }, function (err) {
       if (btnEl) {
         btnEl.disabled = false;
@@ -3333,15 +3335,6 @@ var App = (function () {
     }).join('') : '';
 
     document.getElementById('mainContent').innerHTML =
-      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
-
       '<div class="grid-2">' +
         '<div class="card">' +
           '<div class="card-header"><h3 class="card-title">Google Sheets Connection</h3>' + (v.valid ? '<span class="badge badge-success">Healthy</span>' : '<span class="badge badge-warning">Attention</span>') + '</div>' +
@@ -3802,7 +3795,8 @@ var App = (function () {
     };
     state.aiMessages.push(botMsg);
     if (state.aiMessages.length > 30) state.aiMessages = state.aiMessages.slice(state.aiMessages.length - 30);
-    renderAiAssistant();
+    if (document.getElementById('aiMessagesBox')) renderAiMessagesOnly();
+    else renderAiAssistant();
 
     if (state.aiAutoSpeak && reply && reply.summaryText && !shouldCallGemini) {
       speakAiText(reply.summaryText);
@@ -3817,11 +3811,11 @@ var App = (function () {
         } else if (res && res.error) {
           botMsg.geminiError = res.error;
         }
-        if (state.page === 'ai') renderAiAssistant();
+        if (state.page === 'ai') renderAiMessagesOnly();
       }, function (err) {
         botMsg.geminiLoading = false;
         botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI right now.';
-        if (state.page === 'ai') renderAiAssistant();
+        if (state.page === 'ai') renderAiMessagesOnly();
       });
     }
   }
@@ -3836,7 +3830,7 @@ var App = (function () {
     }
     msg.geminiLoading = true;
     msg.geminiError = '';
-    renderAiAssistant();
+    renderAiMessagesOnly();
     callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query), buildAiChatHistory(4)]).then(function (res) {
       msg.geminiLoading = false;
       if (res && res.ok && res.data && res.data.answer) {
@@ -3844,11 +3838,11 @@ var App = (function () {
       } else {
         msg.geminiError = (res && res.error) ? res.error : 'Unable to get Gemini response.';
       }
-      if (state.page === 'ai') renderAiAssistant();
+      if (state.page === 'ai') renderAiMessagesOnly();
     }, function (err) {
       msg.geminiLoading = false;
       msg.geminiError = (err && err.message) ? err.message : 'Network error calling Gemini.';
-      if (state.page === 'ai') renderAiAssistant();
+      if (state.page === 'ai') renderAiMessagesOnly();
     });
   }
 
@@ -3935,7 +3929,8 @@ var App = (function () {
     if (reply.type === 'finance') {
       var ps = reply.overview.periodSummary;
       var ms = reply.overview.monthSummary;
-      var duesTop = (reply.overview.duesList || []).slice(0, 6);
+      var duesTop = (reply.overview.duesList || []).slice(0, 8);
+      var recentTx = (reply.overview.filteredTransactions || []).slice(0, 6);
       return '<div><strong>' + UI.esc(reply.rangeLabel) + ' Earning Analysis</strong> (' + UI.esc(UI.date(ps.startDate)) + ' to ' + UI.esc(UI.date(ps.endDate)) + ')</div>' +
         '<div class="ai-analysis-grid">' +
           '<div class="ai-stat-pill"><div class="lbl">Total Earning</div><div class="val mono" style="color:var(--success);">' + UI.money(ps.totalEarning) + '</div></div>' +
@@ -3944,11 +3939,22 @@ var App = (function () {
           '<div class="ai-stat-pill"><div class="lbl">Card / Bank</div><div class="val mono">' + UI.money((ps.modeBreakdown.Card || 0) + (ps.modeBreakdown['Bank Transfer'] || 0)) + '</div></div>' +
         '</div>' +
         '<div class="help-text">Month (' + UI.esc(ms.month) + ') Total: <strong>' + UI.money(ms.totalEarning) + '</strong> • Clinic Outstanding Dues: <strong style="color:var(--danger);">' + UI.money(reply.overview.totals.totalOutstandingDues) + '</strong> (' + reply.overview.totals.patientsWithDuesCount + ' patients)</div>' +
-        (duesTop.length > 0 ? '<div style="margin-top:8px;"><strong>Top Pending Dues:</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+        (recentTx.length > 0 ? '<div style="margin-top:8px;"><strong>Transactions in Period:</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
+          recentTx.map(function (t) {
+            return '<button type="button" class="chip-btn" onclick="App.openProfile(\'' + UI.esc(t.Patient_ID) + '\', \'payments\')">' +
+              UI.esc(UI.date(t.Transaction_Date)) + ' • ' + UI.esc(t.Patient_Name || t.Patient_ID) + ' • ' + UI.money(t.Amount) + ' (' + UI.esc(t.Payment_Mode || 'Cash') + ')</button>';
+          }).join('') + '</div></div>' : '') +
+        (duesTop.length > 0 ? '<div style="margin-top:8px;"><strong>Pending Dues (Tap to Collect):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
           duesTop.map(function (d) {
             return '<button type="button" class="chip-btn" style="border-color:#F4C4C4;background:#FEF6F6;color:var(--danger);" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')">' +
               UI.esc(d.patientName) + ' — ' + UI.money(d.outstandingDues) + '</button>';
           }).join('') + '</div></div>' : '');
+    }
+
+    if (reply.type === 'patient_list') {
+      return '<div><strong>' + UI.esc(reply.title || 'Matching Patients') + '</strong></div>' +
+        '<div class="help-text" style="margin-top:4px;">' + UI.esc(reply.summaryText) + '</div>' +
+        renderAiPatientChips(reply.patients || [], 'No matching patients found.');
     }
 
     if (reply.type === 'day_summary') {
@@ -4003,10 +4009,8 @@ var App = (function () {
     return '<div><strong>' + UI.esc(reply.title || 'Assistant') + '</strong><div style="margin-top:4px;">' + UI.esc(reply.summaryText || '') + '</div></div>';
   }
 
-  function renderAiAssistant() {
-    updateChrome('ai', 'Clinic AI Assistant');
-    var geminiConfigured = state.settings && state.settings.gemini_configured === 'true';
-    var msgsHtml = (state.aiMessages || []).map(function (m, idx) {
+  function buildAiMessagesHtml() {
+    return (state.aiMessages || []).map(function (m, idx) {
       if (m.role === 'user') {
         return '<div class="ai-msg ai-msg-user">' + UI.esc(m.text) + '</div>';
       }
@@ -4016,7 +4020,13 @@ var App = (function () {
       } else if (m.geminiAnswer) {
         geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI Answer:</strong>\n' + formatAiMarkdownHtml(m.geminiAnswer) + '</div>';
       } else if (m.geminiError) {
-        geminiHtml = '<div class="alert alert-warning" style="margin-top:8px;">' + UI.esc(m.geminiError) + '</div>';
+        var errTxt = String(m.geminiError);
+        var isScopeErr = errTxt.indexOf('script.external_request') !== -1 || errTxt.indexOf('UrlFetchApp') !== -1;
+        geminiHtml = '<div class="alert alert-warning" style="margin-top:8px;">' +
+          (isScopeErr
+            ? '<strong>One-time Google Apps Script permission needed for Gemini:</strong> Open your Apps Script Editor tab → Run any function once → Click <strong>Review Permissions → Allow</strong>. (Instant Local Clinic AI answers above already work!)'
+            : UI.esc(errTxt)) +
+        '</div>';
       }
       return '<div class="ai-msg ai-msg-bot">' +
         '<div class="ai-bot-head">' +
@@ -4032,6 +4042,23 @@ var App = (function () {
         geminiHtml +
       '</div>';
     }).join('');
+  }
+
+  function renderAiMessagesOnly() {
+    var box = document.getElementById('aiMessagesBox');
+    if (!box) {
+      renderAiAssistant();
+      return;
+    }
+    box.innerHTML = buildAiMessagesHtml();
+    box.scrollTop = box.scrollHeight;
+    UI.refreshIcons();
+  }
+
+  function renderAiAssistant() {
+    updateChrome('ai', 'Clinic AI Assistant');
+    var geminiConfigured = state.settings && state.settings.gemini_configured === 'true';
+    var msgsHtml = buildAiMessagesHtml();
 
     document.getElementById('mainContent').innerHTML =
       '<div class="ai-shell">' +
@@ -4040,9 +4067,9 @@ var App = (function () {
             '<div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i data-lucide="sparkles"></i> Vindhy Clinic AI Assistant ' +
               (geminiConfigured
                 ? '<span class="badge" style="background:#DCFCE7;color:#166534;">Gemini AI Connected</span>'
-                : '<span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;">Instant Local AI (No API Needed)</span>') +
+                : '<span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;">Instant Local AI Ready</span>') +
             '</div>' +
-            '<div style="font-size:12px;color:#CBE4E9;margin-top:3px;">Ask by text or live voice: analyze any patient, check UPI/Cash earnings, dues, or daily summaries</div>' +
+            '<div style="font-size:12px;color:#CBE4E9;margin-top:3px;">Ask by text or live voice: analyze any patient, check UPI/Cash earnings, dues, dates, or conditions</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (!geminiConfigured ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'settings\')"><i data-lucide="key-round"></i> Add Gemini Key</button>' : '') +
@@ -4060,13 +4087,13 @@ var App = (function () {
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Last 10 days UPI and Cash earning\')">10-Day UPI &amp; Cash</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'This month financial summary\')">Month Summary</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'Completed and dropped patients\')">Outcomes</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askAi(\'All patients\')">All Patients</button>' +
           '</div>' +
           '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
           '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" style="flex:1;" placeholder="Type or tap Mic (live text appears as you speak)..." autocomplete="off">' +
+            '<input id="aiQueryInput" class="input" placeholder="Type or tap Mic (live text appears as you speak)..." autocomplete="off">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
           '</form>' +
         '</div>' +
       '</div>';

@@ -319,6 +319,17 @@ test('ClinicAI local engine & live voice helpers execute without ReferenceErrors
   assert.equal(navRes.type, 'navigate');
   assert.equal(navRes.page, 'payments');
 
+  const condRes = sandbox.ClinicAI.answer('knee pain');
+  assert.equal(condRes.type, 'patient_list');
+  assert.equal(condRes.patients.length, 1);
+
+  const allPtsRes = sandbox.ClinicAI.answer('all patients');
+  assert.equal(allPtsRes.type, 'patient_list');
+  assert.equal(allPtsRes.patients.length, 1);
+
+  const dateRes = sandbox.ClinicAI.answer('03/12/2026');
+  assert.equal(dateRes.type, 'day_summary');
+
   const ctx = sandbox.ClinicAI.buildPromptContext('shivam');
   assert.ok(Array.isArray(ctx.allPatients) && ctx.allPatients.length === 1);
   assert.ok(Array.isArray(ctx.recentPayments) && ctx.recentPayments.length === 1);
