@@ -106,6 +106,9 @@
         <button class="nav-item" data-page="settings" onclick="App.navigate('settings')">
           <i data-lucide="settings"></i><span>Settings</span>
         </button>
+        <button class="nav-item" id="sidebarInstallBtn" onclick="App.openInstallAppModal()" style="color:#7CE3DE;">
+          <i data-lucide="download"></i><span>Install / Download App</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -171,7 +174,10 @@
           <button class="btn btn-teal btn-sm" id="topbarAiBtn" onclick="App.navigate('ai')" title="Open Vindhy Clinic AI Assistant">
             <i data-lucide="sparkles"></i><span class="hide-xs">AI</span>
           </button>
-          <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow()" title="Sync latest data from Google Sheets">
+          <button class="btn btn-secondary btn-sm" id="topbarInstallBtn" onclick="App.openInstallAppModal()" title="Download / Install Vindhy App">
+            <i data-lucide="download"></i>
+          </button>
+          <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow(false, true)" title="Sync latest data from Google Sheets">
             <i data-lucide="refresh-cw"></i>
           </button>
           <button class="btn btn-secondary btn-sm" onclick="App.lockClinic()" title="Lock clinic screen">

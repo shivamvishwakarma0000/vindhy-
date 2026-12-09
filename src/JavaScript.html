@@ -206,6 +206,7 @@ var App = (function () {
       _deferredInstallPrompt.userChoice.then(function (choice) {
         if (choice && choice.outcome === 'accepted') {
           _pwaInstalledSession = true;
+          toast('Vindhy App installed!', 'success');
         }
         _deferredInstallPrompt = null;
         updateLockDownloadVisibility();
@@ -220,6 +221,83 @@ var App = (function () {
       if (pwaLink && window.location && /github\.io$/i.test(window.location.hostname || '')) {
         pwaLink.style.display = 'none';
       }
+    }
+  }
+
+  function openInstallAppModal() {
+    toggleMobileSidebar(false);
+    if (_deferredInstallPrompt) {
+      _deferredInstallPrompt.prompt();
+      _deferredInstallPrompt.userChoice.then(function (choice) {
+        if (choice && choice.outcome === 'accepted') {
+          _pwaInstalledSession = true;
+          toast('Vindhy App installed on your device!', 'success');
+        }
+        _deferredInstallPrompt = null;
+        updateLockDownloadVisibility();
+      }).catch(function () {});
+      return;
+    }
+
+    var ua = navigator.userAgent || '';
+    var isIos = /iPhone|iPad|iPod/i.test(ua);
+    var isAndroid = /Android/i.test(ua);
+    var isInAppBrowser = /Instagram|FBAN|FBAV|WhatsApp|Snapchat|Line/i.test(ua);
+    var isStandalone = isAppStandaloneOrFramed();
+    var pwaUrl = 'https://shivamvishwakarma0000.github.io/vindhy-/';
+
+    var body = '';
+    if (isStandalone) {
+      body = '<div class="alert alert-success"><strong>Vindhy App is already installed &amp; running in App mode!</strong></div>';
+    } else if (isIos) {
+      body =
+        (isInAppBrowser
+          ? '<div class="alert alert-warning"><strong>You are inside an in-app browser (WhatsApp / Instagram).</strong> Apple only allows installing apps from <strong>Safari</strong>. Copy the link below and open it in Safari first:</div>'
+          : '<div class="alert alert-info">Install Vindhy as a real full-screen app on your iPhone / iPad in 2 quick steps:</div>') +
+        '<ol style="margin:8px 0 14px 18px;font-size:13.5px;line-height:1.65;color:var(--navy);">' +
+          (isInAppBrowser ? '<li>Tap <strong>Copy App Link</strong> below and open it inside <strong>Safari</strong>.</li>' : '') +
+          '<li>Tap the <strong>Share button (↑)</strong> at the bottom/top of Safari.</li>' +
+          '<li>Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</li>' +
+        '</ol>';
+    } else if (isAndroid) {
+      body =
+        (isInAppBrowser
+          ? '<div class="alert alert-warning"><strong>You are inside an in-app browser (WhatsApp / Instagram).</strong> Tap <strong>⋮ (top-right) → Open in Chrome</strong>, or copy the link below and open in Chrome to download the app:</div>'
+          : '<div class="alert alert-info">Install Vindhy App directly on your Android phone (no Play Store needed):</div>') +
+        '<ol style="margin:8px 0 14px 18px;font-size:13.5px;line-height:1.65;color:var(--navy);">' +
+          (isInAppBrowser ? '<li>Open <strong>' + UI.esc(pwaUrl) + '</strong> in <strong>Google Chrome</strong>.</li>' : '') +
+          '<li>Tap Chrome menu <strong>⋮</strong> (top-right).</li>' +
+          '<li>Tap <strong>Install App</strong> or <strong>Add to Home Screen</strong>.</li>' +
+        '</ol>';
+    } else {
+      body =
+        '<div class="alert alert-info">Install Vindhy as a desktop app on Mac / Windows:</div>' +
+        '<ol style="margin:8px 0 14px 18px;font-size:13.5px;line-height:1.65;color:var(--navy);">' +
+          '<li>Open in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</li>' +
+          '<li>Click the <strong>Install icon (⊕ / laptop arrow)</strong> on the right side of the address bar, or browser menu → <strong>Install Vindhy...</strong>.</li>' +
+        '</ol>';
+    }
+
+    body +=
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
+        '<button type="button" class="btn btn-teal btn-sm" style="flex:1;" onclick="App.copyAppInstallLink()"><i data-lucide="copy"></i> Copy App Link</button>' +
+        '<a href="' + UI.esc(pwaUrl) + '" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;text-decoration:none;"><i data-lucide="external-link"></i> Open Direct Link</a>' +
+      '</div>';
+
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>';
+    openModal('Download / Install Vindhy App', body, footer, false);
+  }
+
+  function copyAppInstallLink() {
+    var pwaUrl = 'https://shivamvishwakarma0000.github.io/vindhy-/';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pwaUrl).then(function () {
+        toast('App link copied! Paste it in Safari (iPhone) or Chrome (Android).', 'success');
+      }, function () {
+        toast('App Link: ' + pwaUrl, 'info');
+      });
+    } else {
+      toast('App Link: ' + pwaUrl, 'info');
     }
   }
 
@@ -271,13 +349,17 @@ var App = (function () {
       }
       if (typeof fetch === 'function' && GAS_WEBAPP_URL) {
         setLoading(true);
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 22000) : null;
         fetch(GAS_WEBAPP_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ fn: fnName, args: args }),
-          redirect: 'follow'
+          redirect: 'follow',
+          signal: ctrl ? ctrl.signal : undefined
         })
           .then(function (resp) {
+            if (timer) clearTimeout(timer);
             if (!resp.ok) throw new Error('Server error (' + resp.status + ')');
             return resp.text();
           })
@@ -290,7 +372,12 @@ var App = (function () {
             }
           })
           .catch(function (err) {
+            if (timer) clearTimeout(timer);
             setLoading(false);
+            if (err && err.name === 'AbortError') {
+              reject(new Error('Request timed out (slow network). Please try again.'));
+              return;
+            }
             reject(err);
           });
         return;
@@ -359,15 +446,23 @@ var App = (function () {
 
   var _syncTimer = null;
 
-  function syncNow(quiet) {
-    if (!state.configured || !_authToken) return Promise.resolve();
+  function syncNow(quiet, forceFresh) {
+    if (!_authToken) {
+      if (!quiet) toast('Please unlock the clinic first.', 'warning');
+      return Promise.resolve();
+    }
+    if (!state.configured) {
+      if (!quiet) toast('Connect your Google Spreadsheet in Settings first.', 'warning');
+      return Promise.resolve();
+    }
     var btn = document.getElementById('syncBtn');
     if (btn && !quiet) {
       btn.disabled = true;
       var ic = btn.querySelector('svg');
       if (ic) ic.classList.add('spin-icon');
     }
-    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', [!quiet]).then(function (res) {
+    var shouldForceFresh = !!forceFresh || !quiet;
+    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', [shouldForceFresh]).then(function (res) {
       if (btn) {
         btn.disabled = false;
         var icDone = btn.querySelector('svg');
@@ -382,7 +477,7 @@ var App = (function () {
           dbStatus: state.dbStatus,
           today: res.data.today || state.today,
           currentMonth: res.data.currentMonth || state.currentMonth,
-          settings: state.settings,
+          settings: res.data.settings || state.settings,
           enums: state.enums,
           snapshot: res.data
         });
@@ -404,12 +499,17 @@ var App = (function () {
       } else if (res && res.error && res.error.indexOf('AUTH_REQUIRED') !== -1) {
         saveAuthToken('');
         showLockScreen('Session expired. Please enter clinic password.');
+      } else if (!quiet && res && res.error) {
+        toast('Sync failed: ' + res.error, 'error');
       }
-    }, function () {
+    }, function (err) {
       if (btn) {
         btn.disabled = false;
         var icErr = btn.querySelector('svg');
         if (icErr) icErr.classList.remove('spin-icon');
+      }
+      if (!quiet) {
+        toast((err && err.message) ? err.message : 'Sync failed. Check internet and tap Refresh again.', 'error');
       }
     });
   }
@@ -420,9 +520,9 @@ var App = (function () {
       btnEl.innerHTML = '<i data-lucide="refresh-cw" class="spin-icon"></i> Syncing...';
       UI.refreshIcons();
     }
-    syncNow(true).then(function () {
+    syncNow(true, true).then(function () {
       state.justRefreshedSection = sectionName;
-      toast('Refreshed! Latest clinic data loaded.', 'success');
+      toast('Refreshed! Latest Google Sheet data loaded.', 'success');
       if (sectionName === 'dashboard') loadDashboard();
       else if (sectionName === 'attendance') loadAttendance();
       else if (sectionName === 'eod') loadEndOfDay();
@@ -433,6 +533,13 @@ var App = (function () {
           else if (state.page === 'attendance' && sectionName === 'attendance') loadAttendance();
         }
       }, 1500);
+    }, function (err) {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = '<i data-lucide="refresh-cw"></i> Refresh';
+        UI.refreshIcons();
+      }
+      toast((err && err.message) ? err.message : 'Refresh failed. Please check internet connection.', 'error');
     });
   }
 
@@ -452,6 +559,15 @@ var App = (function () {
           return '<div class="skeleton-card"><div class="skeleton-line" style="width:55%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:40%;height:22px;margin-bottom:8px;"></div><div class="skeleton-line" style="width:70%;"></div></div>';
         }).join('') +
       '</div>' +
+      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
       '<div class="grid-2">' +
         [1, 2].map(function () {
           return '<div class="skeleton-card"><div class="skeleton-line" style="width:45%;height:15px;margin-bottom:16px;"></div><div class="skeleton-line" style="width:100%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:88%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:76%;"></div></div>';
@@ -1014,6 +1130,15 @@ var App = (function () {
         '<div class="stat-mini" onclick="App.navigate(\'followups\')" style="cursor:pointer;"><div class="lbl">Overdue</div><div class="val" style="color:' + (d.overdueFollowups > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + d.overdueFollowups + '</div></div>' +
       '</div>' +
 
+      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
       '<div class="grid-2">' +
         '<div class="card">' +
           '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
@@ -1345,7 +1470,16 @@ var App = (function () {
     var tabBody = '';
     if (state.profileTab === 'overview') {
       tabBody =
-        '<div class="grid-2">' +
+        '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Patient ID', pt.Patient_ID) +
             profileRow('Name', pt.Patient_Name) +
@@ -1437,7 +1571,16 @@ var App = (function () {
           }).join('') +
           '</tbody></table></div></div></div>' : '') +
 
-        '<div class="grid-2">' +
+        '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Charges Ledger</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreateCustomChargeModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Charge</button></div><div class="card-body" style="padding:0;">' +
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
               '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net / Paid / Due</th><th>Status</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
@@ -1901,14 +2044,16 @@ var App = (function () {
         '<div class="form-group full"><label>Absence Reason (optional)</label><input id="absReason" class="input" placeholder="e.g., Travelling, Fever, Personal work"></div>' +
         '<div class="form-group full"><label>Reschedule Follow-up Date (optional)</label><input id="absReschedule" type="date" class="input"></div>' +
       '</div>';
-    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button class="btn btn-danger-outline" onclick="App.submitMarkAbsent(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(visitDate) + '\')">Mark Absent</button>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button id="absSubmitBtn" type="button" class="btn btn-danger-outline" onclick="App.submitMarkAbsent(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(visitDate) + '\')">Mark Absent</button>';
     openModal('Mark Attendance — ABSENT', body, footer, false);
   }
 
   function submitMarkAbsent(patientId, appointmentId, attendanceId, visitDate) {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
+    var btn = document.getElementById('absSubmitBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     callApi('apiMarkAttendance', {
       patientId: patientId,
       appointmentId: appointmentId,
@@ -1926,6 +2071,7 @@ var App = (function () {
       else loadAttendance();
     }).catch(function () {
       state.activeModalSubmitLock = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Mark Absent'; }
     });
   }
 
@@ -2238,19 +2384,26 @@ var App = (function () {
         '<div class="form-group full"><label>New Follow-up Date *</label><input id="reschedDate" type="date" class="input" value="' + UI.esc(defaultNext) + '">' + renderDateQuickChips('reschedDate', false) + '</div>' +
         '<div class="form-group full"><label>Reason / Notes</label><input id="reschedNotes" class="input" placeholder="e.g., Patient requested evening/tomorrow"></div>' +
       '</div>';
-    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button class="btn btn-teal" onclick="App.submitReschedule(\'' + UI.esc(appointmentId) + '\')">Save New Date</button>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button id="reschedSubmitBtn" type="button" class="btn btn-teal" onclick="App.submitReschedule(\'' + UI.esc(appointmentId) + '\')">Save New Date</button>';
     openModal('Reschedule — ' + patientName, body, footer, false);
   }
 
   function submitReschedule(appointmentId) {
+    if (state.activeModalSubmitLock) return;
     var newDate = document.getElementById('reschedDate').value;
     if (!newDate) { toast('Please pick a new date.', 'warning'); return; }
+    state.activeModalSubmitLock = true;
+    var btn = document.getElementById('reschedSubmitBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     callApi('apiRescheduleAppointment', appointmentId, newDate, document.getElementById('reschedNotes').value.trim()).then(function () {
       closeModal();
       toast('Follow-up rescheduled. History preserved.', 'success');
       if (state.page === 'profile') openProfile(state.selectedPatientId, 'appointments');
       else loadFollowups();
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Save New Date'; }
     });
   }
 
@@ -2258,14 +2411,16 @@ var App = (function () {
     var body =
       '<div class="alert alert-warning">Cancel the scheduled appointment for <strong>' + UI.esc(patientName) + '</strong> on <strong>' + UI.esc(UI.date(appDate)) + '</strong>? History will be preserved as Cancelled.</div>' +
       '<div class="form-group"><label>Cancellation Reason</label><input id="cancelAppReason" class="input" placeholder="e.g., Patient cancelled over phone"></div>';
-    var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Keep Appointment</button>' +
-      '<button class="btn btn-danger-outline" onclick="App.submitCancelAppointment(\'' + UI.esc(appointmentId) + '\')">Confirm Cancel</button>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Keep Appointment</button>' +
+      '<button id="cancelAppSubmitBtn" type="button" class="btn btn-danger-outline" onclick="App.submitCancelAppointment(\'' + UI.esc(appointmentId) + '\')">Confirm Cancel</button>';
     openModal('Cancel Appointment', body, footer, false);
   }
 
   function submitCancelAppointment(appointmentId) {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
+    var btn = document.getElementById('cancelAppSubmitBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Cancelling...'; }
     var reason = document.getElementById('cancelAppReason').value.trim();
     callApi('apiCancelAppointment', appointmentId, reason).then(function () {
       closeModal();
@@ -2274,6 +2429,7 @@ var App = (function () {
       else loadFollowups();
     }).catch(function () {
       state.activeModalSubmitLock = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Confirm Cancel'; }
     });
   }
 
@@ -3010,6 +3166,15 @@ var App = (function () {
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Charges: ' + UI.money(f.totalChargesGenerated) + ' • New Dues: ' + UI.money(f.newDues) + '</div></div>' +
       '</div>' +
 
+      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
       '<div class="grid-2">' +
         '<div class="card"><div class="card-header"><h3 class="card-title">Present Patients (' + r.presentPatients.length + ')</h3></div><div class="card-body" style="padding:0;">' +
           (r.presentPatients.length === 0 ? '<div class="empty-state">No present patients on ' + UI.esc(UI.date(r.date)) + '</div>' :
@@ -3069,6 +3234,15 @@ var App = (function () {
         '<div class="kpi-card accent-teal"><div class="kpi-label">New / Existing Patients</div><div class="kpi-value">' + a.newPatients + ' / ' + a.existingPatients + '</div><div class="kpi-sub">Completed: ' + t.completedTreatmentCount + ' • Active: ' + t.activePatientsCount + '</div></div>' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Money Collected</div><div class="kpi-value">' + UI.money(f.moneyCollected) + '</div><div class="kpi-sub">Direct: ' + UI.money(f.directPaymentsCollected) + ' • Adv Deposits: ' + UI.money(f.advanceDeposits) + '</div></div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Charges Generated</div><div class="kpi-value">' + UI.money(f.chargesGenerated) + '</div><div class="kpi-sub">Period Dues: ' + UI.money(f.outstandingReceivablesInPeriod) + ' • Clinic Dues: ' + UI.money(f.totalClinicOutstandingDues) + '</div></div>' +
+      '</div>' +
+
+      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
       '</div>' +
 
       '<div class="grid-2">' +
@@ -3157,6 +3331,15 @@ var App = (function () {
     }).join('') : '';
 
     document.getElementById('mainContent').innerHTML =
+      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
+        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
+        '</div>' +
+      '</div>' +
+
       '<div class="grid-2">' +
         '<div class="card">' +
           '<div class="card-header"><h3 class="card-title">Google Sheets Connection</h3>' + (v.valid ? '<span class="badge badge-success">Healthy</span>' : '<span class="badge badge-warning">Attention</span>') + '</div>' +
@@ -3900,6 +4083,8 @@ var App = (function () {
     submitUnlock: submitUnlock,
     lockClinic: lockClinic,
     toggleLockInstallGuide: toggleLockInstallGuide,
+    openInstallAppModal: openInstallAppModal,
+    copyAppInstallLink: copyAppInstallLink,
     toggleMobileSidebar: toggleMobileSidebar,
     closeModal: closeModal,
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
