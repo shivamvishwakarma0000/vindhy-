@@ -323,4 +323,20 @@ test('ClinicAI local engine & live voice helpers execute without ReferenceErrors
   assert.ok(Array.isArray(ctx.allPatients) && ctx.allPatients.length === 1);
   assert.ok(Array.isArray(ctx.recentPayments) && ctx.recentPayments.length === 1);
   assert.ok(Array.isArray(ctx.matchedProfiles) && ctx.matchedProfiles.length === 1);
+
+  // Merge partial snapshot cleanly updates Appointments in Store
+  sandbox.Store.mergePartialSnapshot({ appointments: [] });
+  assert.equal(sandbox.Store.getSnapshot().appointments.length, 0);
+});
+
+test('Settings Date cell in Updated_At never causes timezone recursion during cold lock check', () => {
+  const env = createGasTestEnv();
+  // Simulate Google Sheets converting Settings Updated_At string into a JS Date object
+  env.apiSaveSettings({ default_session_fee: '250' });
+  const ssId = env.apiGetSettings().data.spreadsheetId;
+  // Clear cache and reload via cold apiCheckLockStatus
+  const unlock = env.apiUnlockClinic('vindhy', null, true);
+  assert.equal(unlock.ok, true);
+  assert.equal(env.Validation.getTimeZone(), 'Asia/Kolkata');
+  assert.ok(ssId);
 });

@@ -5,6 +5,7 @@
 
 var SettingsService = (function () {
   var _cacheMap = null;
+  var _loadingMap = false;
 
   var DEFAULT_SETTINGS = [
     { key: 'clinic_name', value: CONFIG.CLINIC_NAME, group: 'Clinic', desc: 'Official clinic name displayed in headers and reports' },
@@ -46,6 +47,8 @@ var SettingsService = (function () {
       var cache = CacheService.getScriptCache();
       cache.put('SETTINGS_MAP_' + sid, '', 1);
       cache.put('SETTINGS_LIST_' + sid, '', 1);
+      cache.put('CLINIC_PASS_CACHE', '', 1);
+      cache.put('PASS_REQ_CACHE', '', 1);
     } catch (e) {
       // ignore cache errors
     }
@@ -88,13 +91,20 @@ var SettingsService = (function () {
     return { added: toAdd.length };
   }
 
+  function peekCachedSetting(key, fallback) {
+    if (_cacheMap && _cacheMap.hasOwnProperty(key) && _cacheMap[key] !== '') {
+      return _cacheMap[key];
+    }
+    return fallback;
+  }
+
   function getAllSettingsMapSafe() {
     if (_cacheMap) return _cacheMap;
     var map = {};
     for (var i = 0; i < DEFAULT_SETTINGS.length; i++) {
       map[DEFAULT_SETTINGS[i].key] = DEFAULT_SETTINGS[i].value;
     }
-    if (!Database.isConfigured()) {
+    if (_loadingMap || !Database.isConfigured()) {
       return map;
     }
     var sid = Database.getSpreadsheetId();
@@ -107,20 +117,25 @@ var SettingsService = (function () {
     } catch (e) {
       // ignore cache read issues
     }
-    var rows = Database.readSheetObjects(CONFIG.SHEETS.SETTINGS);
-    for (var r = 0; r < rows.length; r++) {
-      var k = String(rows[r].Setting_Key || '').trim();
-      if (k) {
-        map[k] = rows[r].Setting_Value !== undefined && rows[r].Setting_Value !== null
-          ? String(rows[r].Setting_Value)
-          : '';
-      }
-    }
-    _cacheMap = map;
+    _loadingMap = true;
     try {
-      CacheService.getScriptCache().put('SETTINGS_MAP_' + sid, JSON.stringify(map), 600);
-    } catch (e) {
-      // ignore cache write issues
+      var rows = Database.readSheetObjects(CONFIG.SHEETS.SETTINGS);
+      for (var r = 0; r < rows.length; r++) {
+        var k = String(rows[r].Setting_Key || '').trim();
+        if (k) {
+          map[k] = rows[r].Setting_Value !== undefined && rows[r].Setting_Value !== null
+            ? String(rows[r].Setting_Value)
+            : '';
+        }
+      }
+      _cacheMap = map;
+      try {
+        CacheService.getScriptCache().put('SETTINGS_MAP_' + sid, JSON.stringify(map), 600);
+      } catch (e) {
+        // ignore cache write issues
+      }
+    } finally {
+      _loadingMap = false;
     }
     return map;
   }
@@ -206,12 +221,19 @@ var SettingsService = (function () {
           }
           try {
             PropertiesService.getScriptProperties().setProperty('CLINIC_ACCESS_PASSWORD', val);
+            CacheService.getScriptCache().put('CLINIC_PASS_CACHE', val, 600);
             if (typeof Security !== 'undefined' && Security.revokeAllDeviceTokens) {
               Security.revokeAllDeviceTokens();
             }
           } catch (e) {
             // ignore
           }
+        } else if (key === 'require_clinic_password') {
+          val = val === 'false' ? 'false' : 'true';
+          try {
+            PropertiesService.getScriptProperties().setProperty('REQUIRE_CLINIC_PASSWORD', val);
+            CacheService.getScriptCache().put('PASS_REQ_CACHE', val, 600);
+          } catch (e) {}
         } else if (key === 'gemini_api_key') {
           if (val === '__CLEAR__') {
             val = '';
@@ -288,6 +310,7 @@ var SettingsService = (function () {
     ensureDefaultSettings: ensureDefaultSettings,
     getAllSettingsMapSafe: getAllSettingsMapSafe,
     getCachedSetting: getCachedSetting,
+    peekCachedSetting: peekCachedSetting,
     getSettingsList: getSettingsList,
     saveSettings: saveSettings,
     updateSystemSettingInternal: updateSystemSettingInternal

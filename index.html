@@ -1967,6 +1967,17 @@ var Store = (function () {
     };
   }
 
+  function mergePartialSnapshot(partial) {
+    if (!partial || !_snap) return;
+    var keys = ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages', 'treatmentRecords'];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (Array.isArray(partial[k])) _snap[k] = partial[k];
+    }
+    if (partial.syncedAt) _snap.syncedAt = partial.syncedAt;
+    setSnapshot(_snap);
+  }
+
   function hasSnapshot() { return !!_snap; }
   function getSnapshot() { return _snap; }
 
@@ -2727,6 +2738,7 @@ var Store = (function () {
 
   return {
     setSnapshot: setSnapshot,
+    mergePartialSnapshot: mergePartialSnapshot,
     hasSnapshot: hasSnapshot,
     getSnapshot: getSnapshot,
     searchPatients: searchPatients,
@@ -3520,7 +3532,7 @@ var App = (function () {
       if (typeof fetch === 'function' && GAS_WEBAPP_URL) {
         setLoading(true);
         var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 22000) : null;
+        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 45000) : null;
         fetch(GAS_WEBAPP_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -3565,6 +3577,8 @@ var App = (function () {
       if (res && res.ok) {
         if (res.snapshot) {
           Store.setSnapshot(res.snapshot);
+        } else if (res.partialSnapshot) {
+          Store.mergePartialSnapshot(res.partialSnapshot);
         }
         return res.data;
       }

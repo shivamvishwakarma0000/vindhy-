@@ -160,6 +160,17 @@ var Store = (function () {
     };
   }
 
+  function mergePartialSnapshot(partial) {
+    if (!partial || !_snap) return;
+    var keys = ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages', 'treatmentRecords'];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (Array.isArray(partial[k])) _snap[k] = partial[k];
+    }
+    if (partial.syncedAt) _snap.syncedAt = partial.syncedAt;
+    setSnapshot(_snap);
+  }
+
   function hasSnapshot() { return !!_snap; }
   function getSnapshot() { return _snap; }
 
@@ -920,6 +931,7 @@ var Store = (function () {
 
   return {
     setSnapshot: setSnapshot,
+    mergePartialSnapshot: mergePartialSnapshot,
     hasSnapshot: hasSnapshot,
     getSnapshot: getSnapshot,
     searchPatients: searchPatients,

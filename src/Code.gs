@@ -31,7 +31,9 @@ function doPost(e) {
     var payload = JSON.parse(raw);
     var fn = payload && payload.fn ? String(payload.fn) : '';
     var args = Array.isArray(payload && payload.args) ? payload.args : [];
-    if (fn === 'apiCheckLockStatus') {
+    if (fn === 'apiPing') {
+      result = { ok: true, data: { pong: true, time: Date.now() } };
+    } else if (fn === 'apiCheckLockStatus') {
       result = apiCheckLockStatus(args[0], args[1], args[2]);
     } else if (fn === 'apiUnlockClinic') {
       result = apiUnlockClinic(args[0], args[1], args[2]);
@@ -152,10 +154,40 @@ function buildClinicSnapshot_(forceFresh) {
   return snap;
 }
 
+function buildPartialSnapshot_(sheetKeys) {
+  if (!Database.isConfigured()) return null;
+  var ctx = Security.getUserContext();
+  var out = { syncedAt: Validation.nowTimestampIST() };
+  var keys = Array.isArray(sheetKeys) ? sheetKeys : [];
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (k === 'patients') out.patients = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PATIENTS), ctx, true);
+    else if (k === 'appointments') out.appointments = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS), ctx, false);
+    else if (k === 'attendance') out.attendance = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE), ctx, true);
+    else if (k === 'charges') out.charges = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.CHARGES), ctx, false);
+    else if (k === 'payments') out.payments = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS), ctx, false);
+    else if (k === 'allocations') out.allocations = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS), ctx, false);
+    else if (k === 'packages') out.packages = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PACKAGES), ctx, false);
+    else if (k === 'treatmentRecords') out.treatmentRecords = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS), ctx, true);
+  }
+  return out;
+}
+
 function buildBootstrapPayload_(selectedDate, fastMode) {
   var ctx = Security.getUserContext();
   var configured = Database.isConfigured();
-  var dbStatus = configured ? Database.validateDatabase() : { valid: false, issues: ['Spreadsheet ID not configured yet.'] };
+  var dbStatus = { valid: configured, deferred: true, issues: configured ? [] : ['Spreadsheet ID not configured yet.'] };
+  if (configured && !fastMode) {
+    dbStatus = Database.validateDatabase();
+  } else if (configured && fastMode) {
+    try {
+      var cachedValid = CacheService.getScriptCache().get('DB_VALID_' + Database.getSpreadsheetId());
+      if (cachedValid) {
+        var parsedV = JSON.parse(cachedValid);
+        if (parsedV && parsedV.valid) dbStatus = parsedV;
+      }
+    } catch (e) {}
+  }
   var settings = Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe());
   var warmSnap = (fastMode && configured && dbStatus.valid) ? getCachedClinicSnapshotOnly_(ctx.role) : null;
   var snapshot = warmSnap || ((!fastMode && configured && dbStatus.valid) ? buildClinicSnapshot_(false) : null);
@@ -278,29 +310,29 @@ function apiRpc(token, fnName, args) {
     apiAskGeminiAi: apiAskGeminiAi
   };
 
-  var WRITE_ACTIONS = {
-    apiSetSpreadsheetId: true,
-    apiRunSetupDatabase: true,
-    apiRegisterPatient: true,
-    apiUpdatePatient: true,
-    apiSaveTreatmentRecord: true,
-    apiMarkAttendance: true,
-    apiCorrectAttendance: true,
-    apiCloseDay: true,
-    apiCreateAppointment: true,
-    apiRescheduleAppointment: true,
-    apiSchedulePatientFollowup: true,
-    apiCancelAppointment: true,
-    apiRecordPayment: true,
-    apiVoidPayment: true,
-    apiCreateMonthlyCharge: true,
-    apiCreateCustomCharge: true,
-    apiAdjustCharge: true,
-    apiCreateSessionPackage: true,
-    apiUpdateSessionPackage: true,
-    apiSaveSettings: true,
-    apiRunManualBackup: true,
-    apiConfigureScheduledBackup: true
+  var WRITE_SHEET_MAP = {
+    apiSetSpreadsheetId: 'ALL',
+    apiRunSetupDatabase: 'ALL',
+    apiRegisterPatient: ['patients'],
+    apiUpdatePatient: ['patients'],
+    apiSaveTreatmentRecord: ['treatmentRecords'],
+    apiMarkAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
+    apiCorrectAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
+    apiCloseDay: ['appointments', 'attendance'],
+    apiCreateAppointment: ['appointments', 'patients'],
+    apiRescheduleAppointment: ['appointments', 'patients'],
+    apiSchedulePatientFollowup: ['appointments', 'patients'],
+    apiCancelAppointment: ['appointments'],
+    apiRecordPayment: ['charges', 'payments', 'allocations'],
+    apiVoidPayment: ['charges', 'payments', 'allocations'],
+    apiCreateMonthlyCharge: ['charges'],
+    apiCreateCustomCharge: ['charges'],
+    apiAdjustCharge: ['charges'],
+    apiCreateSessionPackage: ['packages', 'charges', 'payments', 'allocations'],
+    apiUpdateSessionPackage: ['packages'],
+    apiSaveSettings: 'SETTINGS',
+    apiRunManualBackup: [],
+    apiConfigureScheduledBackup: []
   };
 
   if (Security.isPasswordRequired() && !Security.validateSessionToken(token)) {
@@ -314,10 +346,15 @@ function apiRpc(token, fnName, args) {
   try {
     var res = handler.apply(null, args || []);
     var didAutoClose = fnName === 'apiGetEndOfDaySummary' && res && res.ok && res.data && res.data.autoClosedCount > 0;
-    if (res && res.ok && (WRITE_ACTIONS[fnName] || didAutoClose) && Database.isConfigured()) {
+    if (res && res.ok && (WRITE_SHEET_MAP.hasOwnProperty(fnName) || didAutoClose) && Database.isConfigured()) {
       bumpSnapCacheVer_();
       try {
-        res.snapshot = buildClinicSnapshot_(true);
+        var scope = didAutoClose ? ['appointments', 'attendance'] : WRITE_SHEET_MAP[fnName];
+        if (scope === 'ALL') {
+          res.snapshot = buildClinicSnapshot_(true);
+        } else if (Array.isArray(scope) && scope.length > 0) {
+          res.partialSnapshot = buildPartialSnapshot_(scope);
+        }
       } catch (snapErr) {
         Logger.log('Snapshot refresh error: ' + snapErr.message);
       }

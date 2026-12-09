@@ -9,8 +9,8 @@ var Validation = (function () {
 
   function getTimeZone() {
     try {
-      if (typeof SettingsService !== 'undefined' && SettingsService.getCachedSetting) {
-        return SettingsService.getCachedSetting('timezone', CONFIG.DEFAULT_TIMEZONE);
+      if (typeof SettingsService !== 'undefined' && SettingsService.peekCachedSetting) {
+        return SettingsService.peekCachedSetting('timezone', CONFIG.DEFAULT_TIMEZONE);
       }
     } catch (e) {
       // fallback to default

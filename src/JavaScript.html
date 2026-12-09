@@ -350,7 +350,7 @@ var App = (function () {
       if (typeof fetch === 'function' && GAS_WEBAPP_URL) {
         setLoading(true);
         var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 22000) : null;
+        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 45000) : null;
         fetch(GAS_WEBAPP_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -395,6 +395,8 @@ var App = (function () {
       if (res && res.ok) {
         if (res.snapshot) {
           Store.setSnapshot(res.snapshot);
+        } else if (res.partialSnapshot) {
+          Store.mergePartialSnapshot(res.partialSnapshot);
         }
         return res.data;
       }

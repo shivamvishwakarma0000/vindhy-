@@ -262,30 +262,47 @@ var Security = (function () {
 
   function getConfiguredClinicPassword_() {
     try {
-      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
-        var sheetVal = SettingsService.getCachedSetting('clinic_access_password', '');
-        if (sheetVal) return String(sheetVal);
-      }
-    } catch (e) {
-      // fall through to Script Properties / default
-    }
+      var cachedPass = CacheService.getScriptCache().get('CLINIC_PASS_CACHE');
+      if (cachedPass) return String(cachedPass);
+    } catch (e) {}
     try {
       var propPass = PropertiesService.getScriptProperties().getProperty('CLINIC_ACCESS_PASSWORD');
-      if (propPass) return String(propPass);
-    } catch (e) {
-      // ignore
-    }
+      if (propPass) {
+        try { CacheService.getScriptCache().put('CLINIC_PASS_CACHE', String(propPass), 600); } catch (e2) {}
+        return String(propPass);
+      }
+    } catch (e) {}
+    try {
+      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
+        var sheetVal = SettingsService.getCachedSetting('clinic_access_password', '');
+        if (sheetVal) {
+          try { CacheService.getScriptCache().put('CLINIC_PASS_CACHE', String(sheetVal), 600); } catch (e3) {}
+          return String(sheetVal);
+        }
+      }
+    } catch (e) {}
     return DEFAULT_CLINIC_PASSCODE;
   }
 
   function isPasswordRequired() {
     try {
-      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
-        return SettingsService.getCachedSetting('require_clinic_password', 'true') === 'true';
+      var cachedReq = CacheService.getScriptCache().get('PASS_REQ_CACHE');
+      if (cachedReq === 'true' || cachedReq === 'false') return cachedReq === 'true';
+    } catch (e) {}
+    try {
+      var propReq = PropertiesService.getScriptProperties().getProperty('REQUIRE_CLINIC_PASSWORD');
+      if (propReq === 'true' || propReq === 'false') {
+        try { CacheService.getScriptCache().put('PASS_REQ_CACHE', propReq, 600); } catch (e2) {}
+        return propReq === 'true';
       }
-    } catch (e) {
-      // default true
-    }
+    } catch (e) {}
+    try {
+      if (typeof Database !== 'undefined' && Database.isConfigured() && typeof SettingsService !== 'undefined') {
+        var val = SettingsService.getCachedSetting('require_clinic_password', 'true');
+        try { CacheService.getScriptCache().put('PASS_REQ_CACHE', String(val), 600); } catch (e3) {}
+        return val === 'true';
+      }
+    } catch (e) {}
     return true;
   }
 
