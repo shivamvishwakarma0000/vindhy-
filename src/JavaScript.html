@@ -4719,7 +4719,9 @@ var App = (function () {
       return;
     }
     box.innerHTML = buildAiMessagesHtml();
-    box.scrollTop = box.scrollHeight;
+    if (box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 1) {
+      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+    }
     UI.refreshIcons();
   }
 
@@ -4746,10 +4748,14 @@ var App = (function () {
           '</div>' +
         '</div>' +
 
-        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
-
         '<div class="ai-composer-card">' +
-          '<div class="pay-preset-bar" style="margin-top:0;">' +
+          '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
+            '<input id="aiQueryInput" class="input" placeholder="Search or ask patient, payment, summary..." autocomplete="off">' +
+            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
+          '</form>' +
+          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
+          '<div class="pay-preset-bar" style="margin-top:9px;">' +
             '<button type="button" class="chip-btn chip-teal" onclick="App.askAi(\'Today summary\')">Today Summary</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Pending dues\')">Pending Dues</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Last 10 days UPI and Cash earning\')">10-Day UPI &amp; Cash</button>' +
@@ -4757,17 +4763,15 @@ var App = (function () {
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'All patients\')">All Patients</button>' +
           '</div>' +
-          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
-          '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Ask patient, payment, summary..." autocomplete="off">' +
-            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
-          '</form>' +
         '</div>' +
+
+        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
       '</div>';
 
     var box = document.getElementById('aiMessagesBox');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box && box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 1) {
+      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+    }
     UI.refreshIcons();
   }
 

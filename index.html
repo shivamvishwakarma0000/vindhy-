@@ -1241,9 +1241,6 @@
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    min-height: 180px;
-    max-height: calc(100dvh - 340px);
-    overflow-y: auto;
     overflow-x: hidden;
     padding: 4px 2px;
   }
@@ -1300,19 +1297,16 @@
   .ai-stat-pill .lbl { font-size: 11px; color: var(--text-muted); }
   .ai-stat-pill .val { font-size: 14px; font-weight: 700; color: var(--navy); margin-top: 2px; }
   .ai-composer-card {
-    position: sticky;
-    bottom: 8px;
-    z-index: 20;
     width: 100%;
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
     background: var(--surface);
-    border: 1px solid #D5E0EC;
+    border: 1px solid #B7E4E1;
     border-radius: var(--radius-lg);
     padding: 12px 14px;
     flex-shrink: 0;
-    box-shadow: 0 -2px 16px rgba(20, 43, 69, 0.08);
+    box-shadow: var(--shadow-sm);
   }
   .ai-composer-row {
     display: flex;
@@ -1413,11 +1407,10 @@
     white-space: pre-wrap;
   }
   @media (max-width: 680px) {
-    .ai-shell { min-height: calc(100dvh - 190px); }
+    .ai-shell { min-height: auto; }
     .ai-header-card { padding: 12px 14px; }
     .ai-analysis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ai-messages { max-height: calc(100dvh - 350px); }
-    .ai-composer-card { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 10px; }
+    .ai-composer-card { padding: 10px; }
     .ai-msg-user { max-width: 90%; }
     #aiSubmitBtn { padding: 0 12px; font-size: 13px; }
     .search-result-item {
@@ -8657,7 +8650,9 @@ var App = (function () {
       return;
     }
     box.innerHTML = buildAiMessagesHtml();
-    box.scrollTop = box.scrollHeight;
+    if (box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 1) {
+      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+    }
     UI.refreshIcons();
   }
 
@@ -8684,10 +8679,14 @@ var App = (function () {
           '</div>' +
         '</div>' +
 
-        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
-
         '<div class="ai-composer-card">' +
-          '<div class="pay-preset-bar" style="margin-top:0;">' +
+          '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
+            '<input id="aiQueryInput" class="input" placeholder="Search or ask patient, payment, summary..." autocomplete="off">' +
+            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
+          '</form>' +
+          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
+          '<div class="pay-preset-bar" style="margin-top:9px;">' +
             '<button type="button" class="chip-btn chip-teal" onclick="App.askAi(\'Today summary\')">Today Summary</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Pending dues\')">Pending Dues</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Last 10 days UPI and Cash earning\')">10-Day UPI &amp; Cash</button>' +
@@ -8695,17 +8694,15 @@ var App = (function () {
             '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
             '<button type="button" class="chip-btn" onclick="App.askAi(\'All patients\')">All Patients</button>' +
           '</div>' +
-          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
-          '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Ask patient, payment, summary..." autocomplete="off">' +
-            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
-          '</form>' +
         '</div>' +
+
+        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
       '</div>';
 
     var box = document.getElementById('aiMessagesBox');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box && box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 1) {
+      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+    }
     UI.refreshIcons();
   }
 
@@ -8835,7 +8832,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg82vd5","builtAt":"2026-12-09T14:27:36.905Z","parentCommit":"900b811b1972dbababf82587e9d406de8b2fc575","parentShort":"900b811"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg8iz2m","builtAt":"2026-12-09T14:40:08.206Z","parentCommit":"28abf52c2e00b78ffc205d8141fcfb528d0975df","parentShort":"28abf52"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
