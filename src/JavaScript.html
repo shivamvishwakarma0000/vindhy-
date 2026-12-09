@@ -682,7 +682,22 @@ var App = (function () {
   }
 
   function init() {
+    // Strip transient ?_upd= cache-buster after a GitHub app update reload
+    try {
+      if (window.location && window.location.search && window.location.search.indexOf('_upd=') !== -1 && window.history && window.history.replaceState) {
+        var cleanUrl = window.location.href.split('?')[0] + (window.location.hash || '');
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    } catch (e) {}
+
     setupGlobalSearch();
+    if (getLocalBuildMeta()) {
+      setTimeout(function () { checkForAppUpdates(false); }, 1500);
+      setInterval(function () { checkForAppUpdates(false); }, 120000);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) checkForAppUpdates(false);
+      });
+    }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeModal();
     });
@@ -917,6 +932,192 @@ var App = (function () {
         dropdown.classList.remove('open');
       }
     });
+  }
+
+  /* ================== GITHUB & APP UPDATE DETECTOR ================== */
+  var _appUpdateState = {
+    available: false,
+    dismissedKey: '',
+    targetKey: '',
+    message: '',
+    lastGitHubCheckMs: 0,
+    checking: false
+  };
+
+  function getLocalBuildMeta() {
+    return (typeof window !== 'undefined' && window.__VINDHY_BUILD__) ? window.__VINDHY_BUILD__ : null;
+  }
+
+  function showAppUpdateBanner(message, targetKey) {
+    if (!targetKey) targetKey = 'sw-update';
+    if (_appUpdateState.dismissedKey === targetKey) return;
+    _appUpdateState.available = true;
+    _appUpdateState.targetKey = targetKey;
+    _appUpdateState.message = message || 'New update available on GitHub.';
+
+    var banner = document.getElementById('appUpdateBanner');
+    var txtEl = document.getElementById('appUpdateBannerText');
+    if (txtEl) txtEl.textContent = _appUpdateState.message;
+    if (banner) {
+      banner.style.display = 'flex';
+      UI.refreshIcons();
+    }
+  }
+
+  function dismissAppUpdateBanner() {
+    _appUpdateState.dismissedKey = _appUpdateState.targetKey || 'dismissed';
+    var banner = document.getElementById('appUpdateBanner');
+    if (banner) banner.style.display = 'none';
+  }
+
+  function onSwUpdateDetected() {
+    var localBuild = getLocalBuildMeta();
+    if (!localBuild) return;
+    showAppUpdateBanner('New app update is ready. Tap Update Now for the latest features.', 'sw-' + localBuild.buildId);
+  }
+
+  function checkForAppUpdates(manual) {
+    var localBuild = getLocalBuildMeta();
+    if (!localBuild || typeof fetch !== 'function') {
+      if (manual) toast('Running live Google Apps Script version — reload page to pull latest.', 'info');
+      return Promise.resolve({ updated: false });
+    }
+    if (_appUpdateState.checking && !manual) return Promise.resolve({ updated: false });
+    _appUpdateState.checking = true;
+    if (manual) _appUpdateState.dismissedKey = '';
+
+    var versionUrl = './version.json?t=' + Date.now();
+    var pVersion = fetch(versionUrl, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+
+    var nowMs = Date.now();
+    var shouldCheckGithub = manual || (nowMs - _appUpdateState.lastGitHubCheckMs > 180000);
+    var pGit = shouldCheckGithub
+      ? fetch('https://api.github.com/repos/shivamvishwakarma0000/vindhy-/commits/main?per_page=1&_=' + nowMs, { cache: 'no-store' })
+          .then(function (r) {
+            _appUpdateState.lastGitHubCheckMs = Date.now();
+            return r.ok ? r.json() : null;
+          })
+          .catch(function () { return null; })
+      : Promise.resolve(null);
+
+    return Promise.all([pVersion, pGit]).then(function (arr) {
+      _appUpdateState.checking = false;
+      var remoteVer = arr[0];
+      var gitData = arr[1];
+
+      var latestSha = gitData && gitData.sha ? String(gitData.sha) : '';
+      var parentSha = gitData && gitData.parents && gitData.parents[0] && gitData.parents[0].sha ? String(gitData.parents[0].sha) : '';
+      var commitMsg = gitData && gitData.commit && gitData.commit.message ? String(gitData.commit.message).split('\n')[0].trim() : '';
+      var commitDateStr = gitData && gitData.commit ? ((gitData.commit.committer && gitData.commit.committer.date) || (gitData.commit.author && gitData.commit.author.date) || '') : '';
+
+      if (remoteVer && remoteVer.buildId && remoteVer.buildId !== localBuild.buildId) {
+        var msg1 = 'New app update available' + (commitMsg ? ': "' + commitMsg + '"' : ' — tap Update Now.');
+        showAppUpdateBanner(msg1, 'ver-' + remoteVer.buildId);
+        return { updated: true, reason: 'version', message: msg1 };
+      }
+
+      if (latestSha && localBuild.builtAt) {
+        var appliedKey = 'vindhy_applied_sha_' + localBuild.buildId;
+        var appliedSha = '';
+        try { appliedSha = localStorage.getItem(appliedKey) || ''; } catch (e) {}
+
+        var buildMs = Date.parse(localBuild.builtAt) || 0;
+        var commitMs = Date.parse(commitDateStr) || 0;
+        var isThisBuildCommit = (localBuild.parentCommit && parentSha === localBuild.parentCommit && Math.abs(commitMs - buildMs) < 300000);
+        if (isThisBuildCommit || (localBuild.parentCommit && latestSha === localBuild.parentCommit)) {
+          try { if (!appliedSha) localStorage.setItem(appliedKey, latestSha); } catch (e) {}
+        } else if (latestSha !== appliedSha && commitMs > buildMs + 300000) {
+          var msg2 = 'New GitHub commit (' + latestSha.slice(0, 7) + ')' + (commitMsg ? ': "' + commitMsg + '"' : '') + ' — tap Update Now.';
+          showAppUpdateBanner(msg2, 'git-' + latestSha);
+          return { updated: true, reason: 'github', message: msg2, sha: latestSha };
+        }
+      }
+
+      if (manual) {
+        toast('App is already up to date (' + (localBuild.parentShort || localBuild.buildId) + ').', 'success');
+      }
+      return { updated: false };
+    }).catch(function () {
+      _appUpdateState.checking = false;
+      if (manual) toast('Unable to check updates right now. Check internet connection.', 'warning');
+      return { updated: false };
+    });
+  }
+
+  function applyAppUpdateNow() {
+    var btn = document.getElementById('appUpdateNowBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="btn-spinner"></span> Updating...';
+    }
+    var localBuild = getLocalBuildMeta();
+    var targetKey = _appUpdateState.targetKey || '';
+    if (targetKey.indexOf('git-') === 0 && localBuild) {
+      try { localStorage.setItem('vindhy_applied_sha_' + localBuild.buildId, targetKey.slice(4)); } catch (e) {}
+    }
+
+    var tasks = [];
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      tasks.push(
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg) {
+            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            return reg.update().catch(function () {});
+          }
+        }).catch(function () {})
+      );
+    }
+    if (typeof caches !== 'undefined' && caches.keys) {
+      tasks.push(
+        caches.keys().then(function (keys) {
+          return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+        }).catch(function () {})
+      );
+    }
+
+    var baseUrl = window.location.href.split('#')[0].split('?')[0];
+    if (typeof fetch === 'function') {
+      tasks.push(fetch(baseUrl, { cache: 'reload' }).catch(function () {}));
+    }
+
+    Promise.all(tasks).then(function () {
+      window.location.replace(baseUrl + '?_upd=' + Date.now());
+    }, function () {
+      window.location.replace(baseUrl + '?_upd=' + Date.now());
+    });
+  }
+
+  function submitGlobalSearch() {
+    var input = document.getElementById('globalSearchInput');
+    var dropdown = document.getElementById('globalSearchDropdown');
+    if (!input) return;
+    var q = input.value.trim();
+    if (!q) {
+      input.focus();
+      toast('Type a patient name, phone, ID, or clinic question to search.', 'info');
+      return;
+    }
+    if (q.length < 2) {
+      input.focus();
+      return;
+    }
+    if (Store.hasSnapshot()) {
+      var res = Store.searchPatients(q, { page: 1, pageSize: 8 });
+      if (res.items && res.items.length === 1 && res.items[0].Patient_ID && q.toUpperCase() === String(res.items[0].Patient_ID).toUpperCase()) {
+        selectGlobalPatient(res.items[0].Patient_ID);
+        return;
+      }
+      if (res.items && res.items.length > 0) {
+        input.dispatchEvent(new Event('input'));
+        return;
+      }
+      if (dropdown) dropdown.classList.remove('open');
+      askAi(q);
+      return;
+    }
+    input.dispatchEvent(new Event('input'));
   }
 
   function clearGlobalSearch() {
@@ -3446,7 +3647,17 @@ var App = (function () {
           '</div>' +
         '</div>' +
       '</div>' +
-      (isAdmin ? '<div class="card" style="margin-top:18px;"><div class="card-header"><h3 class="card-title">Audit Trail (Change History)</h3><button class="btn btn-secondary btn-sm" onclick="App.loadAuditLogsView()">Load Recent Logs</button></div><div class="card-body" id="auditLogsContainer"><div class="help-text">Click "Load Recent Logs" to review traceable edits, voids, and attendance corrections.</div></div></div>' : '');
+      (isAdmin ? '<div class="card" style="margin-top:18px;"><div class="card-header"><h3 class="card-title">Audit Trail (Change History)</h3><button class="btn btn-secondary btn-sm" onclick="App.loadAuditLogsView()">Load Recent Logs</button></div><div class="card-body" id="auditLogsContainer"><div class="help-text">Click "Load Recent Logs" to review traceable edits, voids, and attendance corrections.</div></div></div>' : '') +
+      '<div class="card" style="margin-top:18px;">' +
+        '<div class="card-header"><h3 class="card-title">App Version &amp; GitHub Auto-Updates</h3>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.checkForAppUpdates(true)"><i data-lucide="refresh-cw"></i> Check for Updates</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          profileRow('Build Version', (getLocalBuildMeta() ? (getLocalBuildMeta().buildId + (getLocalBuildMeta().parentShort ? ' (' + getLocalBuildMeta().parentShort + ')' : '')) : 'Google Apps Script Live')) +
+          profileRow('Update Status', _appUpdateState.available ? _appUpdateState.message : 'Up to date (automatically prompts when new GitHub commits arrive)') +
+          (_appUpdateState.available ? '<div style="margin-top:12px;"><button type="button" class="btn btn-teal btn-sm" onclick="App.applyAppUpdateNow()"><i data-lucide="download"></i> Update App Now</button></div>' : '') +
+        '</div>' +
+      '</div>';
 
     UI.refreshIcons();
   }
@@ -4139,9 +4350,9 @@ var App = (function () {
           '</div>' +
           '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
           '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Type or tap Mic (live text appears as you speak)..." autocomplete="off">' +
+            '<input id="aiQueryInput" class="input" placeholder="Ask patient, payment, summary..." autocomplete="off">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
         '</div>' +
       '</div>';
@@ -4167,8 +4378,13 @@ var App = (function () {
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
     runSetupOnly: runSetupOnly,
     selectGlobalPatient: selectGlobalPatient,
+    submitGlobalSearch: submitGlobalSearch,
     clearGlobalSearch: clearGlobalSearch,
     toggleSearchVoice: toggleSearchVoice,
+    checkForAppUpdates: checkForAppUpdates,
+    applyAppUpdateNow: applyAppUpdateNow,
+    dismissAppUpdateBanner: dismissAppUpdateBanner,
+    onSwUpdateDetected: onSwUpdateDetected,
     loadAiAssistant: loadAiAssistant,
     askAi: askAi,
     submitAiForm: submitAiForm,

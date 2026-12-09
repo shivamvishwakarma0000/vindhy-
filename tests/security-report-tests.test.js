@@ -351,3 +351,23 @@ test('Settings Date cell in Updated_At never causes timezone recursion during co
   assert.equal(env.Validation.getTimeZone(), 'Asia/Kolkata');
   assert.ok(ssId);
 });
+
+test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update detector hooks exist', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const styles = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  const index = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  const versionMeta = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'version.json'), 'utf8'));
+
+  assert.ok(styles.includes('font-size: 16px !important;'));
+  assert.ok(styles.includes('.search-go-btn'));
+  assert.ok(styles.includes('.app-update-banner'));
+  assert.ok(styles.includes('flex: 1 1 0%;'));
+  assert.ok(index.includes('id="appUpdateBanner"'));
+  assert.ok(index.includes('id="globalSearchGoBtn"'));
+  assert.ok(js.includes('checkForAppUpdates: checkForAppUpdates'));
+  assert.ok(js.includes('applyAppUpdateNow: applyAppUpdateNow'));
+  assert.ok(js.includes('submitGlobalSearch: submitGlobalSearch'));
+  assert.ok(versionMeta.buildId && versionMeta.builtAt);
+});

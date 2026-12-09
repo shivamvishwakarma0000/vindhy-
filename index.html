@@ -50,14 +50,16 @@
   html, body {
     margin: 0;
     padding: 0;
+    width: 100%;
+    max-width: 100%;
     background: var(--bg);
     color: var(--text);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    max-width: 100%;
     overflow-x: hidden;
+    overflow-x: clip;
   }
 
   button, input, select, textarea {
@@ -271,6 +273,7 @@
     position: relative;
     flex: 1 1 320px;
     max-width: 440px;
+    min-width: 0;
     margin: 0 auto;
     display: flex;
     align-items: center;
@@ -278,8 +281,9 @@
 
   .topbar-search-input {
     width: 100%;
+    min-width: 0;
     height: 40px;
-    padding: 0 76px 0 40px;
+    padding: 0 112px 0 38px;
     border: 1px solid #D5E0EC;
     border-radius: 999px;
     background: #F4F7FA;
@@ -337,6 +341,27 @@
   }
   .search-mic-btn:hover { background: var(--teal); color: #fff; }
   .search-mic-btn svg { width: 15px; height: 15px; }
+
+  .search-go-btn {
+    height: 30px;
+    min-width: 32px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: none;
+    background: var(--teal);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.16s ease;
+  }
+  .search-go-btn:hover { background: var(--teal-hover); }
+  .search-go-btn svg { width: 14px; height: 14px; }
 
   @keyframes micPulse {
     0% { box-shadow: 0 0 0 0 rgba(217, 45, 32, 0.45); }
@@ -1185,9 +1210,12 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    width: 100%;
     max-width: 960px;
+    min-width: 0;
     margin: 0 auto;
     min-height: calc(100dvh - 118px);
+    box-sizing: border-box;
   }
   .ai-header-card {
     background: linear-gradient(135deg, #142B45 0%, #165B6B 100%);
@@ -1200,6 +1228,9 @@
     gap: 10px;
     flex-wrap: wrap;
     flex-shrink: 0;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     box-shadow: var(--shadow-sm);
   }
   .ai-messages {
@@ -1207,9 +1238,13 @@
     flex-direction: column;
     gap: 12px;
     flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     min-height: 180px;
     max-height: calc(100dvh - 340px);
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 4px 2px;
   }
   .ai-msg {
@@ -1217,12 +1252,18 @@
     padding: 13px 16px;
     font-size: 13.5px;
     line-height: 1.5;
+    width: 100%;
     max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    box-sizing: border-box;
   }
   .ai-msg-user {
     align-self: flex-end;
     background: var(--navy);
     color: #fff;
+    width: auto;
     max-width: 85%;
     border-bottom-right-radius: 4px;
   }
@@ -1262,6 +1303,10 @@
     position: sticky;
     bottom: 8px;
     z-index: 20;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     background: var(--surface);
     border: 1px solid #D5E0EC;
     border-radius: var(--radius-lg);
@@ -1271,13 +1316,19 @@
   }
   .ai-composer-row {
     display: flex;
-    gap: 8px;
+    flex-wrap: nowrap;
+    gap: 6px;
     align-items: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     margin-top: 10px;
   }
   .ai-composer-row .input {
-    flex: 1 1 auto;
+    width: 0;
+    flex: 1 1 0%;
     min-width: 0;
+    max-width: 100%;
     height: 42px;
   }
   .ai-composer-row .btn {
@@ -1287,15 +1338,46 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
   }
   #aiMicBtn {
-    width: 42px;
+    width: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
     padding: 0;
   }
   #aiSubmitBtn {
-    padding: 0 16px;
+    flex: 0 0 auto;
+    padding: 0 14px;
     white-space: nowrap;
+  }
+
+  /* GitHub / App Update Banner */
+  .app-update-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: linear-gradient(90deg, #142B45 0%, #168C89 100%);
+    color: #fff;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: 13px;
+    z-index: 35;
+  }
+  .app-update-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+  .app-update-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
   .voice-live-bar {
     display: none;
@@ -1331,12 +1413,22 @@
     white-space: pre-wrap;
   }
   @media (max-width: 680px) {
-    .ai-shell { min-height: calc(100dvh - 210px); }
+    .ai-shell { min-height: calc(100dvh - 190px); }
+    .ai-header-card { padding: 12px 14px; }
     .ai-analysis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ai-messages { max-height: calc(100dvh - 380px); }
-    .ai-composer-card { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 10px 12px; }
-    .ai-msg-user { max-width: 92%; }
-    #aiSubmitBtn { padding: 0 12px; }
+    .ai-messages { max-height: calc(100dvh - 350px); }
+    .ai-composer-card { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); padding: 10px; }
+    .ai-msg-user { max-width: 90%; }
+    #aiSubmitBtn { padding: 0 12px; font-size: 13px; }
+    .search-result-item {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .search-result-right {
+      width: 100%;
+      justify-content: flex-start !important;
+    }
   }
   @media (max-width: 420px) {
     .hide-xs { display: none; }
@@ -1379,13 +1471,25 @@
   }
 
   @media (max-width: 900px) {
+    input, select, textarea, .input, .select, .textarea, .topbar-search-input {
+      font-size: 16px !important;
+    }
     .sidebar { transform: translateX(-100%); }
     .sidebar.open { transform: translateX(0); }
-    .main-wrapper { margin-left: 0; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); width: 100%; overflow-x: hidden; }
+    .main-wrapper {
+      margin-left: 0;
+      padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      overflow-x: clip;
+    }
     .mobile-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex-shrink: 0; }
     .topbar {
       height: auto;
-      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 12px;
+      width: 100%;
+      max-width: 100%;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 12px;
       flex-wrap: wrap;
       gap: 10px 8px;
     }
@@ -1397,20 +1501,21 @@
       order: 3;
       flex: 0 0 100%;
       width: 100%;
-      max-width: none;
+      max-width: 100%;
+      min-width: 0;
       margin: 2px 0 0;
     }
     .topbar-search-input {
       height: 42px;
-      font-size: 15px;
+      padding: 0 108px 0 38px;
       border-radius: 14px;
       background: #F4F7FA;
       border-color: #D5E0EC;
     }
-    .main-content { padding: 14px; }
+    .main-content { padding: 12px; width: 100%; max-width: 100%; min-width: 0; }
     .card-header { padding: 14px 16px; }
     .card-body { padding: 16px; }
-    .form-grid { grid-template-columns: 1fr; }
+    .form-grid { grid-template-columns: minmax(0, 1fr); }
     .stat-row-box { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .desktop-table-only { display: none; }
     .mobile-cards { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
@@ -1447,6 +1552,9 @@
       bottom: 0;
       left: 0;
       right: 0;
+      width: 100%;
+      max-width: 100vw;
+      overflow: hidden;
       height: calc(60px + env(safe-area-inset-bottom, 0px));
       padding-bottom: env(safe-area-inset-bottom, 0px);
       background: var(--surface);
@@ -1457,8 +1565,10 @@
     }
 
     .bottom-nav-btn {
-      flex: 1;
+      flex: 1 1 0%;
+      min-width: 0;
       height: 100%;
+      padding: 0 2px;
       border: none;
       background: transparent;
       color: var(--text-muted);
@@ -1467,7 +1577,7 @@
       align-items: center;
       justify-content: center;
       gap: 3px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
       cursor: pointer;
     }
@@ -1724,6 +1834,19 @@
 
     <!-- Main Content Area -->
     <div class="main-wrapper">
+      <div id="appUpdateBanner" class="app-update-banner" role="status" aria-live="polite" style="display:none;">
+        <div class="app-update-banner-info">
+          <i data-lucide="sparkles" style="width:16px;height:16px;flex-shrink:0;"></i>
+          <span id="appUpdateBannerText">New app update available on GitHub.</span>
+        </div>
+        <div class="app-update-banner-actions">
+          <button type="button" id="appUpdateNowBtn" class="btn btn-sm" style="background:#fff;color:var(--navy);font-weight:700;height:30px;min-height:30px;padding:0 12px;" onclick="App.applyAppUpdateNow()">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Update Now
+          </button>
+          <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;height:30px;min-height:30px;padding:0 8px;" onclick="App.dismissAppUpdateBanner()" title="Later" aria-label="Dismiss update">✕</button>
+        </div>
+      </div>
+
       <header class="topbar">
         <div class="topbar-left">
           <button class="mobile-menu-btn" onclick="App.toggleMobileSidebar(true)" aria-label="Open menu">
@@ -1765,6 +1888,16 @@
               aria-label="Voice search"
             >
               <i data-lucide="mic"></i>
+            </button>
+            <button
+              type="button"
+              id="globalSearchGoBtn"
+              class="search-go-btn"
+              onclick="App.submitGlobalSearch()"
+              title="Search patient or ask AI"
+              aria-label="Search"
+            >
+              <i data-lucide="arrow-right"></i>
             </button>
           </div>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
@@ -3979,7 +4112,22 @@ var App = (function () {
   }
 
   function init() {
+    // Strip transient ?_upd= cache-buster after a GitHub app update reload
+    try {
+      if (window.location && window.location.search && window.location.search.indexOf('_upd=') !== -1 && window.history && window.history.replaceState) {
+        var cleanUrl = window.location.href.split('?')[0] + (window.location.hash || '');
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    } catch (e) {}
+
     setupGlobalSearch();
+    if (getLocalBuildMeta()) {
+      setTimeout(function () { checkForAppUpdates(false); }, 1500);
+      setInterval(function () { checkForAppUpdates(false); }, 120000);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) checkForAppUpdates(false);
+      });
+    }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeModal();
     });
@@ -4214,6 +4362,192 @@ var App = (function () {
         dropdown.classList.remove('open');
       }
     });
+  }
+
+  /* ================== GITHUB & APP UPDATE DETECTOR ================== */
+  var _appUpdateState = {
+    available: false,
+    dismissedKey: '',
+    targetKey: '',
+    message: '',
+    lastGitHubCheckMs: 0,
+    checking: false
+  };
+
+  function getLocalBuildMeta() {
+    return (typeof window !== 'undefined' && window.__VINDHY_BUILD__) ? window.__VINDHY_BUILD__ : null;
+  }
+
+  function showAppUpdateBanner(message, targetKey) {
+    if (!targetKey) targetKey = 'sw-update';
+    if (_appUpdateState.dismissedKey === targetKey) return;
+    _appUpdateState.available = true;
+    _appUpdateState.targetKey = targetKey;
+    _appUpdateState.message = message || 'New update available on GitHub.';
+
+    var banner = document.getElementById('appUpdateBanner');
+    var txtEl = document.getElementById('appUpdateBannerText');
+    if (txtEl) txtEl.textContent = _appUpdateState.message;
+    if (banner) {
+      banner.style.display = 'flex';
+      UI.refreshIcons();
+    }
+  }
+
+  function dismissAppUpdateBanner() {
+    _appUpdateState.dismissedKey = _appUpdateState.targetKey || 'dismissed';
+    var banner = document.getElementById('appUpdateBanner');
+    if (banner) banner.style.display = 'none';
+  }
+
+  function onSwUpdateDetected() {
+    var localBuild = getLocalBuildMeta();
+    if (!localBuild) return;
+    showAppUpdateBanner('New app update is ready. Tap Update Now for the latest features.', 'sw-' + localBuild.buildId);
+  }
+
+  function checkForAppUpdates(manual) {
+    var localBuild = getLocalBuildMeta();
+    if (!localBuild || typeof fetch !== 'function') {
+      if (manual) toast('Running live Google Apps Script version — reload page to pull latest.', 'info');
+      return Promise.resolve({ updated: false });
+    }
+    if (_appUpdateState.checking && !manual) return Promise.resolve({ updated: false });
+    _appUpdateState.checking = true;
+    if (manual) _appUpdateState.dismissedKey = '';
+
+    var versionUrl = './version.json?t=' + Date.now();
+    var pVersion = fetch(versionUrl, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+
+    var nowMs = Date.now();
+    var shouldCheckGithub = manual || (nowMs - _appUpdateState.lastGitHubCheckMs > 180000);
+    var pGit = shouldCheckGithub
+      ? fetch('https://api.github.com/repos/shivamvishwakarma0000/vindhy-/commits/main?per_page=1&_=' + nowMs, { cache: 'no-store' })
+          .then(function (r) {
+            _appUpdateState.lastGitHubCheckMs = Date.now();
+            return r.ok ? r.json() : null;
+          })
+          .catch(function () { return null; })
+      : Promise.resolve(null);
+
+    return Promise.all([pVersion, pGit]).then(function (arr) {
+      _appUpdateState.checking = false;
+      var remoteVer = arr[0];
+      var gitData = arr[1];
+
+      var latestSha = gitData && gitData.sha ? String(gitData.sha) : '';
+      var parentSha = gitData && gitData.parents && gitData.parents[0] && gitData.parents[0].sha ? String(gitData.parents[0].sha) : '';
+      var commitMsg = gitData && gitData.commit && gitData.commit.message ? String(gitData.commit.message).split('\n')[0].trim() : '';
+      var commitDateStr = gitData && gitData.commit ? ((gitData.commit.committer && gitData.commit.committer.date) || (gitData.commit.author && gitData.commit.author.date) || '') : '';
+
+      if (remoteVer && remoteVer.buildId && remoteVer.buildId !== localBuild.buildId) {
+        var msg1 = 'New app update available' + (commitMsg ? ': "' + commitMsg + '"' : ' — tap Update Now.');
+        showAppUpdateBanner(msg1, 'ver-' + remoteVer.buildId);
+        return { updated: true, reason: 'version', message: msg1 };
+      }
+
+      if (latestSha && localBuild.builtAt) {
+        var appliedKey = 'vindhy_applied_sha_' + localBuild.buildId;
+        var appliedSha = '';
+        try { appliedSha = localStorage.getItem(appliedKey) || ''; } catch (e) {}
+
+        var buildMs = Date.parse(localBuild.builtAt) || 0;
+        var commitMs = Date.parse(commitDateStr) || 0;
+        var isThisBuildCommit = (localBuild.parentCommit && parentSha === localBuild.parentCommit && Math.abs(commitMs - buildMs) < 300000);
+        if (isThisBuildCommit || (localBuild.parentCommit && latestSha === localBuild.parentCommit)) {
+          try { if (!appliedSha) localStorage.setItem(appliedKey, latestSha); } catch (e) {}
+        } else if (latestSha !== appliedSha && commitMs > buildMs + 300000) {
+          var msg2 = 'New GitHub commit (' + latestSha.slice(0, 7) + ')' + (commitMsg ? ': "' + commitMsg + '"' : '') + ' — tap Update Now.';
+          showAppUpdateBanner(msg2, 'git-' + latestSha);
+          return { updated: true, reason: 'github', message: msg2, sha: latestSha };
+        }
+      }
+
+      if (manual) {
+        toast('App is already up to date (' + (localBuild.parentShort || localBuild.buildId) + ').', 'success');
+      }
+      return { updated: false };
+    }).catch(function () {
+      _appUpdateState.checking = false;
+      if (manual) toast('Unable to check updates right now. Check internet connection.', 'warning');
+      return { updated: false };
+    });
+  }
+
+  function applyAppUpdateNow() {
+    var btn = document.getElementById('appUpdateNowBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="btn-spinner"></span> Updating...';
+    }
+    var localBuild = getLocalBuildMeta();
+    var targetKey = _appUpdateState.targetKey || '';
+    if (targetKey.indexOf('git-') === 0 && localBuild) {
+      try { localStorage.setItem('vindhy_applied_sha_' + localBuild.buildId, targetKey.slice(4)); } catch (e) {}
+    }
+
+    var tasks = [];
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      tasks.push(
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg) {
+            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            return reg.update().catch(function () {});
+          }
+        }).catch(function () {})
+      );
+    }
+    if (typeof caches !== 'undefined' && caches.keys) {
+      tasks.push(
+        caches.keys().then(function (keys) {
+          return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+        }).catch(function () {})
+      );
+    }
+
+    var baseUrl = window.location.href.split('#')[0].split('?')[0];
+    if (typeof fetch === 'function') {
+      tasks.push(fetch(baseUrl, { cache: 'reload' }).catch(function () {}));
+    }
+
+    Promise.all(tasks).then(function () {
+      window.location.replace(baseUrl + '?_upd=' + Date.now());
+    }, function () {
+      window.location.replace(baseUrl + '?_upd=' + Date.now());
+    });
+  }
+
+  function submitGlobalSearch() {
+    var input = document.getElementById('globalSearchInput');
+    var dropdown = document.getElementById('globalSearchDropdown');
+    if (!input) return;
+    var q = input.value.trim();
+    if (!q) {
+      input.focus();
+      toast('Type a patient name, phone, ID, or clinic question to search.', 'info');
+      return;
+    }
+    if (q.length < 2) {
+      input.focus();
+      return;
+    }
+    if (Store.hasSnapshot()) {
+      var res = Store.searchPatients(q, { page: 1, pageSize: 8 });
+      if (res.items && res.items.length === 1 && res.items[0].Patient_ID && q.toUpperCase() === String(res.items[0].Patient_ID).toUpperCase()) {
+        selectGlobalPatient(res.items[0].Patient_ID);
+        return;
+      }
+      if (res.items && res.items.length > 0) {
+        input.dispatchEvent(new Event('input'));
+        return;
+      }
+      if (dropdown) dropdown.classList.remove('open');
+      askAi(q);
+      return;
+    }
+    input.dispatchEvent(new Event('input'));
   }
 
   function clearGlobalSearch() {
@@ -6743,7 +7077,17 @@ var App = (function () {
           '</div>' +
         '</div>' +
       '</div>' +
-      (isAdmin ? '<div class="card" style="margin-top:18px;"><div class="card-header"><h3 class="card-title">Audit Trail (Change History)</h3><button class="btn btn-secondary btn-sm" onclick="App.loadAuditLogsView()">Load Recent Logs</button></div><div class="card-body" id="auditLogsContainer"><div class="help-text">Click "Load Recent Logs" to review traceable edits, voids, and attendance corrections.</div></div></div>' : '');
+      (isAdmin ? '<div class="card" style="margin-top:18px;"><div class="card-header"><h3 class="card-title">Audit Trail (Change History)</h3><button class="btn btn-secondary btn-sm" onclick="App.loadAuditLogsView()">Load Recent Logs</button></div><div class="card-body" id="auditLogsContainer"><div class="help-text">Click "Load Recent Logs" to review traceable edits, voids, and attendance corrections.</div></div></div>' : '') +
+      '<div class="card" style="margin-top:18px;">' +
+        '<div class="card-header"><h3 class="card-title">App Version &amp; GitHub Auto-Updates</h3>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.checkForAppUpdates(true)"><i data-lucide="refresh-cw"></i> Check for Updates</button>' +
+        '</div>' +
+        '<div class="card-body">' +
+          profileRow('Build Version', (getLocalBuildMeta() ? (getLocalBuildMeta().buildId + (getLocalBuildMeta().parentShort ? ' (' + getLocalBuildMeta().parentShort + ')' : '')) : 'Google Apps Script Live')) +
+          profileRow('Update Status', _appUpdateState.available ? _appUpdateState.message : 'Up to date (automatically prompts when new GitHub commits arrive)') +
+          (_appUpdateState.available ? '<div style="margin-top:12px;"><button type="button" class="btn btn-teal btn-sm" onclick="App.applyAppUpdateNow()"><i data-lucide="download"></i> Update App Now</button></div>' : '') +
+        '</div>' +
+      '</div>';
 
     UI.refreshIcons();
   }
@@ -7436,9 +7780,9 @@ var App = (function () {
           '</div>' +
           '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
           '<form class="ai-composer-row" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Type or tap Mic (live text appears as you speak)..." autocomplete="off">' +
+            '<input id="aiQueryInput" class="input" placeholder="Ask patient, payment, summary..." autocomplete="off">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal"><i data-lucide="send"></i> <span class="hide-xs">Ask AI</span></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
         '</div>' +
       '</div>';
@@ -7464,8 +7808,13 @@ var App = (function () {
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
     runSetupOnly: runSetupOnly,
     selectGlobalPatient: selectGlobalPatient,
+    submitGlobalSearch: submitGlobalSearch,
     clearGlobalSearch: clearGlobalSearch,
     toggleSearchVoice: toggleSearchVoice,
+    checkForAppUpdates: checkForAppUpdates,
+    applyAppUpdateNow: applyAppUpdateNow,
+    dismissAppUpdateBanner: dismissAppUpdateBanner,
+    onSwUpdateDetected: onSwUpdateDetected,
     loadAiAssistant: loadAiAssistant,
     askAi: askAi,
     submitAiForm: submitAiForm,
@@ -7568,9 +7917,23 @@ var App = (function () {
 
 
 <script>
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg67puc","builtAt":"2026-12-09T13:35:23.796Z","parentCommit":"fc22e3e01f454294f4ecef3997c53e43ccc30665","parentShort":"fc22e3e"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
-      if (reg && reg.update) reg.update();
+      if (!reg) return;
+      reg.addEventListener('updatefound', function () {
+        var nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function () {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller && window.App && window.App.onSwUpdateDetected) {
+            window.App.onSwUpdateDetected();
+          }
+        });
+      });
+      if (reg.waiting && window.App && window.App.onSwUpdateDetected) {
+        window.App.onSwUpdateDetected();
+      }
+      if (reg.update) reg.update();
     }).catch(function () {});
   }
 </script>

@@ -5,10 +5,28 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { execSync } = require('node:child_process');
 
 const rootDir = path.join(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 const docsDir = path.join(rootDir, 'docs');
+
+let parentCommit = '';
+let parentShort = '';
+try {
+  parentCommit = execSync('git rev-parse HEAD', { cwd: rootDir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  parentShort = execSync('git rev-parse --short HEAD', { cwd: rootDir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+} catch (e) {}
+
+const buildId = 'v-' + Date.now().toString(36);
+const builtAt = new Date().toISOString();
+const buildMeta = {
+  app: 'vindhy-clinic',
+  buildId: buildId,
+  builtAt: builtAt,
+  parentCommit: parentCommit,
+  parentShort: parentShort
+};
 
 const indexRaw = fs.readFileSync(path.join(srcDir, 'Index.html'), 'utf8');
 const stylesRaw = fs.readFileSync(path.join(srcDir, 'Styles.html'), 'utf8');
@@ -32,9 +50,23 @@ const pwaHeadTags = [
 
 const swBootScript = `
 <script>
+  window.__VINDHY_BUILD__ = ${JSON.stringify(buildMeta)};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
-      if (reg && reg.update) reg.update();
+      if (!reg) return;
+      reg.addEventListener('updatefound', function () {
+        var nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function () {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller && window.App && window.App.onSwUpdateDetected) {
+            window.App.onSwUpdateDetected();
+          }
+        });
+      });
+      if (reg.waiting && window.App && window.App.onSwUpdateDetected) {
+        window.App.onSwUpdateDetected();
+      }
+      if (reg.update) reg.update();
     }).catch(function () {});
   }
 </script>
@@ -52,9 +84,17 @@ let html = indexRaw
   .replace('</body>', swBootScript);
 
 fs.writeFileSync(path.join(docsDir, 'index.html'), html, 'utf8');
+fs.writeFileSync(path.join(docsDir, 'version.json'), JSON.stringify(buildMeta, null, 2) + '\n', 'utf8');
+
+const swPath = path.join(docsDir, 'sw.js');
+if (fs.existsSync(swPath)) {
+  const swText = fs.readFileSync(swPath, 'utf8')
+    .replace(/const CACHE_NAME = 'vindhy-pwa-shell-[^']+';/, "const CACHE_NAME = 'vindhy-pwa-shell-" + buildId + "';");
+  fs.writeFileSync(swPath, swText, 'utf8');
+}
 
 // Also output to repo root + .nojekyll so GitHub Pages on root (/) works without manual settings change
-const pwaAssets = ['index.html', 'manifest.json', 'sw.js', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+const pwaAssets = ['index.html', 'version.json', 'manifest.json', 'sw.js', 'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 for (const asset of pwaAssets) {
   fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
 }

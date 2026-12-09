@@ -119,6 +119,19 @@
 
     <!-- Main Content Area -->
     <div class="main-wrapper">
+      <div id="appUpdateBanner" class="app-update-banner" role="status" aria-live="polite" style="display:none;">
+        <div class="app-update-banner-info">
+          <i data-lucide="sparkles" style="width:16px;height:16px;flex-shrink:0;"></i>
+          <span id="appUpdateBannerText">New app update available on GitHub.</span>
+        </div>
+        <div class="app-update-banner-actions">
+          <button type="button" id="appUpdateNowBtn" class="btn btn-sm" style="background:#fff;color:var(--navy);font-weight:700;height:30px;min-height:30px;padding:0 12px;" onclick="App.applyAppUpdateNow()">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Update Now
+          </button>
+          <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;height:30px;min-height:30px;padding:0 8px;" onclick="App.dismissAppUpdateBanner()" title="Later" aria-label="Dismiss update">✕</button>
+        </div>
+      </div>
+
       <header class="topbar">
         <div class="topbar-left">
           <button class="mobile-menu-btn" onclick="App.toggleMobileSidebar(true)" aria-label="Open menu">
@@ -160,6 +173,16 @@
               aria-label="Voice search"
             >
               <i data-lucide="mic"></i>
+            </button>
+            <button
+              type="button"
+              id="globalSearchGoBtn"
+              class="search-go-btn"
+              onclick="App.submitGlobalSearch()"
+              title="Search patient or ask AI"
+              aria-label="Search"
+            >
+              <i data-lucide="arrow-right"></i>
             </button>
           </div>
           <div id="globalSearchDropdown" class="search-dropdown" role="listbox"></div>
