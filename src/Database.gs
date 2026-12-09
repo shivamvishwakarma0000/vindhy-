@@ -8,20 +8,27 @@ var Database = (function () {
   var SPREADSHEET_ID_PROP = 'SPREADSHEET_ID';
   var _cachedSpreadsheet = null;
   var _sheetCache = {};
+  var _headerCache = {};
   var _sheetHandleMap = null;
 
-  function invalidateSheetCache(sheetName) {
-    if (sheetName) {
-      delete _sheetCache[sheetName];
-    } else {
-      _sheetCache = {};
-      _sheetHandleMap = null;
-    }
+  function markSheetMutated_() {
     try {
       CacheService.getScriptCache().put('CLINIC_SNAP_VER', String(Date.now()), 21600);
     } catch (e) {
       // ignore cache errors
     }
+  }
+
+  function invalidateSheetCache(sheetName) {
+    if (sheetName) {
+      delete _sheetCache[sheetName];
+      delete _headerCache[sheetName];
+    } else {
+      _sheetCache = {};
+      _headerCache = {};
+      _sheetHandleMap = null;
+    }
+    markSheetMutated_();
   }
 
   function getSpreadsheetId() {
@@ -411,6 +418,7 @@ var Database = (function () {
     }
 
     var headers = values[0].map(function (h) { return String(h || '').trim(); });
+    _headerCache[sheetName] = headers;
     var rows = [];
 
     for (var r = 1; r < values.length; r++) {
@@ -435,16 +443,32 @@ var Database = (function () {
   }
 
   function getSheetHeaders_(sheet, sheetName) {
+    if (_headerCache[sheetName]) {
+      return _headerCache[sheetName];
+    }
     var lastCol = sheet.getLastColumn();
     if (lastCol === 0) {
       var fallback = CONFIG.HEADERS[sheetName];
       sheet.getRange(1, 1, 1, fallback.length).setValues([fallback]);
       formatHeaderRow_(sheet, fallback);
+      _headerCache[sheetName] = fallback;
       return fallback;
     }
-    return sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
       return String(h || '').trim();
     });
+    _headerCache[sheetName] = headers;
+    return headers;
+  }
+
+  function cloneRowForCache_(headers, obj, rowNum) {
+    var copy = { _rowNumber: rowNum };
+    for (var c = 0; c < headers.length; c++) {
+      var k = headers[c];
+      if (!k) continue;
+      copy[k] = obj.hasOwnProperty(k) ? obj[k] : '';
+    }
+    return copy;
   }
 
   function objectToRowArray_(headers, obj) {
@@ -470,7 +494,13 @@ var Database = (function () {
       return objectToRowArray_(headers, obj);
     });
     sheet.getRange(startRow, 1, matrix.length, headers.length).setValues(matrix);
-    invalidateSheetCache(sheetName);
+    // Write-through to per-execution memory cache so subsequent reads & partial snapshots stay instant
+    if (_sheetCache[sheetName]) {
+      for (var i = 0; i < objs.length; i++) {
+        _sheetCache[sheetName].push(cloneRowForCache_(headers, objs[i], startRow + i));
+      }
+    }
+    markSheetMutated_();
     return objs;
   }
 
@@ -487,6 +517,7 @@ var Database = (function () {
 
     var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
     var headers = values[0].map(function (h) { return String(h || '').trim(); });
+    _headerCache[sheetName] = headers;
     var idIdx = headers.indexOf(idCol);
     if (idIdx === -1) {
       throw new Error('Column "' + idCol + '" missing in ' + sheetName + '.');
@@ -517,7 +548,42 @@ var Database = (function () {
     }
 
     sheet.getRange(targetRow + 1, 1, 1, headers.length).setValues([newRowArr]);
-    invalidateSheetCache(sheetName);
+    // Write-through to per-execution memory cache (reusing the full values matrix we already fetched)
+    if (_sheetCache[sheetName]) {
+      var normId = String(idVal).trim();
+      var replaced = false;
+      for (var k = 0; k < _sheetCache[sheetName].length; k++) {
+        if (String(_sheetCache[sheetName][k][idCol] || '').trim() === normId) {
+          _sheetCache[sheetName][k] = cloneRowForCache_(headers, updatedObj, targetRow + 1);
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        _sheetCache[sheetName].push(cloneRowForCache_(headers, updatedObj, targetRow + 1));
+      }
+    } else {
+      var rebuiltRows = [];
+      for (var rr = 1; rr < values.length; rr++) {
+        if (rr === targetRow) {
+          rebuiltRows.push(cloneRowForCache_(headers, updatedObj, rr + 1));
+        } else {
+          var rowVals = values[rr];
+          var hasAny = false;
+          var rec = { _rowNumber: rr + 1 };
+          for (var cc = 0; cc < headers.length; cc++) {
+            var hName = headers[cc];
+            if (!hName) continue;
+            var nv = normalizeCellValue_(hName, rowVals[cc]);
+            if (nv !== '' && nv !== null && nv !== undefined) hasAny = true;
+            rec[hName] = nv;
+          }
+          if (hasAny) rebuiltRows.push(rec);
+        }
+      }
+      _sheetCache[sheetName] = rebuiltRows;
+    }
+    markSheetMutated_();
     return updatedObj;
   }
 

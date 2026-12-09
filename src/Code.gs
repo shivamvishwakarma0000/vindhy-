@@ -314,7 +314,7 @@ function apiRpc(token, fnName, args) {
   var WRITE_SHEET_MAP = {
     apiSetSpreadsheetId: 'ALL',
     apiRunSetupDatabase: 'ALL',
-    apiRegisterPatient: ['patients'],
+    apiRegisterPatient: ['patients', 'appointments'],
     apiUpdatePatient: ['patients'],
     apiDeleteDroppedPatient: 'ALL',
     apiSaveTreatmentRecord: ['treatmentRecords'],

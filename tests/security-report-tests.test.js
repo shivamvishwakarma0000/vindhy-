@@ -371,7 +371,55 @@ test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update 
   assert.ok(js.includes('submitGlobalSearch: submitGlobalSearch'));
   assert.ok(js.includes('updatePresentDuePreview: updatePresentDuePreview'));
   assert.ok(js.includes('buildUnpaidDueLookup'));
+  assert.ok(js.includes('enqueueBackgroundWrite'));
   assert.ok(styles.includes('.due-date-tag-solid'));
   assert.ok(styles.includes('.row-due-unpaid'));
   assert.ok(versionMeta.buildId && versionMeta.builtAt);
+});
+
+test('Store optimistic Register Patient & Mark Present helpers work instantaneously', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  compRaw = compRaw.replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const sandbox = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+
+  sandbox.Store.setSnapshot({
+    today: '2026-12-09',
+    currentMonth: '2026-12',
+    settings: { default_session_fee: '200', patient_id_prefix: 'VPH' },
+    patients: [{ Patient_ID: 'VPH0001', Patient_Name: 'Existing One', Fee_Type: 'Per-session', Agreed_Fee: 200, Patient_Status: 'Active' }],
+    appointments: [], attendance: [], charges: [], payments: [], allocations: [], packages: [], treatmentRecords: []
+  });
+
+  const nextId = sandbox.Store.predictNextPatientId('VPH');
+  assert.equal(nextId, 'VPH0002');
+
+  const added = sandbox.Store.applyOptimisticPatient({
+    patientName: 'Instant Patient',
+    phoneNumber: '9988776655',
+    age: '28',
+    primaryReason: 'Back pain',
+    feeType: 'Per-session',
+    agreedFee: '250',
+    nextFollowupDate: '2026-12-10'
+  }, nextId);
+  assert.equal(added.Patient_ID, 'VPH0002');
+  assert.equal(sandbox.Store.getSnapshot().patients.length, 2);
+  assert.equal(sandbox.Store.getSnapshot().appointments.length, 1);
+
+  sandbox.Store.applyOptimisticPresent({
+    patientId: 'VPH0002',
+    visitDate: '2026-12-09',
+    status: 'Present',
+    paymentAction: 'unpaid',
+    unpaidReason: 'Payment not done (Due)'
+  });
+  const prof = sandbox.Store.getPatientProfile('VPH0002');
+  assert.equal(prof.sessionStats.completedSessions, 1);
+  assert.equal(prof.financialSummary.outstandingDues, 250);
+  assert.equal(prof.charges[0].Charge_Status, 'Unpaid');
 });

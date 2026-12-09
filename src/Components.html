@@ -184,6 +184,173 @@ var Store = (function () {
   function hasSnapshot() { return !!_snap; }
   function getSnapshot() { return _snap; }
 
+  function predictNextPatientId(prefix) {
+    var pfx = String(prefix || 'VPH');
+    var maxNum = 0;
+    var pts = (_snap && _snap.patients) ? _snap.patients : [];
+    for (var i = 0; i < pts.length; i++) {
+      var id = String(pts[i].Patient_ID || '').trim();
+      if (id.indexOf(pfx) === 0) {
+        var n = parseInt(id.slice(pfx.length), 10);
+        if (isFinite(n) && n > maxNum) maxNum = n;
+      }
+    }
+    return pfx + String(maxNum + 1).padStart(4, '0');
+  }
+
+  function applyOptimisticPatient(payload, assignedId) {
+    if (!_snap) return null;
+    var ptId = assignedId || predictNextPatientId('VPH');
+    var regDate = payload.registrationDate || _snap.today || '';
+    var newPt = {
+      Patient_ID: ptId,
+      Patient_Name: String(payload.patientName || '').trim(),
+      Phone_Number: String(payload.phoneNumber || '').trim(),
+      Alternate_Phone: String(payload.alternatePhone || '').trim(),
+      Age: payload.age || '',
+      Date_of_Birth: payload.dateOfBirth || '',
+      Gender: payload.gender || '',
+      Address: payload.address || '',
+      Registration_Date: regDate,
+      First_Visit_Date: '',
+      Patient_Status: payload.patientStatus || 'Active',
+      Primary_Reason: String(payload.primaryReason || '').trim(),
+      Diagnosis: payload.diagnosis || '',
+      Treatment_Plan: payload.treatmentPlan || '',
+      Fee_Type: payload.feeType || 'Per-session',
+      Agreed_Fee: Number(payload.agreedFee !== undefined && payload.agreedFee !== '' ? payload.agreedFee : ((_snap.settings && _snap.settings.default_session_fee) || 200)),
+      Preferred_Frequency: payload.preferredFrequency || '',
+      Total_Planned_Sessions: payload.totalPlannedSessions || '',
+      Next_Followup_Date: payload.nextFollowupDate || '',
+      General_Notes: payload.generalNotes || '',
+      _optimistic: true
+    };
+    _snap.patients.push(newPt);
+    if (payload.nextFollowupDate) {
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: ptId,
+        Appointment_Date: payload.nextFollowupDate,
+        Appointment_Type: 'New patient appointment',
+        Appointment_Status: 'Scheduled',
+        Notes: 'Scheduled at registration'
+      });
+    }
+    setSnapshot(_snap);
+    return newPt;
+  }
+
+  function applyOptimisticPresent(payload) {
+    if (!_snap || !payload || !payload.patientId) return null;
+    var pt = (_byPt && _byPt.ptMap[payload.patientId]) || null;
+    if (!pt) return null;
+    var vDate = payload.visitDate || _snap.today;
+    var status = payload.status || 'Present';
+    var attId = payload.attendanceId || '';
+    var existingAtt = null;
+    for (var i = 0; i < _snap.attendance.length; i++) {
+      var a = _snap.attendance[i];
+      if ((attId && a.Attendance_ID === attId) || (payload.appointmentId && a.Appointment_ID === payload.appointmentId) || (!payload.appointmentId && a.Patient_ID === payload.patientId && a.Visit_Date === vDate)) {
+        existingAtt = a;
+        break;
+      }
+    }
+    var prevPresentCount = ((_byPt.attendance[payload.patientId]) || []).filter(function (x) { return x.Attendance_Status === 'Present'; }).length;
+    var visitType = pt.First_Visit_Date ? 'Existing' : 'New';
+    var sessionNum = status === 'Present' ? (prevPresentCount + (existingAtt && existingAtt.Attendance_Status === 'Present' ? 0 : 1)) : '';
+    var dNow = new Date();
+    var arrTime = status === 'Present' ? (String(dNow.getHours()).padStart(2, '0') + ':' + String(dNow.getMinutes()).padStart(2, '0') + ':00') : '';
+
+    var targetAttId = existingAtt ? existingAtt.Attendance_ID : ('ATT_TMP_' + Date.now());
+    var notesCombined = payload.sessionNotes || payload.absenceReason || '';
+    if (status === 'Present' && payload.paymentAction === 'unpaid' && payload.unpaidReason) {
+      notesCombined = (notesCombined ? notesCombined + ' | ' : '') + 'Payment pending: ' + payload.unpaidReason;
+    }
+
+    if (existingAtt) {
+      existingAtt.Attendance_Status = status;
+      existingAtt.Arrival_Time = arrTime || existingAtt.Arrival_Time;
+      existingAtt.Session_Notes = notesCombined;
+      existingAtt.Followup_Date = payload.nextFollowupDate || existingAtt.Followup_Date;
+      if (status === 'Present') {
+        existingAtt.Visit_Type = existingAtt.Visit_Type || visitType;
+        existingAtt.Session_Number = existingAtt.Session_Number || sessionNum;
+      }
+    } else {
+      _snap.attendance.push({
+        Attendance_ID: targetAttId,
+        Patient_ID: payload.patientId,
+        Appointment_ID: payload.appointmentId || '',
+        Visit_Date: vDate,
+        Arrival_Time: arrTime,
+        Attendance_Status: status,
+        Visit_Type: status === 'Present' ? visitType : '',
+        Session_Number: sessionNum,
+        Session_Notes: notesCombined,
+        Followup_Date: payload.nextFollowupDate || ''
+      });
+    }
+
+    if (payload.appointmentId) {
+      for (var ap = 0; ap < _snap.appointments.length; ap++) {
+        if (_snap.appointments[ap].Appointment_ID === payload.appointmentId) {
+          _snap.appointments[ap].Appointment_Status = status === 'Pending' ? 'Scheduled' : status;
+          break;
+        }
+      }
+    }
+    if (status === 'Present') {
+      if (!pt.First_Visit_Date || vDate < pt.First_Visit_Date) pt.First_Visit_Date = vDate;
+      if (payload.nextFollowupDate) {
+        pt.Next_Followup_Date = payload.nextFollowupDate;
+        _snap.appointments.push({
+          Appointment_ID: 'APP_TMP_' + (Date.now() + 1),
+          Patient_ID: payload.patientId,
+          Appointment_Date: payload.nextFollowupDate,
+          Appointment_Type: 'Regular follow-up',
+          Appointment_Status: 'Scheduled',
+          Notes: 'Follow-up scheduled after visit on ' + vDate
+        });
+      }
+      var hasPkg = (_byPt.packages[payload.patientId] || []).some(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; });
+      if (!hasPkg && pt.Fee_Type === 'Per-session') {
+        var fee = Number(pt.Agreed_Fee || 200);
+        var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
+        var remDue = roundMoney(Math.max(0, fee - paidAmt));
+        if (fee > 0) {
+          _snap.charges.push({
+            Charge_ID: 'CHG_TMP_' + Date.now(),
+            Patient_ID: payload.patientId,
+            Charge_Date: vDate,
+            Charge_Type: 'Per-session',
+            Related_Attendance_ID: targetAttId,
+            Description: 'Physiotherapy Session #' + (sessionNum || 1) + ' (' + vDate + ')',
+            Gross_Amount: fee,
+            Discount: 0,
+            Net_Amount: fee,
+            Amount_Paid: paidAmt,
+            Remaining_Due: remDue,
+            Charge_Status: remDue === 0 ? 'Paid' : (paidAmt > 0 ? 'Partially Paid' : 'Unpaid')
+          });
+        }
+      }
+      if (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) {
+        _snap.payments.push({
+          Transaction_ID: 'PAY_TMP_' + Date.now(),
+          Patient_ID: payload.patientId,
+          Transaction_Date: vDate,
+          Transaction_Type: 'Payment',
+          Amount: Number(payload.paymentAmount),
+          Payment_Mode: payload.paymentMode || 'Cash',
+          Correction_Status: '',
+          Notes: 'Paid on visit ' + vDate
+        });
+      }
+    }
+    setSnapshot(_snap);
+    return true;
+  }
+
   function computeFinancialSummary(patientId) {
     var charges = (_byPt && _byPt.charges[patientId]) || [];
     var payments = (_byPt && _byPt.payments[patientId]) || [];
@@ -944,6 +1111,9 @@ var Store = (function () {
     mergePartialSnapshot: mergePartialSnapshot,
     hasSnapshot: hasSnapshot,
     getSnapshot: getSnapshot,
+    predictNextPatientId: predictNextPatientId,
+    applyOptimisticPatient: applyOptimisticPatient,
+    applyOptimisticPresent: applyOptimisticPresent,
     searchPatients: searchPatients,
     checkDuplicatePatient: checkDuplicatePatient,
     getPatientProfile: getPatientProfile,

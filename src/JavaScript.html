@@ -451,8 +451,93 @@ var App = (function () {
   }
 
   var _syncTimer = null;
+  var _bgWriteQueue = Promise.resolve();
+  var _bgPendingCount = 0;
+  var _tempIdAliases = {};
+
+  function resolveAliasedId(id) {
+    return (id && _tempIdAliases[id]) ? _tempIdAliases[id] : id;
+  }
+
+  function updateSyncPillBadge() {
+    var btn = document.getElementById('syncBtn');
+    if (!btn) return;
+    var ic = btn.querySelector('svg');
+    if (ic) ic.classList.toggle('spin-icon', _bgPendingCount > 0);
+    btn.title = _bgPendingCount > 0
+      ? ('Saving ' + _bgPendingCount + ' change(s) to Google Sheets...')
+      : 'Sync latest data from Google Sheets';
+  }
+
+  function refreshActivePageView() {
+    if (state.page === 'dashboard') loadDashboard();
+    else if (state.page === 'patients') loadPatients();
+    else if (state.page === 'attendance') loadAttendance();
+    else if (state.page === 'eod') loadEndOfDay();
+    else if (state.page === 'followups') loadFollowups();
+    else if (state.page === 'payments') loadPayments();
+    else if (state.page === 'reports') loadReports();
+    else if (state.page === 'profile' && state.selectedPatientId) {
+      openProfile(resolveAliasedId(state.selectedPatientId));
+    }
+  }
+
+  function enqueueBackgroundWrite(label, taskFactory, onServerSuccess, onServerError) {
+    _bgPendingCount++;
+    updateSyncPillBadge();
+    var p = _bgWriteQueue.then(function () {
+      return taskFactory();
+    }).then(function (res) {
+      _bgPendingCount = Math.max(0, _bgPendingCount - 1);
+      updateSyncPillBadge();
+      if (res && res.ok) {
+        if (res.snapshot) {
+          Store.setSnapshot(res.snapshot);
+        } else if (res.partialSnapshot) {
+          Store.mergePartialSnapshot(res.partialSnapshot);
+        }
+        invalidateViewCache();
+        if (Store.hasSnapshot()) {
+          saveCachedBootstrap({
+            user: state.user,
+            configured: state.configured,
+            dbStatus: state.dbStatus,
+            today: state.today,
+            currentMonth: state.currentMonth,
+            settings: state.settings,
+            enums: state.enums,
+            snapshot: Store.getSnapshot()
+          });
+        }
+        if (onServerSuccess) onServerSuccess(res);
+        refreshActivePageView();
+        return res;
+      }
+      var errMsg = (res && res.error) ? res.error : (label + ' failed on Google Sheet.');
+      if (errMsg.indexOf('AUTH_REQUIRED') !== -1) {
+        saveAuthToken('');
+        showLockScreen('Session expired. Please enter clinic password.');
+      } else {
+        toast(errMsg, 'error');
+      }
+      if (onServerError) onServerError(new Error(errMsg));
+      if (Store.hasSnapshot()) syncNow(true, true).catch(function () {});
+      return res;
+    }).catch(function (err) {
+      _bgPendingCount = Math.max(0, _bgPendingCount - 1);
+      updateSyncPillBadge();
+      toast((err && err.message) ? err.message : (label + ' sync error. Refreshing...'), 'error');
+      if (onServerError) onServerError(err);
+      if (Store.hasSnapshot()) syncNow(true, true).catch(function () {});
+    });
+    _bgWriteQueue = p.catch(function () {});
+    return p;
+  }
 
   function syncNow(quiet, forceFresh) {
+    if (_bgPendingCount > 0 && quiet) {
+      return Promise.resolve(Store.getSnapshot());
+    }
     if (!_isUnlocked) {
       if (!quiet) toast('Please unlock the clinic first.', 'warning');
       return Promise.reject(new Error('Clinic is locked.'));
@@ -1619,16 +1704,56 @@ var App = (function () {
 
     var b1 = document.getElementById('btnRegSave');
     var b2 = document.getElementById('btnRegSaveOpen');
-    b1.disabled = true; b2.disabled = true;
 
+    if (Store.hasSnapshot()) {
+      if (!payload.allowDuplicatePhone) {
+        var dup = Store.checkDuplicatePatient(payload.phoneNumber, payload.alternatePhone, payload.patientName);
+        if (dup && dup.hasDuplicates) {
+          renderDuplicateWarningHtml('duplicateWarningBox', dup);
+          toast('A patient with matching contact details already exists.', 'warning');
+          return;
+        }
+      }
+      var predictedId = Store.predictNextPatientId((state.settings && state.settings.patient_id_prefix) || 'VPH');
+      Store.applyOptimisticPatient(payload, predictedId);
+      invalidateViewCache();
+      toast('✓ Done! Patient registered (' + predictedId + ')', 'success');
+      if (openAfter) {
+        openProfile(predictedId);
+      } else {
+        navigate('patients');
+      }
+      enqueueBackgroundWrite('Register Patient', function () {
+        return callRawGas('apiRpc', _authToken, 'apiRegisterPatient', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.duplicateWarning) {
+          toast(res.data.message || 'Duplicate patient warning from server.', 'warning');
+          syncNow(true, true);
+          return;
+        }
+        if (res && res.data && res.data.patient && res.data.patient.Patient_ID) {
+          var realId = res.data.patient.Patient_ID;
+          if (realId !== predictedId) {
+            _tempIdAliases[predictedId] = realId;
+            if (state.selectedPatientId === predictedId) state.selectedPatientId = realId;
+          }
+        }
+      });
+      return;
+    }
+
+    b1.disabled = true; b2.disabled = true;
+    b1.innerHTML = '<span class="btn-spinner"></span> Saving...';
     callApi('apiRegisterPatient', payload).then(function (res) {
       b1.disabled = false; b2.disabled = false;
+      b1.innerHTML = '<i data-lucide="save"></i> Save Patient';
+      UI.refreshIcons();
       if (res.duplicateWarning) {
         renderDuplicateWarningHtml('duplicateWarningBox', { hasDuplicates: true, matches: res.matches });
         toast(res.message, 'warning');
         return;
       }
-      toast('Patient registered: ' + res.patient.Patient_Name + ' (' + res.patient.Patient_ID + ')', 'success');
+      toast('✓ Done! Patient registered: ' + res.patient.Patient_Name + ' (' + res.patient.Patient_ID + ')', 'success');
       if (openAfter) {
         openProfile(res.patient.Patient_ID);
       } else {
@@ -1636,6 +1761,8 @@ var App = (function () {
       }
     }).catch(function () {
       b1.disabled = false; b2.disabled = false;
+      b1.innerHTML = '<i data-lucide="save"></i> Save Patient';
+      UI.refreshIcons();
     });
   }
 
@@ -2352,7 +2479,7 @@ var App = (function () {
 
     var chosenVisitDate = (document.getElementById('presVisitDate') && document.getElementById('presVisitDate').value) ? document.getElementById('presVisitDate').value.trim() : visitDate;
     var payload = {
-      patientId: patientId,
+      patientId: resolveAliasedId(patientId),
       appointmentId: appointmentId,
       attendanceId: attendanceId,
       visitDate: chosenVisitDate,
@@ -2372,8 +2499,29 @@ var App = (function () {
       idempotencyKey: document.getElementById('presIdempKey').value
     };
 
+    if (Store.hasSnapshot() && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticPresent(payload);
+      invalidateViewCache();
+      state.lastUpdatedPatientId = payload.patientId;
+      closeModal();
+      toast('✓ Done! Marked Present' + (payload.paymentAction === 'unpaid' && payload.unpaidReason ? ' • Due Marked Red' : ''), 'success');
+      refreshActivePageView();
+      setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
+
+      enqueueBackgroundWrite('Mark Present', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        if (String(payload.appointmentId || '').indexOf('APP_TMP_') === 0) payload.appointmentId = '';
+        return callRawGas('apiRpc', _authToken, 'apiMarkAttendance', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.duplicatePrevented) {
+          toast(res.data.message, 'warning');
+        }
+      });
+      return;
+    }
+
     callApi('apiMarkAttendance', payload).then(function (res) {
-      state.lastUpdatedPatientId = patientId;
+      state.lastUpdatedPatientId = payload.patientId;
       if (btn) {
         btn.innerHTML = '✓ Marked Present!';
       }
@@ -2382,13 +2530,11 @@ var App = (function () {
         if (res.duplicatePrevented) {
           toast(res.message, 'warning');
         } else {
-          toast('Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
+          toast('✓ Done! Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
         }
-        if (state.page === 'profile') openProfile(patientId);
-        else if (state.page === 'attendance') loadAttendance();
-        else loadDashboard();
+        refreshActivePageView();
         setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
-      }, 180);
+      }, 120);
     }).catch(function () {
       state.activeModalSubmitLock = false;
       if (btn) {
@@ -2415,9 +2561,8 @@ var App = (function () {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
     var btn = document.getElementById('absSubmitBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-    callApi('apiMarkAttendance', {
-      patientId: patientId,
+    var payload = {
+      patientId: resolveAliasedId(patientId),
       appointmentId: appointmentId,
       attendanceId: attendanceId,
       visitDate: visitDate,
@@ -2425,7 +2570,22 @@ var App = (function () {
       isUpdatingPending: true,
       absenceReason: document.getElementById('absReason').value.trim(),
       rescheduleDate: document.getElementById('absReschedule').value.trim()
-    }).then(function () {
+    };
+    if (Store.hasSnapshot() && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticPresent(payload);
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Marked Absent (no charge).', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Mark Absent', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        if (String(payload.appointmentId || '').indexOf('APP_TMP_') === 0) payload.appointmentId = '';
+        return callRawGas('apiRpc', _authToken, 'apiMarkAttendance', [payload]);
+      });
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+    callApi('apiMarkAttendance', payload).then(function () {
       closeModal();
       toast('Marked Absent. No charge generated.', 'success');
       if (state.page === 'followups') loadFollowups();
@@ -2602,7 +2762,7 @@ var App = (function () {
       toast('Name, Age, and Reason for Visit are required.', 'warning');
       return;
     }
-    callApi('apiRegisterPatient', {
+    var payload = {
       patientName: name,
       phoneNumber: document.getElementById('wiNewPhone').value.trim(),
       age: age,
@@ -2611,7 +2771,33 @@ var App = (function () {
       feeType: document.getElementById('wiNewFeeType').value,
       agreedFee: document.getElementById('wiNewFee').value,
       registrationDate: vDate
-    }).then(function (res) {
+    };
+    if (Store.hasSnapshot()) {
+      var dup = Store.checkDuplicatePatient(payload.phoneNumber, '', payload.patientName);
+      if (dup && dup.hasDuplicates) {
+        renderDuplicateWarningHtml('wiDupBox', dup);
+        toast('Matching patient already exists!', 'warning');
+        return;
+      }
+      var predictedId = Store.predictNextPatientId((state.settings && state.settings.patient_id_prefix) || 'VPH');
+      Store.applyOptimisticPatient(payload, predictedId);
+      invalidateViewCache();
+      toast('✓ Walk-in registered: ' + predictedId, 'success');
+      openPresentModal(predictedId, '', '', vDate, true);
+      enqueueBackgroundWrite('Register Walk-in', function () {
+        return callRawGas('apiRpc', _authToken, 'apiRegisterPatient', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.patient && res.data.patient.Patient_ID) {
+          var realId = res.data.patient.Patient_ID;
+          if (realId !== predictedId) {
+            _tempIdAliases[predictedId] = realId;
+            if (state.selectedPatientId === predictedId) state.selectedPatientId = realId;
+          }
+        }
+      });
+      return;
+    }
+    callApi('apiRegisterPatient', payload).then(function (res) {
       if (res.duplicateWarning) {
         renderDuplicateWarningHtml('wiDupBox', { hasDuplicates: true, matches: res.matches });
         toast('Matching patient already exists!', 'warning');

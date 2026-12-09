@@ -2186,6 +2186,173 @@ var Store = (function () {
   function hasSnapshot() { return !!_snap; }
   function getSnapshot() { return _snap; }
 
+  function predictNextPatientId(prefix) {
+    var pfx = String(prefix || 'VPH');
+    var maxNum = 0;
+    var pts = (_snap && _snap.patients) ? _snap.patients : [];
+    for (var i = 0; i < pts.length; i++) {
+      var id = String(pts[i].Patient_ID || '').trim();
+      if (id.indexOf(pfx) === 0) {
+        var n = parseInt(id.slice(pfx.length), 10);
+        if (isFinite(n) && n > maxNum) maxNum = n;
+      }
+    }
+    return pfx + String(maxNum + 1).padStart(4, '0');
+  }
+
+  function applyOptimisticPatient(payload, assignedId) {
+    if (!_snap) return null;
+    var ptId = assignedId || predictNextPatientId('VPH');
+    var regDate = payload.registrationDate || _snap.today || '';
+    var newPt = {
+      Patient_ID: ptId,
+      Patient_Name: String(payload.patientName || '').trim(),
+      Phone_Number: String(payload.phoneNumber || '').trim(),
+      Alternate_Phone: String(payload.alternatePhone || '').trim(),
+      Age: payload.age || '',
+      Date_of_Birth: payload.dateOfBirth || '',
+      Gender: payload.gender || '',
+      Address: payload.address || '',
+      Registration_Date: regDate,
+      First_Visit_Date: '',
+      Patient_Status: payload.patientStatus || 'Active',
+      Primary_Reason: String(payload.primaryReason || '').trim(),
+      Diagnosis: payload.diagnosis || '',
+      Treatment_Plan: payload.treatmentPlan || '',
+      Fee_Type: payload.feeType || 'Per-session',
+      Agreed_Fee: Number(payload.agreedFee !== undefined && payload.agreedFee !== '' ? payload.agreedFee : ((_snap.settings && _snap.settings.default_session_fee) || 200)),
+      Preferred_Frequency: payload.preferredFrequency || '',
+      Total_Planned_Sessions: payload.totalPlannedSessions || '',
+      Next_Followup_Date: payload.nextFollowupDate || '',
+      General_Notes: payload.generalNotes || '',
+      _optimistic: true
+    };
+    _snap.patients.push(newPt);
+    if (payload.nextFollowupDate) {
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: ptId,
+        Appointment_Date: payload.nextFollowupDate,
+        Appointment_Type: 'New patient appointment',
+        Appointment_Status: 'Scheduled',
+        Notes: 'Scheduled at registration'
+      });
+    }
+    setSnapshot(_snap);
+    return newPt;
+  }
+
+  function applyOptimisticPresent(payload) {
+    if (!_snap || !payload || !payload.patientId) return null;
+    var pt = (_byPt && _byPt.ptMap[payload.patientId]) || null;
+    if (!pt) return null;
+    var vDate = payload.visitDate || _snap.today;
+    var status = payload.status || 'Present';
+    var attId = payload.attendanceId || '';
+    var existingAtt = null;
+    for (var i = 0; i < _snap.attendance.length; i++) {
+      var a = _snap.attendance[i];
+      if ((attId && a.Attendance_ID === attId) || (payload.appointmentId && a.Appointment_ID === payload.appointmentId) || (!payload.appointmentId && a.Patient_ID === payload.patientId && a.Visit_Date === vDate)) {
+        existingAtt = a;
+        break;
+      }
+    }
+    var prevPresentCount = ((_byPt.attendance[payload.patientId]) || []).filter(function (x) { return x.Attendance_Status === 'Present'; }).length;
+    var visitType = pt.First_Visit_Date ? 'Existing' : 'New';
+    var sessionNum = status === 'Present' ? (prevPresentCount + (existingAtt && existingAtt.Attendance_Status === 'Present' ? 0 : 1)) : '';
+    var dNow = new Date();
+    var arrTime = status === 'Present' ? (String(dNow.getHours()).padStart(2, '0') + ':' + String(dNow.getMinutes()).padStart(2, '0') + ':00') : '';
+
+    var targetAttId = existingAtt ? existingAtt.Attendance_ID : ('ATT_TMP_' + Date.now());
+    var notesCombined = payload.sessionNotes || payload.absenceReason || '';
+    if (status === 'Present' && payload.paymentAction === 'unpaid' && payload.unpaidReason) {
+      notesCombined = (notesCombined ? notesCombined + ' | ' : '') + 'Payment pending: ' + payload.unpaidReason;
+    }
+
+    if (existingAtt) {
+      existingAtt.Attendance_Status = status;
+      existingAtt.Arrival_Time = arrTime || existingAtt.Arrival_Time;
+      existingAtt.Session_Notes = notesCombined;
+      existingAtt.Followup_Date = payload.nextFollowupDate || existingAtt.Followup_Date;
+      if (status === 'Present') {
+        existingAtt.Visit_Type = existingAtt.Visit_Type || visitType;
+        existingAtt.Session_Number = existingAtt.Session_Number || sessionNum;
+      }
+    } else {
+      _snap.attendance.push({
+        Attendance_ID: targetAttId,
+        Patient_ID: payload.patientId,
+        Appointment_ID: payload.appointmentId || '',
+        Visit_Date: vDate,
+        Arrival_Time: arrTime,
+        Attendance_Status: status,
+        Visit_Type: status === 'Present' ? visitType : '',
+        Session_Number: sessionNum,
+        Session_Notes: notesCombined,
+        Followup_Date: payload.nextFollowupDate || ''
+      });
+    }
+
+    if (payload.appointmentId) {
+      for (var ap = 0; ap < _snap.appointments.length; ap++) {
+        if (_snap.appointments[ap].Appointment_ID === payload.appointmentId) {
+          _snap.appointments[ap].Appointment_Status = status === 'Pending' ? 'Scheduled' : status;
+          break;
+        }
+      }
+    }
+    if (status === 'Present') {
+      if (!pt.First_Visit_Date || vDate < pt.First_Visit_Date) pt.First_Visit_Date = vDate;
+      if (payload.nextFollowupDate) {
+        pt.Next_Followup_Date = payload.nextFollowupDate;
+        _snap.appointments.push({
+          Appointment_ID: 'APP_TMP_' + (Date.now() + 1),
+          Patient_ID: payload.patientId,
+          Appointment_Date: payload.nextFollowupDate,
+          Appointment_Type: 'Regular follow-up',
+          Appointment_Status: 'Scheduled',
+          Notes: 'Follow-up scheduled after visit on ' + vDate
+        });
+      }
+      var hasPkg = (_byPt.packages[payload.patientId] || []).some(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; });
+      if (!hasPkg && pt.Fee_Type === 'Per-session') {
+        var fee = Number(pt.Agreed_Fee || 200);
+        var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
+        var remDue = roundMoney(Math.max(0, fee - paidAmt));
+        if (fee > 0) {
+          _snap.charges.push({
+            Charge_ID: 'CHG_TMP_' + Date.now(),
+            Patient_ID: payload.patientId,
+            Charge_Date: vDate,
+            Charge_Type: 'Per-session',
+            Related_Attendance_ID: targetAttId,
+            Description: 'Physiotherapy Session #' + (sessionNum || 1) + ' (' + vDate + ')',
+            Gross_Amount: fee,
+            Discount: 0,
+            Net_Amount: fee,
+            Amount_Paid: paidAmt,
+            Remaining_Due: remDue,
+            Charge_Status: remDue === 0 ? 'Paid' : (paidAmt > 0 ? 'Partially Paid' : 'Unpaid')
+          });
+        }
+      }
+      if (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) {
+        _snap.payments.push({
+          Transaction_ID: 'PAY_TMP_' + Date.now(),
+          Patient_ID: payload.patientId,
+          Transaction_Date: vDate,
+          Transaction_Type: 'Payment',
+          Amount: Number(payload.paymentAmount),
+          Payment_Mode: payload.paymentMode || 'Cash',
+          Correction_Status: '',
+          Notes: 'Paid on visit ' + vDate
+        });
+      }
+    }
+    setSnapshot(_snap);
+    return true;
+  }
+
   function computeFinancialSummary(patientId) {
     var charges = (_byPt && _byPt.charges[patientId]) || [];
     var payments = (_byPt && _byPt.payments[patientId]) || [];
@@ -2946,6 +3113,9 @@ var Store = (function () {
     mergePartialSnapshot: mergePartialSnapshot,
     hasSnapshot: hasSnapshot,
     getSnapshot: getSnapshot,
+    predictNextPatientId: predictNextPatientId,
+    applyOptimisticPatient: applyOptimisticPatient,
+    applyOptimisticPresent: applyOptimisticPresent,
     searchPatients: searchPatients,
     checkDuplicatePatient: checkDuplicatePatient,
     getPatientProfile: getPatientProfile,
@@ -3913,8 +4083,93 @@ var App = (function () {
   }
 
   var _syncTimer = null;
+  var _bgWriteQueue = Promise.resolve();
+  var _bgPendingCount = 0;
+  var _tempIdAliases = {};
+
+  function resolveAliasedId(id) {
+    return (id && _tempIdAliases[id]) ? _tempIdAliases[id] : id;
+  }
+
+  function updateSyncPillBadge() {
+    var btn = document.getElementById('syncBtn');
+    if (!btn) return;
+    var ic = btn.querySelector('svg');
+    if (ic) ic.classList.toggle('spin-icon', _bgPendingCount > 0);
+    btn.title = _bgPendingCount > 0
+      ? ('Saving ' + _bgPendingCount + ' change(s) to Google Sheets...')
+      : 'Sync latest data from Google Sheets';
+  }
+
+  function refreshActivePageView() {
+    if (state.page === 'dashboard') loadDashboard();
+    else if (state.page === 'patients') loadPatients();
+    else if (state.page === 'attendance') loadAttendance();
+    else if (state.page === 'eod') loadEndOfDay();
+    else if (state.page === 'followups') loadFollowups();
+    else if (state.page === 'payments') loadPayments();
+    else if (state.page === 'reports') loadReports();
+    else if (state.page === 'profile' && state.selectedPatientId) {
+      openProfile(resolveAliasedId(state.selectedPatientId));
+    }
+  }
+
+  function enqueueBackgroundWrite(label, taskFactory, onServerSuccess, onServerError) {
+    _bgPendingCount++;
+    updateSyncPillBadge();
+    var p = _bgWriteQueue.then(function () {
+      return taskFactory();
+    }).then(function (res) {
+      _bgPendingCount = Math.max(0, _bgPendingCount - 1);
+      updateSyncPillBadge();
+      if (res && res.ok) {
+        if (res.snapshot) {
+          Store.setSnapshot(res.snapshot);
+        } else if (res.partialSnapshot) {
+          Store.mergePartialSnapshot(res.partialSnapshot);
+        }
+        invalidateViewCache();
+        if (Store.hasSnapshot()) {
+          saveCachedBootstrap({
+            user: state.user,
+            configured: state.configured,
+            dbStatus: state.dbStatus,
+            today: state.today,
+            currentMonth: state.currentMonth,
+            settings: state.settings,
+            enums: state.enums,
+            snapshot: Store.getSnapshot()
+          });
+        }
+        if (onServerSuccess) onServerSuccess(res);
+        refreshActivePageView();
+        return res;
+      }
+      var errMsg = (res && res.error) ? res.error : (label + ' failed on Google Sheet.');
+      if (errMsg.indexOf('AUTH_REQUIRED') !== -1) {
+        saveAuthToken('');
+        showLockScreen('Session expired. Please enter clinic password.');
+      } else {
+        toast(errMsg, 'error');
+      }
+      if (onServerError) onServerError(new Error(errMsg));
+      if (Store.hasSnapshot()) syncNow(true, true).catch(function () {});
+      return res;
+    }).catch(function (err) {
+      _bgPendingCount = Math.max(0, _bgPendingCount - 1);
+      updateSyncPillBadge();
+      toast((err && err.message) ? err.message : (label + ' sync error. Refreshing...'), 'error');
+      if (onServerError) onServerError(err);
+      if (Store.hasSnapshot()) syncNow(true, true).catch(function () {});
+    });
+    _bgWriteQueue = p.catch(function () {});
+    return p;
+  }
 
   function syncNow(quiet, forceFresh) {
+    if (_bgPendingCount > 0 && quiet) {
+      return Promise.resolve(Store.getSnapshot());
+    }
     if (!_isUnlocked) {
       if (!quiet) toast('Please unlock the clinic first.', 'warning');
       return Promise.reject(new Error('Clinic is locked.'));
@@ -5081,16 +5336,56 @@ var App = (function () {
 
     var b1 = document.getElementById('btnRegSave');
     var b2 = document.getElementById('btnRegSaveOpen');
-    b1.disabled = true; b2.disabled = true;
 
+    if (Store.hasSnapshot()) {
+      if (!payload.allowDuplicatePhone) {
+        var dup = Store.checkDuplicatePatient(payload.phoneNumber, payload.alternatePhone, payload.patientName);
+        if (dup && dup.hasDuplicates) {
+          renderDuplicateWarningHtml('duplicateWarningBox', dup);
+          toast('A patient with matching contact details already exists.', 'warning');
+          return;
+        }
+      }
+      var predictedId = Store.predictNextPatientId((state.settings && state.settings.patient_id_prefix) || 'VPH');
+      Store.applyOptimisticPatient(payload, predictedId);
+      invalidateViewCache();
+      toast('✓ Done! Patient registered (' + predictedId + ')', 'success');
+      if (openAfter) {
+        openProfile(predictedId);
+      } else {
+        navigate('patients');
+      }
+      enqueueBackgroundWrite('Register Patient', function () {
+        return callRawGas('apiRpc', _authToken, 'apiRegisterPatient', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.duplicateWarning) {
+          toast(res.data.message || 'Duplicate patient warning from server.', 'warning');
+          syncNow(true, true);
+          return;
+        }
+        if (res && res.data && res.data.patient && res.data.patient.Patient_ID) {
+          var realId = res.data.patient.Patient_ID;
+          if (realId !== predictedId) {
+            _tempIdAliases[predictedId] = realId;
+            if (state.selectedPatientId === predictedId) state.selectedPatientId = realId;
+          }
+        }
+      });
+      return;
+    }
+
+    b1.disabled = true; b2.disabled = true;
+    b1.innerHTML = '<span class="btn-spinner"></span> Saving...';
     callApi('apiRegisterPatient', payload).then(function (res) {
       b1.disabled = false; b2.disabled = false;
+      b1.innerHTML = '<i data-lucide="save"></i> Save Patient';
+      UI.refreshIcons();
       if (res.duplicateWarning) {
         renderDuplicateWarningHtml('duplicateWarningBox', { hasDuplicates: true, matches: res.matches });
         toast(res.message, 'warning');
         return;
       }
-      toast('Patient registered: ' + res.patient.Patient_Name + ' (' + res.patient.Patient_ID + ')', 'success');
+      toast('✓ Done! Patient registered: ' + res.patient.Patient_Name + ' (' + res.patient.Patient_ID + ')', 'success');
       if (openAfter) {
         openProfile(res.patient.Patient_ID);
       } else {
@@ -5098,6 +5393,8 @@ var App = (function () {
       }
     }).catch(function () {
       b1.disabled = false; b2.disabled = false;
+      b1.innerHTML = '<i data-lucide="save"></i> Save Patient';
+      UI.refreshIcons();
     });
   }
 
@@ -5814,7 +6111,7 @@ var App = (function () {
 
     var chosenVisitDate = (document.getElementById('presVisitDate') && document.getElementById('presVisitDate').value) ? document.getElementById('presVisitDate').value.trim() : visitDate;
     var payload = {
-      patientId: patientId,
+      patientId: resolveAliasedId(patientId),
       appointmentId: appointmentId,
       attendanceId: attendanceId,
       visitDate: chosenVisitDate,
@@ -5834,8 +6131,29 @@ var App = (function () {
       idempotencyKey: document.getElementById('presIdempKey').value
     };
 
+    if (Store.hasSnapshot() && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticPresent(payload);
+      invalidateViewCache();
+      state.lastUpdatedPatientId = payload.patientId;
+      closeModal();
+      toast('✓ Done! Marked Present' + (payload.paymentAction === 'unpaid' && payload.unpaidReason ? ' • Due Marked Red' : ''), 'success');
+      refreshActivePageView();
+      setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
+
+      enqueueBackgroundWrite('Mark Present', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        if (String(payload.appointmentId || '').indexOf('APP_TMP_') === 0) payload.appointmentId = '';
+        return callRawGas('apiRpc', _authToken, 'apiMarkAttendance', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.duplicatePrevented) {
+          toast(res.data.message, 'warning');
+        }
+      });
+      return;
+    }
+
     callApi('apiMarkAttendance', payload).then(function (res) {
-      state.lastUpdatedPatientId = patientId;
+      state.lastUpdatedPatientId = payload.patientId;
       if (btn) {
         btn.innerHTML = '✓ Marked Present!';
       }
@@ -5844,13 +6162,11 @@ var App = (function () {
         if (res.duplicatePrevented) {
           toast(res.message, 'warning');
         } else {
-          toast('Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
+          toast('✓ Done! Marked Present (' + res.attendance.Visit_Type + ' • Session #' + res.attendance.Session_Number + ')', 'success');
         }
-        if (state.page === 'profile') openProfile(patientId);
-        else if (state.page === 'attendance') loadAttendance();
-        else loadDashboard();
+        refreshActivePageView();
         setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
-      }, 180);
+      }, 120);
     }).catch(function () {
       state.activeModalSubmitLock = false;
       if (btn) {
@@ -5877,9 +6193,8 @@ var App = (function () {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
     var btn = document.getElementById('absSubmitBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-    callApi('apiMarkAttendance', {
-      patientId: patientId,
+    var payload = {
+      patientId: resolveAliasedId(patientId),
       appointmentId: appointmentId,
       attendanceId: attendanceId,
       visitDate: visitDate,
@@ -5887,7 +6202,22 @@ var App = (function () {
       isUpdatingPending: true,
       absenceReason: document.getElementById('absReason').value.trim(),
       rescheduleDate: document.getElementById('absReschedule').value.trim()
-    }).then(function () {
+    };
+    if (Store.hasSnapshot() && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticPresent(payload);
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Marked Absent (no charge).', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Mark Absent', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        if (String(payload.appointmentId || '').indexOf('APP_TMP_') === 0) payload.appointmentId = '';
+        return callRawGas('apiRpc', _authToken, 'apiMarkAttendance', [payload]);
+      });
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+    callApi('apiMarkAttendance', payload).then(function () {
       closeModal();
       toast('Marked Absent. No charge generated.', 'success');
       if (state.page === 'followups') loadFollowups();
@@ -6064,7 +6394,7 @@ var App = (function () {
       toast('Name, Age, and Reason for Visit are required.', 'warning');
       return;
     }
-    callApi('apiRegisterPatient', {
+    var payload = {
       patientName: name,
       phoneNumber: document.getElementById('wiNewPhone').value.trim(),
       age: age,
@@ -6073,7 +6403,33 @@ var App = (function () {
       feeType: document.getElementById('wiNewFeeType').value,
       agreedFee: document.getElementById('wiNewFee').value,
       registrationDate: vDate
-    }).then(function (res) {
+    };
+    if (Store.hasSnapshot()) {
+      var dup = Store.checkDuplicatePatient(payload.phoneNumber, '', payload.patientName);
+      if (dup && dup.hasDuplicates) {
+        renderDuplicateWarningHtml('wiDupBox', dup);
+        toast('Matching patient already exists!', 'warning');
+        return;
+      }
+      var predictedId = Store.predictNextPatientId((state.settings && state.settings.patient_id_prefix) || 'VPH');
+      Store.applyOptimisticPatient(payload, predictedId);
+      invalidateViewCache();
+      toast('✓ Walk-in registered: ' + predictedId, 'success');
+      openPresentModal(predictedId, '', '', vDate, true);
+      enqueueBackgroundWrite('Register Walk-in', function () {
+        return callRawGas('apiRpc', _authToken, 'apiRegisterPatient', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.patient && res.data.patient.Patient_ID) {
+          var realId = res.data.patient.Patient_ID;
+          if (realId !== predictedId) {
+            _tempIdAliases[predictedId] = realId;
+            if (state.selectedPatientId === predictedId) state.selectedPatientId = realId;
+          }
+        }
+      });
+      return;
+    }
+    callApi('apiRegisterPatient', payload).then(function (res) {
       if (res.duplicateWarning) {
         renderDuplicateWarningHtml('wiDupBox', { hasDuplicates: true, matches: res.matches });
         toast('Matching patient already exists!', 'warning');
@@ -8047,7 +8403,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg6iozg","builtAt":"2026-12-09T13:43:55.900Z","parentCommit":"a53121d5c4abf0323f8fb7c33162d2a8d3780e64","parentShort":"a53121d"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg7649e","builtAt":"2026-12-09T14:02:08.786Z","parentCommit":"985287695718f4243e5d33a0f07051ecfad0e92b","parentShort":"9852876"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
