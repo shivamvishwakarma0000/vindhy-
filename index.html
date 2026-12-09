@@ -1753,6 +1753,160 @@
     color: #B91C1C;
     border: 1px solid #FCA5A5;
   }
+
+  /* Polished Patient Profile & Directory Cards */
+  .prof-header-layout {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .prof-info-col {
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+  .prof-meta-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 10px;
+  }
+  .prof-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: #F4F7FA;
+    border: 1px solid #DCE5EE;
+    color: var(--navy);
+  }
+  .prof-chip.chip-due { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+  .prof-chip.chip-clear { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
+  .prof-chip.chip-adv { background: #ECFEFF; border-color: #A5F3FC; color: #0E7490; }
+
+  .prof-actions-wrap {
+    flex: 1 1 360px;
+    max-width: 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .prof-actions-primary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .prof-actions-primary .btn {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border-radius: 10px;
+    justify-content: center;
+    text-decoration: none;
+  }
+  .prof-actions-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .prof-actions-secondary .btn {
+    width: 100%;
+    height: 37px;
+    min-height: 37px;
+    font-size: 12.5px;
+    font-weight: 500;
+    border-radius: 8px;
+    justify-content: center;
+  }
+
+  .badge-reg-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #EFF6FF;
+    color: #1E40AF;
+    border: 1px solid #BFDBFE;
+  }
+  .badge-reg-date svg { width: 12px; height: 12px; }
+  .badge-sessions {
+    background: #EEF2FF;
+    color: #3730A3;
+    border: 1px solid #C7D2FE;
+  }
+  .pt-card-top-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed #E2E8F0;
+  }
+  .pt-card-name {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1.25;
+  }
+  .pt-card-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .pt-card-actions .btn {
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border-radius: 9px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+  .btn-soft-navy {
+    background: #EEF3F8;
+    color: var(--navy);
+    border: 1px solid #CBD5E1;
+  }
+  .btn-soft-navy:hover { background: #E2E8F0; }
+  .btn-soft-blue {
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #BFDBFE;
+  }
+  .btn-soft-blue:hover { background: #DBEAFE; }
+  .btn-soft-teal {
+    background: #ECF9F8;
+    color: #0F766E;
+    border: 1px solid #99DFDB;
+  }
+  .btn-soft-teal:hover { background: #D7F3F1; }
+  .btn-present-solid {
+    background: #16865B;
+    color: #FFFFFF;
+    border: 1px solid #16865B;
+    box-shadow: 0 2px 6px rgba(22, 134, 91, 0.22);
+  }
+  .btn-present-solid:hover { background: #126E4B; }
+
+  @media (max-width: 680px) {
+    .prof-actions-wrap {
+      flex: 1 1 100%;
+      max-width: 100%;
+      width: 100%;
+    }
+  }
 </style>
 
 </head>
@@ -2027,7 +2181,22 @@ var UI = (function () {
     var s = String(val).trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
     if (m) return m[3] + '/' + m[2] + '/' + m[1] + m[4];
+    var ym = /^(\d{4})-(\d{2})$/.exec(s);
+    if (ym) return ym[2] + '/' + ym[1];
     return s;
+  }
+
+  function month(val) {
+    if (!val) return '';
+    var s = String(val).trim();
+    var ym = /^(\d{4})-(\d{2})$/.exec(s);
+    if (ym) return ym[2] + '/' + ym[1];
+    return date(s);
+  }
+
+  function dateText(val) {
+    if (val === null || val === undefined) return '';
+    return String(val).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3/$2/$1');
   }
 
   function phoneHref(val) {
@@ -2100,6 +2269,8 @@ var UI = (function () {
     esc: esc,
     money: money,
     date: date,
+    month: month,
+    dateText: dateText,
     phoneHref: phoneHref,
     whatsappHref: whatsappHref,
     phoneLink: phoneLink,
@@ -2347,6 +2518,138 @@ var Store = (function () {
           Correction_Status: '',
           Notes: 'Paid on visit ' + vDate
         });
+      }
+    }
+    setSnapshot(_snap);
+    return true;
+  }
+
+  function applyOptimisticPatientPatch(patientId, patch) {
+    if (!_snap || !patientId || !patch) return null;
+    var pt = (_byPt && _byPt.ptMap[patientId]) || null;
+    if (!pt) return null;
+    var keyMap = {
+      patientName: 'Patient_Name',
+      phoneNumber: 'Phone_Number',
+      alternatePhone: 'Alternate_Phone',
+      age: 'Age',
+      dateOfBirth: 'Date_of_Birth',
+      gender: 'Gender',
+      address: 'Address',
+      patientStatus: 'Patient_Status',
+      preferredFrequency: 'Preferred_Frequency',
+      feeType: 'Fee_Type',
+      agreedFee: 'Agreed_Fee',
+      totalPlannedSessions: 'Total_Planned_Sessions',
+      registrationDate: 'Registration_Date',
+      nextFollowupDate: 'Next_Followup_Date',
+      primaryReason: 'Primary_Reason',
+      diagnosis: 'Diagnosis',
+      treatmentPlan: 'Treatment_Plan',
+      generalNotes: 'General_Notes'
+    };
+    for (var k in patch) {
+      if (patch.hasOwnProperty(k)) {
+        var col = keyMap[k] || k;
+        pt[col] = k === 'agreedFee' ? Number(patch[k] || 0) : patch[k];
+      }
+    }
+    setSnapshot(_snap);
+    return pt;
+  }
+
+  function applyOptimisticAppointmentChange(action, arg) {
+    if (!_snap) return false;
+    if (action === 'reschedule' && arg && arg.appointmentId) {
+      var target = null;
+      for (var i = 0; i < _snap.appointments.length; i++) {
+        if (_snap.appointments[i].Appointment_ID === arg.appointmentId) {
+          target = _snap.appointments[i];
+          break;
+        }
+      }
+      if (!target) return false;
+      target.Appointment_Status = 'Rescheduled';
+      if (arg.notes) target.Notes = arg.notes;
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: target.Patient_ID,
+        Appointment_Date: arg.newDate,
+        Appointment_Type: target.Appointment_Type || 'Regular follow-up',
+        Appointment_Status: 'Scheduled',
+        Notes: arg.notes || ('Rescheduled from ' + target.Appointment_Date)
+      });
+      var ptR = _byPt && _byPt.ptMap[target.Patient_ID];
+      if (ptR) ptR.Next_Followup_Date = arg.newDate;
+      setSnapshot(_snap);
+      return true;
+    }
+    if (action === 'cancel' && arg && arg.appointmentId) {
+      for (var j = 0; j < _snap.appointments.length; j++) {
+        if (_snap.appointments[j].Appointment_ID === arg.appointmentId) {
+          _snap.appointments[j].Appointment_Status = 'Cancelled';
+          if (arg.reason) _snap.appointments[j].Notes = arg.reason;
+          setSnapshot(_snap);
+          return true;
+        }
+      }
+    }
+    if (action === 'schedule' && arg && arg.patientId && arg.followupDate) {
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: arg.patientId,
+        Appointment_Date: arg.followupDate,
+        Appointment_Type: 'Regular follow-up',
+        Appointment_Status: 'Scheduled',
+        Notes: arg.notes || ''
+      });
+      var ptS = _byPt && _byPt.ptMap[arg.patientId];
+      if (ptS) ptS.Next_Followup_Date = arg.followupDate;
+      setSnapshot(_snap);
+      return true;
+    }
+    return false;
+  }
+
+  function applyOptimisticPayment(payload) {
+    if (!_snap || !payload || !payload.patientId) return false;
+    var txAmt = Number(payload.amount || 0);
+    if (txAmt <= 0) return false;
+    var txType = payload.transactionType || 'Payment';
+    var tDate = payload.transactionDate || _snap.today;
+    _snap.payments.push({
+      Transaction_ID: 'PAY_TMP_' + Date.now(),
+      Patient_ID: payload.patientId,
+      Transaction_Date: tDate,
+      Transaction_Type: txType,
+      Amount: txAmt,
+      Payment_Mode: payload.paymentMode || 'Cash',
+      Related_Charge_ID: payload.relatedChargeId || '',
+      Correction_Status: '',
+      Notes: payload.notes || ''
+    });
+
+    if (txType === 'Payment') {
+      var remP = toPaise(txAmt);
+      var ptChgs = (_byPt && _byPt.charges[payload.patientId]) ? _byPt.charges[payload.patientId].slice() : [];
+      if (payload.relatedChargeId) {
+        ptChgs = ptChgs.filter(function (c) { return c.Charge_ID === payload.relatedChargeId; });
+      } else {
+        ptChgs.sort(function (a, b) {
+          if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date < b.Charge_Date ? -1 : 1;
+          return String(a.Charge_ID) < String(b.Charge_ID) ? -1 : 1;
+        });
+      }
+      for (var c = 0; c < ptChgs.length && remP > 0; c++) {
+        var ch = ptChgs[c];
+        if (ch.Charge_Status === 'Cancelled') continue;
+        var dueP = toPaise(ch.Remaining_Due);
+        if (dueP <= 0) continue;
+        var allocP = Math.min(remP, dueP);
+        ch.Amount_Paid = fromPaise(toPaise(ch.Amount_Paid) + allocP);
+        ch.Remaining_Due = fromPaise(dueP - allocP);
+        ch.Charge_Status = toPaise(ch.Remaining_Due) === 0 ? 'Paid' : 'Partially Paid';
+        remP -= allocP;
       }
     }
     setSnapshot(_snap);
@@ -3116,6 +3419,9 @@ var Store = (function () {
     predictNextPatientId: predictNextPatientId,
     applyOptimisticPatient: applyOptimisticPatient,
     applyOptimisticPresent: applyOptimisticPresent,
+    applyOptimisticPatientPatch: applyOptimisticPatientPatch,
+    applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,
+    applyOptimisticPayment: applyOptimisticPayment,
     searchPatients: searchPatients,
     checkDuplicatePatient: checkDuplicatePatient,
     getPatientProfile: getPatientProfile,
@@ -5111,27 +5417,28 @@ var App = (function () {
       cardsHtml = empty;
     } else {
       rowsHtml = '<div class="table-wrap desktop-table-only"><table><thead><tr>' +
-        '<th>Patient ID</th><th>Name &amp; Phone</th><th>Classification</th><th>Fee Arrangement</th><th>Sessions</th><th>Dues / Advance</th><th>Status</th><th>Actions</th>' +
+        '<th>Patient ID</th><th>Registered</th><th>Name &amp; Phone</th><th>Classification</th><th>Fee Arrangement</th><th>Sessions</th><th>Dues / Advance</th><th>Status</th><th>Actions</th>' +
         '</tr></thead><tbody>' +
         res.items.map(function (pt) {
           var rowCls = Number(pt.Outstanding_Dues) > 0 ? 'row-status-absent' : (pt.Patient_Status === 'Active' ? 'row-status-present' : '');
           return '<tr class="' + rowCls + '">' +
             '<td><span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></td>' +
-            '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(pt.Patient_Name) + '</a>' +
+            '<td class="mono"><span class="badge-reg-date">' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span></td>' +
+            '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="font-weight:700;font-size:14.5px;color:var(--navy);text-decoration:none;">' + UI.esc(pt.Patient_Name) + '</a>' +
             '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
             '<td>' + UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') + '</td>' +
             '<td><div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div></td>' +
-            '<td class="mono">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</td>' +
+            '<td class="mono"><span class="badge badge-sessions">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span></td>' +
             '<td class="mono">' +
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span> ' : '') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
-              (Number(pt.Outstanding_Dues) === 0 && Number(pt.Available_Advance) === 0 ? '<span class="help-text">Clear</span>' : '') +
+              (Number(pt.Outstanding_Dues) === 0 && Number(pt.Available_Advance) === 0 ? '<span class="badge badge-success">Clear</span>' : '') +
             '</td>' +
             '<td>' + UI.statusBadge(pt.Patient_Status) + '</td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-              '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
-              '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
-              '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
+              '<button class="btn btn-soft-navy btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-soft-blue btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
+              '<button class="btn btn-present-solid btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
               (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
               (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
             '</div></td>' +
@@ -5143,24 +5450,39 @@ var App = (function () {
         res.items.map(function (pt) {
           var boxCls = Number(pt.Outstanding_Dues) > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
           return '<div class="mobile-card ' + boxCls + '">' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
-              '<div><strong>' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
-              '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</div></div>' +
+            '<div class="pt-card-top-meta">' +
+              '<span class="badge-reg-date mono"><i data-lucide="calendar"></i> Reg: ' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span>' +
               UI.statusBadge(pt.Patient_Status) +
             '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div style="min-width:0;">' +
+                '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
+                  '<strong class="pt-card-name" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="cursor:pointer;">' + UI.esc(pt.Patient_Name) + '</strong>' +
+                  '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
+                '</div>' +
+                '<div style="margin-top:4px;font-size:13.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                  (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : '<span>No phone</span>') +
+                  '<span>•</span><strong style="color:var(--navy);">' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</strong>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
               UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') +
-              '<span class="badge badge-muted">Sessions: ' + pt.Completed_Sessions + '</span>' +
-              (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '') +
+              '<span class="badge badge-sessions">Sessions: ' + pt.Completed_Sessions + (pt.Total_Planned_Sessions ? '/' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span>' +
+              (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '<span class="badge badge-success">No Dues</span>') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
             '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
-              '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
-              '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
-              (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
-              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
+            '<div class="pt-card-actions">' +
+              '<button class="btn btn-soft-navy" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
+              '<button class="btn btn-soft-blue" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
+              '<button class="btn btn-present-solid" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
             '</div>' +
+            (pt.Patient_Status === 'Dropped'
+              ? '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                  '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' +
+                  (state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
+                '</div>'
+              : '') +
           '</div>';
         }).join('') +
       '</div>';
@@ -5517,7 +5839,7 @@ var App = (function () {
                 '<td>' + (a.Visit_Type ? UI.statusBadge(a.Visit_Type) : '—') + '</td>' +
                 '<td class="mono">' + (a.Session_Number || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Arrival_Time || '—') + '</td>' +
-                '<td>' + UI.esc(a.Session_Notes || '—') + '</td>' +
+                '<td>' + UI.esc(UI.dateText(a.Session_Notes) || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Followup_Date ? UI.date(a.Followup_Date) : '—') + '</td>' +
                 '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
                   '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct / Edit</button>' +
@@ -5539,7 +5861,7 @@ var App = (function () {
               '<td class="mono">' + UI.esc(UI.date(ap.Appointment_Date)) + '</td>' +
               '<td>' + UI.esc(ap.Appointment_Type) + '</td>' +
               '<td>' + UI.statusBadge(ap.Appointment_Status) + '</td>' +
-              '<td>' + UI.esc(ap.Notes || '—') + '</td>' +
+              '<td>' + UI.esc(UI.dateText(ap.Notes) || '—') + '</td>' +
               '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
                 (ap.Appointment_Status === 'Scheduled'
                   ? '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(ap.Appointment_ID) + '\', \'\', \'' + UI.esc(ap.Appointment_Date) + '\', false)">Present</button>' +
@@ -5560,7 +5882,7 @@ var App = (function () {
         '</div>' +
 
         (pt.Fee_Type === 'Monthly' && prof.currentMonthStatus ?
-          '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(prof.currentMonthStatus.billingPeriod) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
+          '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(UI.month(prof.currentMonthStatus.billingPeriod)) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
 
         (prof.packages && prof.packages.length > 0 ?
           '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Session Packages</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Package</button></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Dates</th><th>Sessions</th><th>Amount / Paid</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
@@ -5582,7 +5904,7 @@ var App = (function () {
               prof.charges.map(function (c) {
                 var isChgDue = c.Charge_Status !== 'Cancelled' && Number(c.Remaining_Due || 0) > 0;
                 return '<tr class="' + (isChgDue ? 'row-due-unpaid' : '') + '"><td class="mono">' + (isChgDue ? '<span class="due-date-tag-solid" title="Unpaid due date">' + UI.esc(UI.date(c.Charge_Date)) + '</span>' : UI.esc(UI.date(c.Charge_Date))) + '</td>' +
-                  '<td>' + UI.esc(c.Description) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
+                  '<td>' + UI.esc(UI.dateText(c.Description)) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
                   '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text" style="' + (isChgDue ? 'color:#B91C1C;font-weight:700;' : '') + '">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
                   '<td>' + UI.statusBadge(c.Charge_Status) + '</td>' +
                   (isAdmin ? '<td>' + (c.Charge_Status !== 'Cancelled' ? '<button class="btn btn-secondary btn-sm" onclick="App.openAdjustChargeModal(\'' + UI.esc(c.Charge_ID) + '\')">Adjust</button>' : '—') + '</td>' : '') +
@@ -5598,7 +5920,7 @@ var App = (function () {
                   '<td><strong>' + UI.esc(tx.Transaction_ID) + '</strong><div class="help-text">' + UI.esc(tx.Payment_Mode) + (isVoided ? ' • Voided' : '') + '</div></td>' +
                   '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
                   '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
-                  '<td>' + UI.esc(tx.Notes || '—') + '</td>' +
+                  '<td>' + UI.esc(UI.dateText(tx.Notes) || '—') + '</td>' +
                   (isAdmin ? '<td>' + (!isVoided ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Void</button>' : 'Voided') + '</td>' : '') +
                 '</tr>';
               }).join('') + '</tbody></table></div>') +
@@ -5626,37 +5948,45 @@ var App = (function () {
     var profBoxCls = fin.outstandingDues > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
     document.getElementById('mainContent').innerHTML =
       '<div class="card ' + profBoxCls + '" style="margin-bottom:16px;">' +
-        '<div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">' +
-          '<div>' +
+        '<div class="card-body prof-header-layout">' +
+          '<div class="prof-info-col">' +
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-              '<h2 style="margin:0;font-size:20px;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</h2>' +
+              '<h2 style="margin:0;font-size:21px;font-weight:700;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</h2>' +
               '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
               UI.statusBadge(pt.Patient_Status) +
               UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
             '</div>' +
-            '<div class="help-text" style="margin-top:4px;">' +
-              (pt.Phone_Number ? 'Phone: ' + UI.phoneLink(pt.Phone_Number) + ' • ' : '') +
-              'Fee: ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ') • ' +
-              'Dues: <strong style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</strong> • ' +
-              'Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong>' +
+            '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span class="badge-reg-date mono"><i data-lucide="calendar"></i> Reg: ' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span>' +
+              (pt.Phone_Number ? '<span style="font-size:14px;">' + UI.phoneLink(pt.Phone_Number) + '</span>' : '') +
+            '</div>' +
+            '<div class="prof-meta-chips">' +
+              '<span class="prof-chip">Fee: ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</span>' +
+              '<span class="prof-chip ' + (fin.outstandingDues > 0 ? 'chip-due' : 'chip-clear') + '">Dues: ' + UI.money(fin.outstandingDues) + '</span>' +
+              '<span class="prof-chip ' + (fin.availableAdvance > 0 ? 'chip-adv' : '') + '">Advance: ' + UI.money(fin.availableAdvance) + '</span>' +
+              '<span class="prof-chip">Sessions: ' + ss.completedSessions + (ss.plannedSessions !== null ? '/' + ss.plannedSessions : '') + '</span>' +
             '</div>' +
             (dueLookup.dueList.length > 0
-              ? '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-size:11.5px;font-weight:700;color:#B91C1C;">Unpaid Due Date(s):</span>' + dueDatesHtml + '</div>'
+              ? '<div style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-size:12px;font-weight:700;color:#B91C1C;">Unpaid Due Date(s):</span>' + dueDatesHtml + '</div>'
               : '') +
           '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
-            (profWaHref ? '<a href="' + UI.esc(profWaHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;background:#16A34A;color:#fff;border:1px solid #16A34A;" title="Message ' + UI.esc(pt.Patient_Name) + ' on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
-            '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
-            (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
-            (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
-            (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="rotate-ccw"></i> Revoke Dropped</button>' : '') +
-            (pt.Patient_Status === 'Dropped' && isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="trash-2"></i> Delete Patient</button>' : '') +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="calendar-plus"></i> Schedule Follow-up</button>' +
-            '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="package"></i> Add Package</button>' +
-            '<button class="btn btn-secondary btn-sm" onclick="App.exportPatientSummaryCsv(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="download"></i> Export Summary</button>' +
+          '<div class="prof-actions-wrap">' +
+            '<div class="prof-actions-primary">' +
+              '<button class="btn btn-present-solid" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
+              '<button class="btn btn-teal" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
+              (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary"><i data-lucide="phone"></i> Call Patient</a>' : '<button class="btn btn-secondary" disabled><i data-lucide="phone"></i> No Phone</button>') +
+              (profWaHref ? '<a href="' + UI.esc(profWaHref) + '" target="_blank" rel="noopener" class="btn" style="background:#16A34A;color:#fff;border:1px solid #16A34A;" title="Message ' + UI.esc(pt.Patient_Name) + ' on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '<button class="btn btn-secondary" disabled><i data-lucide="message-circle"></i> WhatsApp</button>') +
+              '<button class="btn btn-soft-teal" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="calendar-plus"></i> Follow-up</button>' +
+              '<button class="btn btn-soft-blue" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="pencil"></i> Edit Patient</button>' +
+            '</div>' +
+            '<div class="prof-actions-secondary">' +
+              (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-soft-navy" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
+              (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
+              (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="rotate-ccw"></i> Revoke Dropped</button>' : '') +
+              (pt.Patient_Status === 'Dropped' && isAdmin ? '<button class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="trash-2"></i> Delete Patient</button>' : '') +
+              '<button class="btn btn-secondary" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="package"></i> Add Package</button>' +
+              '<button class="btn btn-secondary" onclick="App.exportPatientSummaryCsv(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="download"></i> Export CSV</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -5687,6 +6017,17 @@ var App = (function () {
 
   function revokeDroppedPatient(patientId, patientName) {
     if (!window.confirm('Revoke Dropped status for "' + (patientName || patientId) + '" and restore them as Active?')) return;
+    var resolvedId = resolveAliasedId(patientId);
+    if (Store.hasSnapshot()) {
+      Store.applyOptimisticPatientPatch(resolvedId, { patientStatus: 'Active' });
+      invalidateViewCache();
+      toast('✓ Done! Dropped status revoked — patient is Active.', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Revoke Dropped', function () {
+        return callRawGas('apiRpc', _authToken, 'apiUpdatePatient', [resolveAliasedId(resolvedId), { patientStatus: 'Active' }]);
+      });
+      return;
+    }
     callApi('apiUpdatePatient', patientId, { patientStatus: 'Active' }).then(function () {
       toast('Dropped status revoked. Patient is Active again.', 'success');
       if (state.page === 'profile') openProfile(patientId);
@@ -5830,6 +6171,18 @@ var App = (function () {
       treatmentPlan: document.getElementById('edPlan').value.trim(),
       generalNotes: document.getElementById('edNotes').value.trim()
     };
+    var resolvedId = resolveAliasedId(patientId);
+    if (Store.hasSnapshot()) {
+      Store.applyOptimisticPatientPatch(resolvedId, payload);
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Patient record updated.', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Edit Patient', function () {
+        return callRawGas('apiRpc', _authToken, 'apiUpdatePatient', [resolveAliasedId(resolvedId), payload]);
+      });
+      return;
+    }
     callApi('apiUpdatePatient', patientId, payload).then(function () {
       closeModal();
       toast('Patient record updated.', 'success');
@@ -6230,14 +6583,26 @@ var App = (function () {
   }
 
   function markPendingQuick(patientId, appointmentId, attendanceId, visitDate) {
-    callApi('apiMarkAttendance', {
-      patientId: patientId,
+    var payload = {
+      patientId: resolveAliasedId(patientId),
       appointmentId: appointmentId,
       attendanceId: attendanceId,
       visitDate: visitDate,
       status: 'Pending',
       isUpdatingPending: true
-    }).then(function () {
+    };
+    if (Store.hasSnapshot() && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticPresent(payload);
+      invalidateViewCache();
+      toast('✓ Done! Kept as Pending.', 'info');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Keep Pending', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        return callRawGas('apiRpc', _authToken, 'apiMarkAttendance', [payload]);
+      });
+      return;
+    }
+    callApi('apiMarkAttendance', payload).then(function () {
       toast('Kept as Pending.', 'info');
       loadAttendance();
     });
@@ -6502,7 +6867,7 @@ var App = (function () {
             '<div class="help-text">' + UI.esc(a.Patient_ID) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></td>' +
             '<td>' + UI.esc(a.Appointment_Type) + '</td>' +
             '<td>' + UI.statusBadge(a.Appointment_Status) + '</td>' +
-            '<td>' + UI.esc(a.Notes || '—') + '</td>' +
+            '<td>' + UI.esc(UI.dateText(a.Notes) || '—') + '</td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\', false)">Present</button>' +
               (isSched ? '<button class="btn btn-warning-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\')">Absent</button>' : '') +
@@ -6522,7 +6887,7 @@ var App = (function () {
               '<div class="help-text">' + UI.esc(UI.date(a.Appointment_Date)) + (a.Phone_Number ? ' • ' + UI.esc(a.Phone_Number) : '') + '</div></div>' +
               UI.statusBadge(a.Appointment_Status) +
             '</div>' +
-            '<div class="help-text">' + UI.esc(a.Appointment_Type) + (a.Notes ? ' • ' + UI.esc(a.Notes) : '') + '</div>' +
+            '<div class="help-text">' + UI.esc(a.Appointment_Type) + (a.Notes ? ' • ' + UI.esc(UI.dateText(a.Notes)) : '') + '</div>' +
             '<div class="fu-actions-grid">' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\', false)">Present</button>' +
               (isSched ? '<button class="btn btn-warning-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(a.Patient_ID) + '\', \'' + UI.esc(a.Patient_Name) + '\', \'' + UI.esc(a.Appointment_ID) + '\', \'\', \'' + UI.esc(a.Appointment_Date) + '\')">Absent</button>' : '') +
@@ -6574,9 +6939,21 @@ var App = (function () {
     var newDate = document.getElementById('reschedDate').value;
     if (!newDate) { toast('Please pick a new date.', 'warning'); return; }
     state.activeModalSubmitLock = true;
+    var notes = document.getElementById('reschedNotes').value.trim();
+    if (Store.hasSnapshot() && String(appointmentId || '').indexOf('APP_TMP_') === -1) {
+      Store.applyOptimisticAppointmentChange('reschedule', { appointmentId: appointmentId, newDate: newDate, notes: notes });
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Follow-up rescheduled to ' + UI.date(newDate) + '.', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Reschedule Follow-up', function () {
+        return callRawGas('apiRpc', _authToken, 'apiRescheduleAppointment', [appointmentId, newDate, notes]);
+      });
+      return;
+    }
     var btn = document.getElementById('reschedSubmitBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-    callApi('apiRescheduleAppointment', appointmentId, newDate, document.getElementById('reschedNotes').value.trim()).then(function () {
+    callApi('apiRescheduleAppointment', appointmentId, newDate, notes).then(function () {
       closeModal();
       toast('Follow-up rescheduled. History preserved.', 'success');
       if (state.page === 'profile') openProfile(state.selectedPatientId, 'appointments');
@@ -6599,9 +6976,20 @@ var App = (function () {
   function submitCancelAppointment(appointmentId) {
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
+    var reason = document.getElementById('cancelAppReason').value.trim();
+    if (Store.hasSnapshot() && String(appointmentId || '').indexOf('APP_TMP_') === -1) {
+      Store.applyOptimisticAppointmentChange('cancel', { appointmentId: appointmentId, reason: reason });
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Appointment cancelled.', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Cancel Appointment', function () {
+        return callRawGas('apiRpc', _authToken, 'apiCancelAppointment', [appointmentId, reason]);
+      });
+      return;
+    }
     var btn = document.getElementById('cancelAppSubmitBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'Cancelling...'; }
-    var reason = document.getElementById('cancelAppReason').value.trim();
     callApi('apiCancelAppointment', appointmentId, reason).then(function () {
       closeModal();
       toast('Appointment cancelled.', 'success');
@@ -6628,9 +7016,22 @@ var App = (function () {
   function submitScheduleFollowup(patientId) {
     var dt = document.getElementById('sfDate').value;
     if (!dt) { toast('Select a follow-up date.', 'warning'); return; }
-    callApi('apiSchedulePatientFollowup', patientId, dt, document.getElementById('sfNotes').value.trim()).then(function () {
+    var resolvedId = resolveAliasedId(patientId);
+    var notes = document.getElementById('sfNotes').value.trim();
+    if (Store.hasSnapshot()) {
+      Store.applyOptimisticAppointmentChange('schedule', { patientId: resolvedId, followupDate: dt, notes: notes });
+      invalidateViewCache();
       closeModal();
-      toast('Follow-up scheduled for ' + dt, 'success');
+      toast('✓ Done! Follow-up scheduled for ' + UI.date(dt), 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Schedule Follow-up', function () {
+        return callRawGas('apiRpc', _authToken, 'apiSchedulePatientFollowup', [resolveAliasedId(resolvedId), dt, notes]);
+      });
+      return;
+    }
+    callApi('apiSchedulePatientFollowup', patientId, dt, notes).then(function () {
+      closeModal();
+      toast('Follow-up scheduled for ' + UI.date(dt), 'success');
       if (state.page === 'profile') openProfile(patientId);
       else loadFollowups();
     });
@@ -6787,7 +7188,7 @@ var App = (function () {
               '<td>' + UI.esc(tx.Transaction_Type) + '</td>' +
               '<td><span class="badge badge-navy">' + UI.esc(tx.Payment_Mode) + '</span></td>' +
               '<td class="mono"><strong>' + UI.money(tx.Amount) + '</strong></td>' +
-              '<td>' + UI.esc(tx.Notes || '—') + '</td>' +
+              '<td>' + UI.esc(UI.dateText(tx.Notes) || '—') + '</td>' +
               (isAdminUser ? '<td>' + (!isVoid ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void</button>' : 'Voided') + '</td>' : '') +
             '</tr>';
           }).join('') + '</tbody></table></div>' +
@@ -6801,7 +7202,7 @@ var App = (function () {
                 '<div class="help-text">' + UI.esc(UI.date(tx.Transaction_Date)) + ' • ' + UI.esc(tx.Transaction_Type) + ' • ' + UI.esc(tx.Transaction_ID) + '</div></div>' +
                 '<strong class="mono">' + UI.money(tx.Amount) + '</strong>' +
               '</div>' +
-              (tx.Notes ? '<div class="help-text">' + UI.esc(tx.Notes) + '</div>' : '') +
+              (tx.Notes ? '<div class="help-text">' + UI.esc(UI.dateText(tx.Notes)) + '</div>' : '') +
               (isAdminUser && !isVoid ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openVoidPaymentModal(\'' + UI.esc(tx.Transaction_ID) + '\', \'' + UI.esc(tx.Amount) + '\', \'' + UI.esc(tx.Patient_ID) + '\')">Void Transaction</button>' : '') +
             '</div>';
           }).join('') + '</div>';
@@ -6823,7 +7224,7 @@ var App = (function () {
       '</div>' +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Collected Today</div><div class="kpi-value">' + UI.money(t.todayCollected) + '</div><div class="kpi-sub">Payments + Advance deposits</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Monthly Earning (' + UI.esc(ms.month) + ')</div><div class="kpi-value">' + UI.money(ms.totalEarning) + '</div><div class="kpi-sub">Net: ' + UI.money(ms.netEarning) + ' • ' + ms.txCount + ' txns</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Monthly Earning (' + UI.esc(UI.month(ms.month)) + ')</div><div class="kpi-value">' + UI.money(ms.totalEarning) + '</div><div class="kpi-sub">Net: ' + UI.money(ms.netEarning) + ' • ' + ms.txCount + ' txns</div></div>' +
         '<div class="kpi-card accent-danger"><div class="kpi-label">Total Outstanding Dues</div><div class="kpi-value">' + UI.money(t.totalOutstandingDues) + '</div><div class="kpi-sub">' + t.patientsWithDuesCount + ' patient(s) with dues</div></div>' +
         '<div class="kpi-card"><div class="kpi-label">Available Advances</div><div class="kpi-value">' + UI.money(t.totalAvailableAdvances) + '</div><div class="kpi-sub">Unconsumed advance balance</div></div>' +
       '</div>' +
@@ -6840,7 +7241,7 @@ var App = (function () {
           '<div class="stat-row-box pay-stat-4">' +
             '<div class="stat-mini status-box-present"><div class="lbl">Month Total Earning</div><div class="val mono">' + UI.money(ms.totalEarning) + '</div></div>' +
             '<div class="stat-mini status-box-teal"><div class="lbl">Net After Refunds</div><div class="val mono">' + UI.money(ms.netEarning) + '</div></div>' +
-            '<div class="stat-mini"><div class="lbl">Total Billed (' + UI.esc(ms.month) + ')</div><div class="val mono">' + UI.money(ms.totalBilled) + '</div></div>' +
+            '<div class="stat-mini"><div class="lbl">Total Billed (' + UI.esc(UI.month(ms.month)) + ')</div><div class="val mono">' + UI.money(ms.totalBilled) + '</div></div>' +
             '<div class="stat-mini ' + (ms.pendingInRange > 0 ? 'status-box-due' : '') + '"><div class="lbl">Unpaid in Month</div><div class="val mono">' + UI.money(ms.pendingInRange) + '</div></div>' +
           '</div>' +
           renderModeBreakdownGrid(ms) +
@@ -7012,24 +7413,44 @@ var App = (function () {
   }
 
   function submitRecordPayment() {
-    var pid = document.getElementById('payPatientId').value.trim();
+    var pid = resolveAliasedId(document.getElementById('payPatientId').value.trim());
     var amt = Number(document.getElementById('payAmount').value || 0);
     if (!pid) { toast('Please select a patient.', 'warning'); return; }
     if (amt <= 0) { toast('Amount must be greater than zero.', 'warning'); return; }
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
 
-    callApi('apiRecordPayment', {
+    var relChg = document.getElementById('payChargeSelect').value;
+    var payload = {
       patientId: pid,
       transactionType: document.getElementById('payType').value,
       paymentMode: document.getElementById('payMode').value,
       amount: amt,
       transactionDate: document.getElementById('payDate').value,
-      relatedChargeId: document.getElementById('payChargeSelect').value,
+      relatedChargeId: relChg,
       notes: document.getElementById('payNotes').value.trim(),
       excessAsAdvance: document.getElementById('payExcessAdv').checked,
       idempotencyKey: document.getElementById('payIdempKey').value
-    }).then(function (res) {
+    };
+
+    if (Store.hasSnapshot() && String(relChg || '').indexOf('CHG_TMP_') === -1 && (payload.transactionType === 'Payment' || payload.transactionType === 'Advance Deposit')) {
+      Store.applyOptimisticPayment(payload);
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Done! Recorded ' + payload.transactionType + ' of ' + UI.money(payload.amount), 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Record Payment', function () {
+        payload.patientId = resolveAliasedId(payload.patientId);
+        return callRawGas('apiRpc', _authToken, 'apiRecordPayment', [payload]);
+      }, function (res) {
+        if (res && res.data && res.data.duplicatePrevented) {
+          toast('Duplicate submission prevented — existing transaction retained.', 'warning');
+        }
+      });
+      return;
+    }
+
+    callApi('apiRecordPayment', payload).then(function (res) {
       closeModal();
       if (res.duplicatePrevented) {
         toast('Duplicate submission prevented — existing transaction retained.', 'warning');
@@ -7362,7 +7783,7 @@ var App = (function () {
           '<h4 style="margin:16px 0 8px;font-size:13px;color:var(--navy);">Absent Patients</h4>' +
           (r.absentPatients.length === 0 ? '<div class="help-text">No absent patients recorded on ' + UI.esc(UI.date(r.date)) + '.</div>' :
             r.absentPatients.map(function (a) {
-              return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><strong>' + UI.esc(a.Patient_Name) + '</strong> (' + UI.esc(a.Patient_ID) + ') — ' + UI.esc(a.Session_Notes || 'No reason noted') + '</div>';
+              return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><strong>' + UI.esc(a.Patient_Name) + '</strong> (' + UI.esc(a.Patient_ID) + ') — ' + UI.esc(UI.dateText(a.Session_Notes) || 'No reason noted') + '</div>';
             }).join('')) +
         '</div></div>' +
       '</div>';
@@ -7738,6 +8159,17 @@ var App = (function () {
       ? 'Mark this patient as Completed? (Treatment finished)'
       : (newStatus === 'Dropped' ? 'Mark this patient as Dropped? (Left treatment early before completion)' : 'Reactivate this patient as Active?');
     if (!window.confirm(msg)) return;
+    var resolvedId = resolveAliasedId(patientId);
+    if (Store.hasSnapshot()) {
+      Store.applyOptimisticPatientPatch(resolvedId, { patientStatus: newStatus });
+      invalidateViewCache();
+      toast('✓ Done! Patient marked as ' + newStatus + '.', 'success');
+      refreshActivePageView();
+      enqueueBackgroundWrite('Update Outcome', function () {
+        return callRawGas('apiRpc', _authToken, 'apiUpdatePatient', [resolveAliasedId(resolvedId), { patientStatus: newStatus }]);
+      });
+      return;
+    }
     callApi('apiUpdatePatient', patientId, { patientStatus: newStatus }).then(function () {
       toast('Patient marked as ' + newStatus + '.', 'success');
       if (state.page === 'profile') openProfile(patientId);
@@ -8112,7 +8544,7 @@ var App = (function () {
           '<div class="ai-stat-pill"><div class="lbl">Cash</div><div class="val mono">' + UI.money(ps.modeBreakdown.Cash) + '</div></div>' +
           '<div class="ai-stat-pill"><div class="lbl">Card / Bank</div><div class="val mono">' + UI.money((ps.modeBreakdown.Card || 0) + (ps.modeBreakdown['Bank Transfer'] || 0)) + '</div></div>' +
         '</div>' +
-        '<div class="help-text">Month (' + UI.esc(ms.month) + ') Total: <strong>' + UI.money(ms.totalEarning) + '</strong> • Clinic Outstanding Dues: <strong style="color:var(--danger);">' + UI.money(reply.overview.totals.totalOutstandingDues) + '</strong> (' + reply.overview.totals.patientsWithDuesCount + ' patients)</div>' +
+        '<div class="help-text">Month (' + UI.esc(UI.month(ms.month)) + ') Total: <strong>' + UI.money(ms.totalEarning) + '</strong> • Clinic Outstanding Dues: <strong style="color:var(--danger);">' + UI.money(reply.overview.totals.totalOutstandingDues) + '</strong> (' + reply.overview.totals.patientsWithDuesCount + ' patients)</div>' +
         (recentTx.length > 0 ? '<div style="margin-top:8px;"><strong>Transactions in Period:</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' +
           recentTx.map(function (t) {
             return '<button type="button" class="chip-btn" onclick="App.openProfile(\'' + UI.esc(t.Patient_ID) + '\', \'payments\')">' +
@@ -8403,7 +8835,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg7649e","builtAt":"2026-12-09T14:02:08.786Z","parentCommit":"985287695718f4243e5d33a0f07051ecfad0e92b","parentShort":"9852876"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg82vd5","builtAt":"2026-12-09T14:27:36.905Z","parentCommit":"900b811b1972dbababf82587e9d406de8b2fc575","parentShort":"900b811"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

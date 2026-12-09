@@ -25,7 +25,22 @@ var UI = (function () {
     var s = String(val).trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(s);
     if (m) return m[3] + '/' + m[2] + '/' + m[1] + m[4];
+    var ym = /^(\d{4})-(\d{2})$/.exec(s);
+    if (ym) return ym[2] + '/' + ym[1];
     return s;
+  }
+
+  function month(val) {
+    if (!val) return '';
+    var s = String(val).trim();
+    var ym = /^(\d{4})-(\d{2})$/.exec(s);
+    if (ym) return ym[2] + '/' + ym[1];
+    return date(s);
+  }
+
+  function dateText(val) {
+    if (val === null || val === undefined) return '';
+    return String(val).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3/$2/$1');
   }
 
   function phoneHref(val) {
@@ -98,6 +113,8 @@ var UI = (function () {
     esc: esc,
     money: money,
     date: date,
+    month: month,
+    dateText: dateText,
     phoneHref: phoneHref,
     whatsappHref: whatsappHref,
     phoneLink: phoneLink,
@@ -345,6 +362,138 @@ var Store = (function () {
           Correction_Status: '',
           Notes: 'Paid on visit ' + vDate
         });
+      }
+    }
+    setSnapshot(_snap);
+    return true;
+  }
+
+  function applyOptimisticPatientPatch(patientId, patch) {
+    if (!_snap || !patientId || !patch) return null;
+    var pt = (_byPt && _byPt.ptMap[patientId]) || null;
+    if (!pt) return null;
+    var keyMap = {
+      patientName: 'Patient_Name',
+      phoneNumber: 'Phone_Number',
+      alternatePhone: 'Alternate_Phone',
+      age: 'Age',
+      dateOfBirth: 'Date_of_Birth',
+      gender: 'Gender',
+      address: 'Address',
+      patientStatus: 'Patient_Status',
+      preferredFrequency: 'Preferred_Frequency',
+      feeType: 'Fee_Type',
+      agreedFee: 'Agreed_Fee',
+      totalPlannedSessions: 'Total_Planned_Sessions',
+      registrationDate: 'Registration_Date',
+      nextFollowupDate: 'Next_Followup_Date',
+      primaryReason: 'Primary_Reason',
+      diagnosis: 'Diagnosis',
+      treatmentPlan: 'Treatment_Plan',
+      generalNotes: 'General_Notes'
+    };
+    for (var k in patch) {
+      if (patch.hasOwnProperty(k)) {
+        var col = keyMap[k] || k;
+        pt[col] = k === 'agreedFee' ? Number(patch[k] || 0) : patch[k];
+      }
+    }
+    setSnapshot(_snap);
+    return pt;
+  }
+
+  function applyOptimisticAppointmentChange(action, arg) {
+    if (!_snap) return false;
+    if (action === 'reschedule' && arg && arg.appointmentId) {
+      var target = null;
+      for (var i = 0; i < _snap.appointments.length; i++) {
+        if (_snap.appointments[i].Appointment_ID === arg.appointmentId) {
+          target = _snap.appointments[i];
+          break;
+        }
+      }
+      if (!target) return false;
+      target.Appointment_Status = 'Rescheduled';
+      if (arg.notes) target.Notes = arg.notes;
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: target.Patient_ID,
+        Appointment_Date: arg.newDate,
+        Appointment_Type: target.Appointment_Type || 'Regular follow-up',
+        Appointment_Status: 'Scheduled',
+        Notes: arg.notes || ('Rescheduled from ' + target.Appointment_Date)
+      });
+      var ptR = _byPt && _byPt.ptMap[target.Patient_ID];
+      if (ptR) ptR.Next_Followup_Date = arg.newDate;
+      setSnapshot(_snap);
+      return true;
+    }
+    if (action === 'cancel' && arg && arg.appointmentId) {
+      for (var j = 0; j < _snap.appointments.length; j++) {
+        if (_snap.appointments[j].Appointment_ID === arg.appointmentId) {
+          _snap.appointments[j].Appointment_Status = 'Cancelled';
+          if (arg.reason) _snap.appointments[j].Notes = arg.reason;
+          setSnapshot(_snap);
+          return true;
+        }
+      }
+    }
+    if (action === 'schedule' && arg && arg.patientId && arg.followupDate) {
+      _snap.appointments.push({
+        Appointment_ID: 'APP_TMP_' + Date.now(),
+        Patient_ID: arg.patientId,
+        Appointment_Date: arg.followupDate,
+        Appointment_Type: 'Regular follow-up',
+        Appointment_Status: 'Scheduled',
+        Notes: arg.notes || ''
+      });
+      var ptS = _byPt && _byPt.ptMap[arg.patientId];
+      if (ptS) ptS.Next_Followup_Date = arg.followupDate;
+      setSnapshot(_snap);
+      return true;
+    }
+    return false;
+  }
+
+  function applyOptimisticPayment(payload) {
+    if (!_snap || !payload || !payload.patientId) return false;
+    var txAmt = Number(payload.amount || 0);
+    if (txAmt <= 0) return false;
+    var txType = payload.transactionType || 'Payment';
+    var tDate = payload.transactionDate || _snap.today;
+    _snap.payments.push({
+      Transaction_ID: 'PAY_TMP_' + Date.now(),
+      Patient_ID: payload.patientId,
+      Transaction_Date: tDate,
+      Transaction_Type: txType,
+      Amount: txAmt,
+      Payment_Mode: payload.paymentMode || 'Cash',
+      Related_Charge_ID: payload.relatedChargeId || '',
+      Correction_Status: '',
+      Notes: payload.notes || ''
+    });
+
+    if (txType === 'Payment') {
+      var remP = toPaise(txAmt);
+      var ptChgs = (_byPt && _byPt.charges[payload.patientId]) ? _byPt.charges[payload.patientId].slice() : [];
+      if (payload.relatedChargeId) {
+        ptChgs = ptChgs.filter(function (c) { return c.Charge_ID === payload.relatedChargeId; });
+      } else {
+        ptChgs.sort(function (a, b) {
+          if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date < b.Charge_Date ? -1 : 1;
+          return String(a.Charge_ID) < String(b.Charge_ID) ? -1 : 1;
+        });
+      }
+      for (var c = 0; c < ptChgs.length && remP > 0; c++) {
+        var ch = ptChgs[c];
+        if (ch.Charge_Status === 'Cancelled') continue;
+        var dueP = toPaise(ch.Remaining_Due);
+        if (dueP <= 0) continue;
+        var allocP = Math.min(remP, dueP);
+        ch.Amount_Paid = fromPaise(toPaise(ch.Amount_Paid) + allocP);
+        ch.Remaining_Due = fromPaise(dueP - allocP);
+        ch.Charge_Status = toPaise(ch.Remaining_Due) === 0 ? 'Paid' : 'Partially Paid';
+        remP -= allocP;
       }
     }
     setSnapshot(_snap);
@@ -1114,6 +1263,9 @@ var Store = (function () {
     predictNextPatientId: predictNextPatientId,
     applyOptimisticPatient: applyOptimisticPatient,
     applyOptimisticPresent: applyOptimisticPresent,
+    applyOptimisticPatientPatch: applyOptimisticPatientPatch,
+    applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,
+    applyOptimisticPayment: applyOptimisticPayment,
     searchPatients: searchPatients,
     checkDuplicatePatient: checkDuplicatePatient,
     getPatientProfile: getPatientProfile,

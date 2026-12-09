@@ -422,4 +422,14 @@ test('Store optimistic Register Patient & Mark Present helpers work instantaneou
   assert.equal(prof.sessionStats.completedSessions, 1);
   assert.equal(prof.financialSummary.outstandingDues, 250);
   assert.equal(prof.charges[0].Charge_Status, 'Unpaid');
+
+  // Verify dd/mm/yyyy text/month formatters and optimistic payment/outcome/appointment helpers
+  assert.equal(sandbox.UI.dateText('Visit on 2026-12-09'), 'Visit on 09/12/2026');
+  assert.equal(sandbox.UI.month('2026-12'), '12/2026');
+  sandbox.Store.applyOptimisticPayment({ patientId: 'VPH0002', amount: 250, paymentMode: 'UPI', transactionType: 'Payment', transactionDate: '2026-12-09' });
+  assert.equal(sandbox.Store.getPatientProfile('VPH0002').financialSummary.outstandingDues, 0);
+  sandbox.Store.applyOptimisticPatientPatch('VPH0002', { patientStatus: 'Completed' });
+  assert.equal(sandbox.Store.getPatientProfile('VPH0002').patient.Patient_Status, 'Completed');
+  sandbox.Store.applyOptimisticAppointmentChange('schedule', { patientId: 'VPH0002', followupDate: '2026-12-12', notes: 'Followup note' });
+  assert.equal(sandbox.Store.getPatientProfile('VPH0002').patient.Next_Followup_Date, '2026-12-12');
 });
