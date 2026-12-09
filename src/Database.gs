@@ -522,6 +522,34 @@ var Database = (function () {
   }
 
   /**
+   * Deletes every data row where idCol equals idVal (scanning bottom-up to preserve row indices).
+   */
+  function deleteRowsByColumn(sheetName, colName, colVal) {
+    var sheet = getSheetOrThrow_(sheetName);
+    var lastRow = sheet.getLastRow();
+    var lastCol = sheet.getLastColumn();
+    if (lastRow <= 1 || lastCol === 0) return 0;
+
+    var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+    var headers = values[0].map(function (h) { return String(h || '').trim(); });
+    var idx = headers.indexOf(colName);
+    if (idx === -1) return 0;
+
+    var target = String(colVal || '').trim();
+    var deleted = 0;
+    for (var r = values.length - 1; r >= 1; r--) {
+      if (String(values[r][idx] || '').trim() === target) {
+        sheet.deleteRow(r + 1);
+        deleted++;
+      }
+    }
+    if (deleted > 0) {
+      invalidateSheetCache(sheetName);
+    }
+    return deleted;
+  }
+
+  /**
    * Generates a strictly monotonic, collision-free ID (e.g., VPH0001).
    * Should always be invoked inside Database.withLock().
    */
@@ -571,6 +599,7 @@ var Database = (function () {
     appendRowObject: appendRowObject,
     appendRowsObjects: appendRowsObjects,
     updateRowById: updateRowById,
+    deleteRowsByColumn: deleteRowsByColumn,
     generateNextId: generateNextId
   };
 })();

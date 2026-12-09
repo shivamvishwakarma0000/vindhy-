@@ -277,6 +277,7 @@ function apiRpc(token, fnName, args) {
     apiCheckDuplicatePatient: apiCheckDuplicatePatient,
     apiRegisterPatient: apiRegisterPatient,
     apiUpdatePatient: apiUpdatePatient,
+    apiDeleteDroppedPatient: apiDeleteDroppedPatient,
     apiSaveTreatmentRecord: apiSaveTreatmentRecord,
     apiGetPatientProfile: apiGetPatientProfile,
     apiGetDailyAttendance: apiGetDailyAttendance,
@@ -315,6 +316,7 @@ function apiRpc(token, fnName, args) {
     apiRunSetupDatabase: 'ALL',
     apiRegisterPatient: ['patients'],
     apiUpdatePatient: ['patients'],
+    apiDeleteDroppedPatient: 'ALL',
     apiSaveTreatmentRecord: ['treatmentRecords'],
     apiMarkAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
     apiCorrectAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
@@ -424,6 +426,12 @@ function apiRegisterPatient(payload) {
 function apiUpdatePatient(patientId, payload) {
   return executeApi_('patient.write', function () {
     return PatientsService.updatePatient(patientId, payload);
+  });
+}
+
+function apiDeleteDroppedPatient(patientId) {
+  return executeApi_('patient.delete', function () {
+    return PatientsService.deleteDroppedPatient(patientId);
   });
 }
 

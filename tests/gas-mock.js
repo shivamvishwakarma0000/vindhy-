@@ -68,6 +68,11 @@ class MockSheet {
   }
   getMaxRows() { return Math.max(this._data.length, 100); }
   setFrozenRows(n) { this._frozenRows = n; }
+  deleteRow(rowNum) {
+    if (rowNum >= 1 && rowNum <= this._data.length) {
+      this._data.splice(rowNum - 1, 1);
+    }
+  }
   getRange(row, col, numRows = 1, numCols = 1) {
     return new MockRange(this, row, col, numRows, numCols);
   }

@@ -13,6 +13,7 @@ var Security = (function () {
     'dashboard.read': ['Admin', 'Staff'],
     'patient.read': ['Admin', 'Staff'],
     'patient.write': ['Admin', 'Staff'],
+    'patient.delete': ['Admin'],
     'appointment.read': ['Admin', 'Staff'],
     'appointment.write': ['Admin', 'Staff'],
     'attendance.read': ['Admin', 'Staff'],

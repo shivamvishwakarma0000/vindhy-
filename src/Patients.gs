@@ -584,12 +584,50 @@ var PatientsService = (function () {
     });
   }
 
+  /**
+   * Permanently removes a Dropped patient and erases all of their records (fees, payments,
+   * charges, attendance, appointments, packages, allocations, and notes) across all Google Sheets.
+   */
+  function deleteDroppedPatient(patientId) {
+    return Database.withLock(function () {
+      Security.requirePermission('patient.delete');
+      var pt = getPatientByIdOrThrow(patientId);
+      if (pt.Patient_Status !== 'Dropped') {
+        throw new Error('Only Dropped patients can be removed. Please mark "' + pt.Patient_Name + '" as Dropped first.');
+      }
+
+      var sheets = [
+        { sheet: CONFIG.SHEETS.PATIENTS, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.APPOINTMENTS, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.ATTENDANCE, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.PAYMENTS, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.CHARGES, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.PACKAGES, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.TREATMENT_RECORDS, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.ALLOCATIONS, col: 'Patient_ID' },
+        { sheet: CONFIG.SHEETS.AUDIT_LOGS, col: 'Entity_ID' }
+      ];
+
+      var counts = {};
+      for (var i = 0; i < sheets.length; i++) {
+        counts[sheets[i].sheet] = Database.deleteRowsByColumn(sheets[i].sheet, sheets[i].col, patientId);
+      }
+
+      return {
+        deletedPatientId: patientId,
+        deletedPatientName: pt.Patient_Name,
+        deletedCounts: counts
+      };
+    });
+  }
+
   return {
     getAllPatientsMap: getAllPatientsMap,
     getPatientByIdOrThrow: getPatientByIdOrThrow,
     checkDuplicatePatient: checkDuplicatePatient,
     registerPatient: registerPatient,
     updatePatient: updatePatient,
+    deleteDroppedPatient: deleteDroppedPatient,
     saveTreatmentRecord: saveTreatmentRecord,
     recalculatePatientVisitMetrics: recalculatePatientVisitMetrics,
     searchPatients: searchPatients,

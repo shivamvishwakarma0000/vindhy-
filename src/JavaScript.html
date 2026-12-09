@@ -563,14 +563,6 @@ var App = (function () {
           return '<div class="skeleton-card"><div class="skeleton-line" style="width:55%;margin-bottom:10px;"></div><div class="skeleton-line" style="width:40%;height:22px;margin-bottom:8px;"></div><div class="skeleton-line" style="width:70%;"></div></div>';
         }).join('') +
       '</div>' +
-      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
 
       '<div class="grid-2">' +
         [1, 2].map(function () {
@@ -1134,14 +1126,6 @@ var App = (function () {
         '<div class="stat-mini" onclick="App.navigate(\'followups\')" style="cursor:pointer;"><div class="lbl">Overdue</div><div class="val" style="color:' + (d.overdueFollowups > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + d.overdueFollowups + '</div></div>' +
       '</div>' +
 
-      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
 
       '<div class="grid-2">' +
         '<div class="card">' +
@@ -1220,6 +1204,7 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
+              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Remove</button>' : '') +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -1240,10 +1225,11 @@ var App = (function () {
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span>' : '') +
             '</div>' +
-            '<div style="display:flex;gap:8px;">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
               '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
+              (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Remove</button>' : '') +
             '</div>' +
           '</div>';
         }).join('') +
@@ -1263,7 +1249,7 @@ var App = (function () {
             '<div class="toolbar-group" style="flex:1;">' +
               '<input id="ptFilterQuery" class="input" style="max-width:280px;" placeholder="Filter by name, phone, or ID..." value="' + UI.esc(state.patientsQuery) + '" onkeydown="if(event.key===\'Enter\')App.applyPatientFilters()">' +
               '<select id="ptFilterStatus" class="select" style="width:140px;" onchange="App.applyPatientFilters()">' +
-                ['All', 'Active', 'Completed', 'Paused', 'Inactive'].map(function (s) {
+                ['All', 'Active', 'Completed', 'Dropped', 'Paused', 'Inactive'].map(function (s) {
                   return '<option value="' + s + '"' + (state.patientsStatus === s ? ' selected' : '') + '>' + s + '</option>';
                 }).join('') +
               '</select>' +
@@ -1474,15 +1460,7 @@ var App = (function () {
     var tabBody = '';
     if (state.profileTab === 'overview') {
       tabBody =
-        '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
-
+  
       '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Patient ID', pt.Patient_ID) +
@@ -1575,15 +1553,7 @@ var App = (function () {
           }).join('') +
           '</tbody></table></div></div></div>' : '') +
 
-        '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
-
+  
       '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Charges Ledger</h3><button class="btn btn-secondary btn-sm" onclick="App.openCreateCustomChargeModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add Charge</button></div><div class="card-body" style="padding:0;">' +
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
@@ -1654,6 +1624,7 @@ var App = (function () {
             '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)"><i data-lucide="check-circle"></i> Mark Present</button>' +
             (pt.Patient_Status !== 'Completed' ? '<button class="btn btn-teal btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Completed\')"><i data-lucide="award"></i> Mark Complete</button>' : '') +
             (pt.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(pt.Patient_ID) + '\', \'Dropped\')"><i data-lucide="user-x"></i> Mark Dropped</button>' : '') +
+            (pt.Patient_Status === 'Dropped' && isAdmin ? '<button class="btn btn-danger-outline btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="trash-2"></i> Remove Patient</button>' : '') +
             '<button class="btn btn-secondary btn-sm" onclick="App.openScheduleFollowupModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="calendar-plus"></i> Schedule Follow-up</button>' +
             '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Record Payment</button>' +
             '<button class="btn btn-secondary btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')"><i data-lucide="package"></i> Add Package</button>' +
@@ -1683,6 +1654,55 @@ var App = (function () {
     callApi('apiExportReportCsv', 'patient', { patientId: patientId }).then(function (res) {
       UI.downloadTextFile(res.filename, res.csvContent, res.mimeType);
       toast('Patient summary exported.', 'success');
+    });
+  }
+
+  function openDeletePatientModal(patientId, patientName) {
+    var prof = Store.getPatientProfile(patientId);
+    var fin = prof && prof.financialSummary ? prof.financialSummary : null;
+    var paidAmt = fin ? (fin.totalDirectPayments + fin.totalAdvanceDeposits) : 0;
+    var duesAmt = fin ? fin.outstandingDues : 0;
+    var visitsCount = prof && prof.attendanceHistory ? prof.attendanceHistory.length : 0;
+
+    var body =
+      '<div class="alert alert-danger">' +
+        '<strong>Permanent Delete Warning:</strong> Removing Dropped patient <strong>' + UI.esc(patientName) + ' (' + UI.esc(patientId) + ')</strong> will permanently delete ALL of their records from Google Sheets (Patients, Attendance, Appointments, Payments, Charges, Packages &amp; Notes).' +
+      '</div>' +
+      (fin
+        ? '<div class="ai-analysis-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">' +
+            '<div class="ai-stat-pill"><div class="lbl">Visits Erased</div><div class="val">' + visitsCount + '</div></div>' +
+            '<div class="ai-stat-pill"><div class="lbl">Removed from Earnings</div><div class="val mono" style="color:var(--danger);">' + UI.money(paidAmt) + '</div></div>' +
+            '<div class="ai-stat-pill"><div class="lbl">Dues Removed</div><div class="val mono">' + UI.money(duesAmt) + '</div></div>' +
+          '</div>'
+        : '') +
+      '<div class="help-text" style="margin-top:8px;">All clinic totals, daily/monthly earnings, and reports will automatically exclude this patient after deletion. This cannot be undone.</div>';
+
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Keep Record</button>' +
+      '<button id="delPtSubmitBtn" type="button" class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.submitDeleteDroppedPatient(\'' + UI.esc(patientId) + '\')">Delete Forever</button>';
+    openModal('Remove Dropped Patient', body, footer, false);
+  }
+
+  function submitDeleteDroppedPatient(patientId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    var btn = document.getElementById('delPtSubmitBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Removing...'; }
+    callApi('apiDeleteDroppedPatient', patientId).then(function (res) {
+      closeModal();
+      if (Store.hasSnapshot()) {
+        saveCachedBootstrap({
+          user: state.user, configured: state.configured, dbStatus: state.dbStatus,
+          today: state.today, currentMonth: state.currentMonth,
+          settings: state.settings, enums: state.enums, snapshot: Store.getSnapshot()
+        });
+      }
+      toast('Removed ' + ((res && res.deletedPatientName) || patientId) + ' and erased all fees & records from Google Sheets.', 'success');
+      if (state.page === 'profile') navigate('patients');
+      else if (state.page === 'eod') loadEndOfDay();
+      else loadPatients();
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Delete Forever'; }
     });
   }
 
@@ -3170,14 +3190,6 @@ var App = (function () {
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Charges: ' + UI.money(f.totalChargesGenerated) + ' • New Dues: ' + UI.money(f.newDues) + '</div></div>' +
       '</div>' +
 
-      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
 
       '<div class="grid-2">' +
         '<div class="card"><div class="card-header"><h3 class="card-title">Present Patients (' + r.presentPatients.length + ')</h3></div><div class="card-body" style="padding:0;">' +
@@ -3240,14 +3252,6 @@ var App = (function () {
         '<div class="kpi-card accent-warning"><div class="kpi-label">Charges Generated</div><div class="kpi-value">' + UI.money(f.chargesGenerated) + '</div><div class="kpi-sub">Period Dues: ' + UI.money(f.outstandingReceivablesInPeriod) + ' • Clinic Dues: ' + UI.money(f.totalClinicOutstandingDues) + '</div></div>' +
       '</div>' +
 
-      '<div class="card" style="margin-bottom:18px;border-color:#B7E4E1;background:#F4FBFB;">' +
-        '<div class="card-header"><h3 class="card-title" style="display:flex;align-items:center;gap:8px;"><i data-lucide="download"></i> Download / Install Vindhy App on Phone &amp; Desktop</h3>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.openInstallAppModal()"><i data-lucide="download"></i> Install / Download App</button>' +
-        '</div>' +
-        '<div class="card-body">' +
-          '<div class="help-text" style="font-size:13px;color:var(--navy);">Install Vindhy as a standalone full-screen app on iPhone (Safari Share → Add to Home Screen), Android Chrome (Install App), or Mac/Windows Desktop. Works directly via Chrome/Safari without Play Store.</div>' +
-        '</div>' +
-      '</div>' +
 
       '<div class="grid-2">' +
         '<div class="card"><div class="card-header"><h3 class="card-title">Financial Separation Summary</h3></div><div class="card-body">' +
@@ -3615,6 +3619,7 @@ var App = (function () {
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Complete</button>' : '') +
               (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped</button>' : '') +
               ((p.Patient_Status === 'Completed' || p.Patient_Status === 'Dropped') ? '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>' : '') +
+              (p.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Remove</button>' : '') +
             '</div></td>' +
           '</tr>';
         }).join('') +
@@ -3637,7 +3642,7 @@ var App = (function () {
             '<div class="fu-actions-grid">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Open Profile</button>' +
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Mark Complete</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>') +
-              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : '') +
+              (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : (state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Remove Forever</button>' : '')) +
             '</div>' +
           '</div>';
         }).join('') +
@@ -4139,6 +4144,8 @@ var App = (function () {
     openProfile: openProfile,
     switchProfileTab: switchProfileTab,
     exportPatientSummaryCsv: exportPatientSummaryCsv,
+    openDeletePatientModal: openDeletePatientModal,
+    submitDeleteDroppedPatient: submitDeleteDroppedPatient,
     openEditPatientModal: openEditPatientModal,
     saveEditedPatient: saveEditedPatient,
     openAttendanceForDate: openAttendanceForDate,

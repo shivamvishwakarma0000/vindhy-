@@ -125,6 +125,79 @@ test('TEST 20: Run setupDatabase() a second time -> preserves all patient & fina
   assert.equal(env.Database.readSheetObjects('Charges').length, 1);
 });
 
+test('Delete Dropped Patient: blocked while Active, erases all Sheets & subtracts monthly fees once Dropped', () => {
+  const env = createGasTestEnv();
+  const r1 = env.apiRegisterPatient({
+    patientName: 'Keep Patient',
+    phoneNumber: '9000010001',
+    age: 35,
+    primaryReason: 'Neck pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  const r2 = env.apiRegisterPatient({
+    patientName: 'To Drop Patient',
+    phoneNumber: '9000010002',
+    age: 38,
+    primaryReason: 'Back pain',
+    feeType: 'Per-session',
+    agreedFee: 500
+  });
+  const pid1 = r1.data.patient.Patient_ID;
+  const pid2 = r2.data.patient.Patient_ID;
+
+  env.apiMarkAttendance({
+    patientId: pid1,
+    visitDate: '2026-12-01',
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'DEL_T1'
+  });
+  env.apiMarkAttendance({
+    patientId: pid2,
+    visitDate: '2026-12-01',
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 500,
+    paymentMode: 'UPI',
+    idempotencyKey: 'DEL_T2'
+  });
+
+  // Verify monthly earning includes both (200 + 500 = 700)
+  const beforeReport = env.apiGetMonthlyReport({ yearMonth: '2026-12' });
+  assert.equal(beforeReport.data.financials.moneyCollected, 700);
+
+  // Blocked while patient is Active
+  const blockedActive = env.apiDeleteDroppedPatient(pid2);
+  assert.equal(blockedActive.ok, false);
+  assert.match(blockedActive.error, /Dropped/i);
+
+  // Mark patient Dropped
+  const dropRes = env.apiUpdatePatient(pid2, { patientStatus: 'Dropped' });
+  assert.equal(dropRes.ok, true);
+
+  // Delete Dropped patient completely
+  const delRes = env.apiDeleteDroppedPatient(pid2);
+  assert.equal(delRes.ok, true);
+  assert.equal(delRes.data.deletedPatientId, pid2);
+
+  // All sheet tabs must only contain pid1 now
+  assert.equal(env.Database.readSheetObjects('Patients').length, 1);
+  assert.equal(env.Database.readSheetObjects('Patients')[0].Patient_ID, pid1);
+  assert.equal(env.Database.readSheetObjects('Attendance').length, 1);
+  assert.equal(env.Database.readSheetObjects('Payments').length, 1);
+  assert.equal(env.Database.readSheetObjects('Charges').length, 1);
+  assert.equal(env.Database.readSheetObjects('Payment_Allocations').length, 1);
+
+  // Monthly earning automatically subtracts all deleted patient fees (700 - 500 = 200)
+  const afterReport = env.apiGetMonthlyReport({ yearMonth: '2026-12' });
+  assert.equal(afterReport.data.financials.moneyCollected, 200);
+});
+
 test('Security sanitization prevents spreadsheet/CSV formula injection', () => {
   const env = createGasTestEnv();
   assert.equal(env.Validation.sanitizeForSheet('=CMD()'), "'=CMD()");
