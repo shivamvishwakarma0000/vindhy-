@@ -1721,6 +1721,38 @@
     .tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .tabs::-webkit-scrollbar { display: none; }
   }
+  .row-due-unpaid {
+    background: #FEF2F2 !important;
+  }
+  .row-due-unpaid td:first-child {
+    border-left: 4px solid #DC2626;
+  }
+  .due-date-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #FEE2E2;
+    color: #991B1B;
+    border: 1px solid #FCA5A5;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .due-date-tag-solid {
+    display: inline-block;
+    background: #DC2626;
+    color: #FFFFFF;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+  .btn-due-outline {
+    background: #FEF2F2;
+    color: #B91C1C;
+    border: 1px solid #FCA5A5;
+  }
 </style>
 
 </head>
@@ -5083,12 +5115,44 @@ var App = (function () {
     callApi('apiGetPatientProfile', patientId).then(renderPatientProfile);
   }
 
+  function buildUnpaidDueLookup(prof) {
+    var byAttId = {};
+    var allByAttId = {};
+    var byDate = {};
+    var dueList = [];
+    var charges = (prof && prof.charges) ? prof.charges : [];
+    for (var i = 0; i < charges.length; i++) {
+      var ch = charges[i];
+      if (ch.Charge_Status === 'Cancelled') continue;
+      if (ch.Related_Attendance_ID) allByAttId[ch.Related_Attendance_ID] = ch;
+      var rem = Number(ch.Remaining_Due || 0);
+      if (rem > 0) {
+        if (ch.Related_Attendance_ID) byAttId[ch.Related_Attendance_ID] = ch;
+        if (ch.Charge_Date) byDate[ch.Charge_Date] = (byDate[ch.Charge_Date] || 0) + rem;
+        dueList.push({
+          chargeId: ch.Charge_ID,
+          date: ch.Charge_Date,
+          amount: rem,
+          description: ch.Description || ch.Charge_Type || 'Due'
+        });
+      }
+    }
+    dueList.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+    return { byAttId: byAttId, allByAttId: allByAttId, byDate: byDate, dueList: dueList };
+  }
+
   function renderPatientProfile(prof) {
     state.activeProfileData = prof;
     var pt = prof.patient;
     var fin = prof.financialSummary;
     var ss = prof.sessionStats;
     var isAdmin = state.user && state.user.isAdmin;
+    var dueLookup = buildUnpaidDueLookup(prof);
+    var dueDatesHtml = dueLookup.dueList.length > 0
+      ? dueLookup.dueList.map(function (d) {
+          return '<span class="due-date-pill mono" title="' + UI.esc(d.description) + '">' + UI.esc(UI.date(d.date)) + ' (' + UI.money(d.amount) + ')</span>';
+        }).join(' ')
+      : '';
 
     var tabButtons = [
       { id: 'overview', label: 'Overview & Treatment' },
@@ -5103,7 +5167,12 @@ var App = (function () {
     var tabBody = '';
     if (state.profileTab === 'overview') {
       tabBody =
-  
+        (dueLookup.dueList.length > 0
+          ? '<div class="alert" style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;color:#991B1B;margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+              '<div><strong style="display:block;margin-bottom:4px;">Unpaid Payment Due Date(s):</strong><div style="display:flex;gap:6px;flex-wrap:wrap;">' + dueDatesHtml + '</div></div>' +
+              '<button type="button" class="btn btn-sm" style="background:#DC2626;color:#fff;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Collect Due (' + UI.money(fin.outstandingDues) + ')</button>' +
+            '</div>'
+          : '') +
       '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Personal Information</h3><button class="btn btn-secondary btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button></div><div class="card-body">' +
             profileRow('Patient ID', pt.Patient_ID) +
@@ -5134,17 +5203,29 @@ var App = (function () {
       tabBody = '<div class="card"><div class="card-header"><h3 class="card-title">Attendance History</h3><button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">+ Mark Visit Present</button></div><div class="card-body" style="padding:0;">' +
         (prof.attendanceHistory.length === 0
           ? UI.emptyState('calendar', 'No attendance records yet', 'Mark the patient Present or Absent from Attendance or the button above.')
-          : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
+          : '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Payment / Due</th><th>Type</th><th>Session #</th><th>Arrival</th><th>Notes</th><th>Follow-up</th><th>Action</th></tr></thead><tbody>' +
             prof.attendanceHistory.map(function (a) {
-              return '<tr>' +
-                '<td class="mono">' + UI.esc(UI.date(a.Visit_Date)) + '</td>' +
+              var linkedDue = dueLookup.byAttId[a.Attendance_ID] || (!dueLookup.allByAttId[a.Attendance_ID] && a.Attendance_Status === 'Present' && dueLookup.byDate[a.Visit_Date] ? { Remaining_Due: dueLookup.byDate[a.Visit_Date] } : null);
+              var linkedChg = dueLookup.allByAttId[a.Attendance_ID] || null;
+              var isDueRow = !!(linkedDue && Number(linkedDue.Remaining_Due || 0) > 0);
+              var payCell = isDueRow
+                ? '<span class="badge badge-danger">Due ' + UI.money(linkedDue.Remaining_Due) + '</span>'
+                : (linkedChg
+                  ? UI.statusBadge(linkedChg.Charge_Status || 'Paid')
+                  : (a.Attendance_Status === 'Absent' ? '<span class="help-text">No charge</span>' : '<span class="badge badge-success">Paid / Covered</span>'));
+              return '<tr class="' + (isDueRow ? 'row-due-unpaid' : '') + '">' +
+                '<td class="mono">' + (isDueRow ? '<span class="due-date-tag-solid" title="Payment not done on this date">' + UI.esc(UI.date(a.Visit_Date)) + '</span>' : UI.esc(UI.date(a.Visit_Date))) + '</td>' +
                 '<td>' + UI.statusBadge(a.Attendance_Status) + (a.Corrected_By ? '<div class="help-text">Corrected: ' + UI.esc(a.Correction_Reason) + '</div>' : '') + '</td>' +
+                '<td>' + payCell + '</td>' +
                 '<td>' + (a.Visit_Type ? UI.statusBadge(a.Visit_Type) : '—') + '</td>' +
                 '<td class="mono">' + (a.Session_Number || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Arrival_Time || '—') + '</td>' +
                 '<td>' + UI.esc(a.Session_Notes || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Followup_Date ? UI.date(a.Followup_Date) : '—') + '</td>' +
-                '<td><button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct / Edit</button></td>' +
+                '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(a.Attendance_ID) + '\', \'' + UI.esc(a.Attendance_Status) + '\', \'' + UI.esc(pt.Patient_ID) + '\')">Correct / Edit</button>' +
+                  (isDueRow ? '<button class="btn btn-sm" style="background:#DC2626;color:#fff;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay Due</button>' : '') +
+                '</div></td>' +
               '</tr>';
             }).join('') +
             '</tbody></table></div>') +
@@ -5202,9 +5283,10 @@ var App = (function () {
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
               '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net / Paid / Due</th><th>Status</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.charges.map(function (c) {
-                return '<tr><td class="mono">' + UI.esc(UI.date(c.Charge_Date)) + '</td>' +
+                var isChgDue = c.Charge_Status !== 'Cancelled' && Number(c.Remaining_Due || 0) > 0;
+                return '<tr class="' + (isChgDue ? 'row-due-unpaid' : '') + '"><td class="mono">' + (isChgDue ? '<span class="due-date-tag-solid" title="Unpaid due date">' + UI.esc(UI.date(c.Charge_Date)) + '</span>' : UI.esc(UI.date(c.Charge_Date))) + '</td>' +
                   '<td>' + UI.esc(c.Description) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
-                  '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
+                  '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text" style="' + (isChgDue ? 'color:#B91C1C;font-weight:700;' : '') + '">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
                   '<td>' + UI.statusBadge(c.Charge_Status) + '</td>' +
                   (isAdmin ? '<td>' + (c.Charge_Status !== 'Cancelled' ? '<button class="btn btn-secondary btn-sm" onclick="App.openAdjustChargeModal(\'' + UI.esc(c.Charge_ID) + '\')">Adjust</button>' : '—') + '</td>' : '') +
                 '</tr>';
@@ -5261,6 +5343,9 @@ var App = (function () {
               'Dues: <strong style="color:' + (fin.outstandingDues > 0 ? 'var(--danger)' : 'var(--success)') + ';">' + UI.money(fin.outstandingDues) + '</strong> • ' +
               'Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong>' +
             '</div>' +
+            (dueLookup.dueList.length > 0
+              ? '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-size:11.5px;font-weight:700;color:#B91C1C;">Unpaid Due Date(s):</span>' + dueDatesHtml + '</div>'
+              : '') +
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (profCallHref ? '<a href="' + UI.esc(profCallHref) + '" class="btn btn-primary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Patient</a>' : '') +
@@ -5509,7 +5594,10 @@ var App = (function () {
             '<td><div>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</div>' +
               '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
-              (r.Outstanding_Dues > 0 ? '<div class="help-text" style="color:var(--danger);">Dues: ' + UI.money(r.Outstanding_Dues) + '</div>' : '') +
+              ((r.Payment_Badge === 'Unpaid' || r.Payment_Badge === 'Partially Paid')
+                ? '<div style="margin-top:4px;"><span class="due-date-pill mono">Due: ' + UI.esc(UI.date(board.date)) + '</span></div>'
+                : '') +
+              (r.Outstanding_Dues > 0 ? '<div class="help-text" style="color:var(--danger);font-weight:600;">Total Dues: ' + UI.money(r.Outstanding_Dues) + '</div>' : '') +
               (r.Available_Advance > 0 ? '<div class="help-text" style="color:var(--teal);">Adv: ' + UI.money(r.Available_Advance) + '</div>' : '') +
             '</td>' +
             '<td>' + UI.statusBadge(r.Attendance_Status) + (r.Arrival_Time ? '<div class="help-text mono">' + UI.esc(r.Arrival_Time) + '</div>' : '') + '</td>' +
@@ -5537,11 +5625,15 @@ var App = (function () {
               UI.statusBadge(r.Attendance_Status) +
             '</div>' +
             '<div class="help-text">Fee: ' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ') • ' + UI.esc(r.Payment_Badge) + '</div>' +
+            ((r.Payment_Badge === 'Unpaid' || r.Payment_Badge === 'Partially Paid')
+              ? '<div><span class="due-date-pill mono">Payment Due Date: ' + UI.esc(UI.date(board.date)) + '</span></div>'
+              : '') +
             '<div style="display:flex;gap:8px;">' +
               (r.Attendance_Status === 'Pending'
                 ? '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">PRESENT</button>' +
                   '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">ABSENT</button>'
-                : '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct Status</button>') +
+                : '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct Status</button>' +
+                  (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : '')) +
             '</div>' +
           '</div>';
         }).join('') +
@@ -5600,7 +5692,11 @@ var App = (function () {
       var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
         return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
       }).join('');
-      var unpaidOpts = (state.enums.UNPAID_REASONS || ['Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other']).map(function (r) {
+      var unpaidList = (state.enums.UNPAID_REASONS && state.enums.UNPAID_REASONS.length)
+        ? state.enums.UNPAID_REASONS.slice()
+        : ['Payment not done (Due)', 'Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other'];
+      if (unpaidList.indexOf('Payment not done (Due)') === -1) unpaidList.unshift('Payment not done (Due)');
+      var unpaidOpts = unpaidList.map(function (r) {
         return '<option value="' + UI.esc(r) + '">' + UI.esc(r) + '</option>';
       }).join('');
 
@@ -5622,33 +5718,41 @@ var App = (function () {
         '</div>';
 
       var defaultPayNow = prev.advanceShortfall > 0 ? prev.advanceShortfall : (prev.advanceWillCover > 0 ? 0 : (prev.monthlyStatus ? prev.monthlyStatus.remainingDue : prev.estimatedTodayCharge));
+      var defaultChoice = defaultPayNow > 0 ? 'yes' : 'covered';
+      var duePreviewAmt = defaultPayNow > 0 ? defaultPayNow : (Number(prev.estimatedTodayCharge || 0) || Number(pt.Agreed_Fee || 0));
 
       var body =
         billingBox +
         '<input type="hidden" id="presIdempKey" value="' + UI.esc(idempKey) + '">' +
+        '<input type="hidden" id="presEstChargeAmt" value="' + UI.esc(duePreviewAmt) + '">' +
         '<div class="form-grid">' +
           '<div class="form-group full"><label>Did the patient pay today?</label>' +
-            '<div style="display:flex;gap:12px;padding:6px 0;flex-wrap:wrap;">' +
-              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="radio" name="presPaidChoice" value="yes" ' + (defaultPayNow > 0 ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> YES — Record payment</label>' +
-              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="radio" name="presPaidChoice" value="no" ' + (defaultPayNow === 0 ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> NO — Advance / Package / Pay Later</label>' +
+            '<div style="display:flex;gap:10px;padding:6px 0;flex-wrap:wrap;">' +
+              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;"><input type="radio" name="presPaidChoice" value="yes" ' + (defaultChoice === 'yes' ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> YES — Record payment</label>' +
+              '<label style="font-weight:600;color:#991B1B;display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #FCA5A5;border-radius:8px;background:#FEF2F2;cursor:pointer;"><input type="radio" name="presPaidChoice" value="due" onchange="App.togglePresentPaySection()"> NOT PAID — Payment Not Done (Due)</label>' +
+              '<label style="font-weight:500;display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;"><input type="radio" name="presPaidChoice" value="covered" ' + (defaultChoice === 'covered' ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> NO — Advance / Package Covered</label>' +
             '</div>' +
           '</div>' +
         '</div>' +
-        '<div id="presPayYesBox" style="' + (defaultPayNow > 0 ? '' : 'display:none;') + 'padding:12px;background:#F8FBFD;border:1px solid var(--border);border-radius:8px;margin-bottom:14px;">' +
+        '<div id="presPayYesBox" style="' + (defaultChoice === 'yes' ? '' : 'display:none;') + 'padding:12px;background:#F8FBFD;border:1px solid var(--border);border-radius:8px;margin-bottom:14px;">' +
           '<div class="form-grid">' +
             '<div class="form-group"><label>Amount Received (₹)</label><input id="presPayAmount" type="number" min="0" step="0.01" class="input" value="' + UI.esc(defaultPayNow) + '"></div>' +
             '<div class="form-group"><label>Payment Mode</label><select id="presPayMode" class="select">' + modesOpts + '</select></div>' +
             '<div class="form-group full"><label style="font-weight:500;display:flex;align-items:center;gap:6px;"><input type="checkbox" id="presExcessAdv"> If amount exceeds dues, keep excess as Advance Deposit</label></div>' +
           '</div>' +
         '</div>' +
-        '<div id="presPayNoBox" style="' + (defaultPayNow === 0 ? '' : 'display:none;') + 'padding:12px;background:#FEFBF5;border:1px solid var(--border);border-radius:8px;margin-bottom:14px;">' +
+        '<div id="presPayNoBox" style="' + (defaultChoice !== 'yes' ? '' : 'display:none;') + 'padding:12px;background:#FEFBF5;border:1px solid var(--border);border-radius:8px;margin-bottom:14px;">' +
+          '<div id="presDueDatePreview" style="display:none;background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;border-radius:8px;padding:10px 12px;margin-bottom:12px;color:#991B1B;font-size:13px;">' +
+            '<strong>Due Date (Marked Red):</strong> <span id="presDueDateText" class="due-date-tag-solid mono" style="margin:0 6px;">' + UI.esc(UI.date(targetDate)) + '</span>' +
+            '<span>Amount due: <strong>' + UI.money(duePreviewAmt) + '</strong></span>' +
+          '</div>' +
           '<div class="form-grid">' +
-            '<div class="form-group"><label>Reason if due remains unpaid</label><select id="presUnpaidReason" class="select"><option value="">No due / Covered by Advance or Package</option>' + unpaidOpts + '</select></div>' +
+            '<div class="form-group"><label>Reason if due remains unpaid</label><select id="presUnpaidReason" class="select" onchange="App.updatePresentDuePreview()"><option value="">No due / Covered by Advance or Package</option>' + unpaidOpts + '</select></div>' +
             '<div class="form-group"><label>Custom Reason (optional)</label><input id="presUnpaidCustom" class="input" placeholder="Custom note"></div>' +
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group"><label>Visit Date * (defaults to Present / Selected Date)</label><input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '"></div>' +
+          '<div class="form-group"><label>Visit Date * (defaults to Present / Selected Date)</label><input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.updatePresentDuePreview()"></div>' +
           '<div class="form-group"><label>Next Follow-up Date (optional)</label><input id="presNextFollowup" type="date" class="input">' + renderDateQuickChips('presNextFollowup', true) + '</div>' +
           '<div class="form-group"><label>Treatment Provided</label><input id="presTreatment" class="input" placeholder="e.g., IFT, Ultrasound, Manual therapy"></div>' +
           '<div class="form-group"><label>Exercise Notes</label><input id="presExercise" class="input" placeholder="Home / clinic exercises"></div>' +
@@ -5662,10 +5766,35 @@ var App = (function () {
     });
   }
 
+  function updatePresentDuePreview() {
+    var checked = document.querySelector('input[name="presPaidChoice"]:checked');
+    var choice = checked ? checked.value : 'yes';
+    var reasonEl = document.getElementById('presUnpaidReason');
+    var previewBox = document.getElementById('presDueDatePreview');
+    var dateTextEl = document.getElementById('presDueDateText');
+    var visitDateEl = document.getElementById('presVisitDate');
+    if (dateTextEl && visitDateEl && visitDateEl.value) {
+      dateTextEl.textContent = UI.date(visitDateEl.value);
+    }
+    var isDueSelected = choice === 'due' || (choice !== 'yes' && reasonEl && reasonEl.value !== '');
+    if (previewBox) {
+      previewBox.style.display = isDueSelected ? 'block' : 'none';
+    }
+  }
+
   function togglePresentPaySection() {
-    var val = document.querySelector('input[name="presPaidChoice"]:checked').value;
-    document.getElementById('presPayYesBox').style.display = val === 'yes' ? 'block' : 'none';
-    document.getElementById('presPayNoBox').style.display = val === 'no' ? 'block' : 'none';
+    var checked = document.querySelector('input[name="presPaidChoice"]:checked');
+    var val = checked ? checked.value : 'yes';
+    var yesBox = document.getElementById('presPayYesBox');
+    var noBox = document.getElementById('presPayNoBox');
+    var reasonEl = document.getElementById('presUnpaidReason');
+    if (yesBox) yesBox.style.display = val === 'yes' ? 'block' : 'none';
+    if (noBox) noBox.style.display = val !== 'yes' ? 'block' : 'none';
+    if (reasonEl) {
+      if (val === 'due' && !reasonEl.value) reasonEl.value = 'Payment not done (Due)';
+      else if (val === 'covered') reasonEl.value = '';
+    }
+    updatePresentDuePreview();
   }
 
   function submitMarkPresent(patientId, appointmentId, attendanceId, visitDate, isWalkIn) {
@@ -5701,7 +5830,7 @@ var App = (function () {
       paymentAmount: payAmount,
       paymentMode: document.getElementById('presPayMode').value,
       excessAsAdvance: document.getElementById('presExcessAdv').checked,
-      unpaidReason: unpaidCustom || unpaidReasonSel,
+      unpaidReason: unpaidCustom || unpaidReasonSel || (paidChoice === 'due' ? 'Payment not done (Due)' : ''),
       idempotencyKey: document.getElementById('presIdempKey').value
     };
 
@@ -7844,6 +7973,7 @@ var App = (function () {
     onAttendanceDateChange: onAttendanceDateChange,
     openPresentModal: openPresentModal,
     togglePresentPaySection: togglePresentPaySection,
+    updatePresentDuePreview: updatePresentDuePreview,
     submitMarkPresent: submitMarkPresent,
     openAbsentModal: openAbsentModal,
     submitMarkAbsent: submitMarkAbsent,
@@ -7917,7 +8047,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg67puc","builtAt":"2026-12-09T13:35:23.796Z","parentCommit":"fc22e3e01f454294f4ecef3997c53e43ccc30665","parentShort":"fc22e3e"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxg6iozg","builtAt":"2026-12-09T13:43:55.900Z","parentCommit":"a53121d5c4abf0323f8fb7c33162d2a8d3780e64","parentShort":"a53121d"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

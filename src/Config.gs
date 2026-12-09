@@ -188,6 +188,6 @@ var CONFIG = {
     CHARGE_TYPES: ['Per-session', 'Monthly', 'Package', 'Other agreed fee'],
     CHARGE_STATUS: ['Paid', 'Partially Paid', 'Due', 'Cancelled'],
     PACKAGE_STATUS: ['Active', 'Completed', 'Expired', 'Cancelled'],
-    UNPAID_REASONS: ['Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other']
+    UNPAID_REASONS: ['Payment not done (Due)', 'Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other']
   }
 };

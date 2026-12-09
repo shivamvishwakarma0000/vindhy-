@@ -369,5 +369,9 @@ test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update 
   assert.ok(js.includes('checkForAppUpdates: checkForAppUpdates'));
   assert.ok(js.includes('applyAppUpdateNow: applyAppUpdateNow'));
   assert.ok(js.includes('submitGlobalSearch: submitGlobalSearch'));
+  assert.ok(js.includes('updatePresentDuePreview: updatePresentDuePreview'));
+  assert.ok(js.includes('buildUnpaidDueLookup'));
+  assert.ok(styles.includes('.due-date-tag-solid'));
+  assert.ok(styles.includes('.row-due-unpaid'));
   assert.ok(versionMeta.buildId && versionMeta.builtAt);
 });
