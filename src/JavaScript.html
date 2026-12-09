@@ -1317,8 +1317,11 @@ var App = (function () {
       onFinal: function (spoken) {
         if (!input || !spoken) return;
         input.value = spoken;
-        input.focus();
         input.dispatchEvent(new Event('input'));
+        if (/\b(call|dial|ring|whatsapp|what\s*app)\b/i.test(spoken)) {
+          if (dropdown) dropdown.classList.remove('open');
+          askAi(spoken);
+        }
       }
     });
   }
@@ -4595,6 +4598,27 @@ var App = (function () {
       .replace(/^\s*[-*]\s+/gm, '• ');
   }
 
+  function triggerActionLink(url, isExternal) {
+    if (!url) return;
+    try {
+      var a = document.createElement('a');
+      a.href = url;
+      if (isExternal) {
+        a.target = '_blank';
+        a.rel = 'noopener';
+      }
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (e) {
+      try {
+        if (isExternal) window.open(url, '_blank', 'noopener');
+        else window.location.href = url;
+      } catch (e2) {}
+    }
+  }
+
   function askAi(queryText, forceGemini) {
     var q = String(queryText || '').trim();
     if (!q) return;
@@ -4608,7 +4632,8 @@ var App = (function () {
     var historyBefore = buildAiChatHistory(6);
     state.aiMessages.push({ role: 'user', text: q });
     var geminiActive = state.settings && state.settings.gemini_configured === 'true';
-    var shouldCallGemini = geminiActive && (forceGemini || q.toLowerCase() !== 'overview');
+    var isDirectAction = !!(reply && reply.action);
+    var shouldCallGemini = geminiActive && (forceGemini || (q.toLowerCase() !== 'overview' && !isDirectAction));
     var botMsg = {
       role: 'bot',
       query: q,
@@ -4622,7 +4647,14 @@ var App = (function () {
     if (document.getElementById('aiMessagesBox')) renderAiMessagesOnly();
     else renderAiAssistant();
 
-    if (state.aiAutoSpeak && reply && reply.summaryText && !shouldCallGemini) {
+    if (reply && (reply.action === 'call' || reply.action === 'whatsapp') && reply.actionUrl) {
+      toast(reply.summaryText, 'success');
+      triggerActionLink(reply.actionUrl, reply.action === 'whatsapp');
+    } else if (reply && reply.action && reply.action.indexOf('no_phone') !== -1) {
+      toast(reply.summaryText, 'warning');
+    }
+
+    if (state.aiAutoSpeak && reply && reply.summaryText && !shouldCallGemini && reply.action !== 'call') {
       speakAiText(reply.summaryText);
     }
 
@@ -4719,8 +4751,22 @@ var App = (function () {
       var callHref = UI.phoneHref(pt.Phone_Number || pt.Alternate_Phone);
       var waHref = UI.whatsappHref(pt.Phone_Number || pt.Alternate_Phone);
       var altMatches = (reply.matches || []).filter(function (m) { return m.Patient_ID !== pt.Patient_ID; });
+      var actionBannerHtml = '';
+      if (reply.action === 'call' && reply.actionUrl) {
+        actionBannerHtml = '<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:#ECFDF5;border:1px solid #86EFAC;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<span style="color:#065F46;font-weight:700;font-size:13px;"><i data-lucide="phone-call" style="width:14px;height:14px;vertical-align:-2px;"></i> Calling ' + UI.esc(pt.Patient_Name) + ' (' + UI.esc(reply.actionPhone) + ')</span>' +
+          '<a href="' + UI.esc(reply.actionUrl) + '" class="btn btn-present-solid btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call Now</a>' +
+        '</div>';
+      } else if (reply.action === 'whatsapp' && reply.actionUrl) {
+        actionBannerHtml = '<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:#E8FAF0;border:1px solid #86EFAC;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<span style="color:#128C4A;font-weight:700;font-size:13px;"><i data-lucide="message-circle" style="width:14px;height:14px;vertical-align:-2px;"></i> Opening WhatsApp for ' + UI.esc(pt.Patient_Name) + '</span>' +
+          '<a href="' + UI.esc(reply.actionUrl) + '" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;background:#16A34A;color:#fff;"><i data-lucide="message-circle"></i> Open WhatsApp</a>' +
+        '</div>';
+      } else if (reply.action && reply.action.indexOf('no_phone') !== -1) {
+        actionBannerHtml = '<div class="alert alert-warning" style="margin-bottom:10px;">' + UI.esc(reply.summaryText) + '</div>';
+      }
 
-      return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
+      return actionBannerHtml + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">' +
           '<div><strong style="font-size:15px;color:var(--navy);">' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span> ' +
           UI.statusBadge(pt.Patient_Status) + ' ' + UI.statusBadge(pt.First_Visit_Date ? 'Existing' : 'New') +
           '<div class="help-text" style="margin-top:3px;">Reason: ' + UI.esc(pt.Primary_Reason || '—') + (pt.Phone_Number ? ' • ' + UI.phoneLink(pt.Phone_Number) : '') + '</div></div>' +
@@ -4778,9 +4824,29 @@ var App = (function () {
     }
 
     if (reply.type === 'patient_list') {
+      var listPts = reply.patients || [];
+      if ((reply.action === 'call_pick' || reply.action === 'whatsapp_pick') && listPts.length > 0) {
+        return '<div><strong>' + UI.esc(reply.title || 'Select Patient') + '</strong></div>' +
+          '<div class="help-text" style="margin-top:4px;margin-bottom:8px;">' + UI.esc(reply.summaryText) + '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            listPts.slice(0, 8).map(function (p) {
+              var ch = UI.phoneHref(p.Phone_Number || p.Alternate_Phone);
+              var wh = UI.whatsappHref(p.Phone_Number || p.Alternate_Phone);
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#F8FAFC;">' +
+                '<div><strong>' + UI.esc(p.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(p.Patient_ID) + '</span>' +
+                  '<div class="help-text">' + UI.esc(p.Phone_Number || 'No phone number') + '</div></div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  (ch ? '<a href="' + UI.esc(ch) + '" class="btn btn-present-solid btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+                  (wh ? '<a href="' + UI.esc(wh) + '" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;background:#16A34A;color:#fff;"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+                  '<button type="button" class="btn btn-soft-navy btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Profile</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+      }
       return '<div><strong>' + UI.esc(reply.title || 'Matching Patients') + '</strong></div>' +
         '<div class="help-text" style="margin-top:4px;">' + UI.esc(reply.summaryText) + '</div>' +
-        renderAiPatientChips(reply.patients || [], 'No matching patients found.');
+        renderAiPatientChips(listPts, 'No matching patients found.');
     }
 
     if (reply.type === 'day_summary') {

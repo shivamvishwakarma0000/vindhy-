@@ -302,6 +302,17 @@ test('ClinicAI local engine & live voice helpers execute without ReferenceErrors
   assert.equal(ptRes.type, 'patient');
   assert.equal(ptRes.patient.Patient_Name, 'Shivam Kumar');
 
+  // Voice/text call & WhatsApp commands trigger direct action URLs
+  const callRes = sandbox.ClinicAI.answer('call Shivam Kumar');
+  assert.equal(callRes.action, 'call');
+  assert.equal(callRes.actionUrl, 'tel:9876501234');
+  const hindiCallRes = sandbox.ClinicAI.answer('shivam ko call karo');
+  assert.equal(hindiCallRes.action, 'call');
+  assert.equal(hindiCallRes.actionUrl, 'tel:9876501234');
+  const waRes = sandbox.ClinicAI.answer('whatsapp VPH0001');
+  assert.equal(waRes.action, 'whatsapp');
+  assert.equal(waRes.actionUrl, 'https://wa.me/919876501234');
+
   const presentRes = sandbox.ClinicAI.answer('who is present today');
   assert.equal(presentRes.type, 'day_summary');
 

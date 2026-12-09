@@ -1313,7 +1313,7 @@ var ClinicAI = (function () {
     var cleaned = String(rawQuery || '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
-      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|phone|mobile|contact|number|open|give|get|list|all|every|each|who|what|when|where|how|many|much|which|is|are|was|were|will|can|could|would|do|does|did|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|owes|owe|balance|payment|payments|paid|pay|transactions?|receipts?|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|discount|discounts|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|diagnosis|treatment|pain|reason|condition|plan|package|packages|session|sessions|visit|visits|notes?|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna|kaun|kisko|sabhi|puri)\b/g, ' ')
+      .replace(/\b(analyze|analyse|analysis|patient|patients|details|detail|profile|history|summary|report|reports|show|tell|me|about|check|find|search|call|dial|ring|karo|kardo|karna|kar|kare|lagao|lagaye|lagaiye|whatsapp|whatapp|wp|message|send|make|phone|mobile|contact|number|open|give|get|list|all|every|each|who|what|when|where|how|many|much|which|is|are|was|were|will|can|could|would|do|does|did|the|a|an|for|of|to|in|on|with|and|or|from|status|dues|due|unpaid|owes|owe|balance|payment|payments|paid|pay|transactions?|receipts?|earning|earnings|income|revenue|collection|collected|money|fee|fees|upi|cash|card|bank|refund|advance|discount|discounts|attendance|present|absent|pending|walk|walkin|walkins|registered|register|today|yesterday|tomorrow|follow|followup|followups|upcoming|overdue|missed|inactive|recent|complete|completed|drop|dropped|left|active|outcomes?|overview|clinic|month|monthly|week|weekly|day|days|last|this|total|please|ai|diagnosis|treatment|pain|reason|condition|plan|package|packages|session|sessions|visit|visits|notes?|ka|ki|ke|ko|se|batao|dikhao|kya|hai|hain|aaj|kal|kitne|kitna|kaun|kisko|sabhi|puri)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     return cleaned;
@@ -1400,8 +1400,69 @@ var ClinicAI = (function () {
       }
     }
 
-    // 2. Check explicit VPH/ID code or phone digits or patient lookup
+    // 2. Direct Call / WhatsApp voice or text command (e.g., "call Lalli Devi", "Neeraj ko call karo", "whatsapp VPH0004")
     var idMatch = /\b([A-Za-z]{2,6}\d{3,6})\b/.exec(qRaw);
+    var isCallIntent = /\b(call|dial|ring|phone\s+call|call\s+karo|call\s+lagao|make\s+(?:a\s+)?call)\b/i.test(q);
+    var isWaIntent = /\b(whatsapp|what\s*app|wp)\b/i.test(q);
+    if (isCallIntent || isWaIntent) {
+      var actionType = isWaIntent ? 'whatsapp' : 'call';
+      var digitMatch = /\b(\d{7,13})\b/.exec(qRaw.replace(/[\s-]/g, ''));
+      var targetToken = (idMatch && idMatch[1]) || (digitMatch && digitMatch[1]) || extractPatientCandidate(qRaw);
+      if (!targetToken || targetToken.length < 2) {
+        return {
+          type: 'text',
+          action: actionType + '_prompt',
+          title: actionType === 'whatsapp' ? 'WhatsApp Which Patient?' : 'Call Which Patient?',
+          summaryText: 'Please include the patient name, phone number, or ID — e.g., "Call Lalli Devi" or "Call VPH0004".'
+        };
+      }
+      var actionMatches = Store.searchPatients(targetToken, { page: 1, pageSize: 8 }).items || [];
+      if (actionMatches.length === 0) {
+        return {
+          type: 'text',
+          action: actionType + '_not_found',
+          title: 'Patient Not Found',
+          summaryText: 'No patient found matching "' + targetToken + '" to ' + actionType + '.'
+        };
+      }
+      var targetLower = targetToken.toLowerCase();
+      var exactPt = actionMatches.length === 1 ? actionMatches[0] : null;
+      if (!exactPt) {
+        for (var ex = 0; ex < actionMatches.length; ex++) {
+          if (String(actionMatches[ex].Patient_ID || '').toLowerCase() === targetLower ||
+              String(actionMatches[ex].Patient_Name || '').trim().toLowerCase() === targetLower) {
+            exactPt = actionMatches[ex];
+            break;
+          }
+        }
+      }
+      if (!exactPt) {
+        return {
+          type: 'patient_list',
+          action: actionType + '_pick',
+          title: 'Select Patient to ' + (actionType === 'whatsapp' ? 'WhatsApp' : 'Call'),
+          summaryText: 'Found ' + actionMatches.length + ' matching patients for "' + targetToken + '". Tap Call or WhatsApp below:',
+          patients: actionMatches
+        };
+      }
+      var profCall = Store.getPatientProfile(exactPt.Patient_ID);
+      var rawPhone = exactPt.Phone_Number || exactPt.Alternate_Phone || '';
+      var actionUrl = actionType === 'whatsapp' ? UI.whatsappHref(rawPhone) : UI.phoneHref(rawPhone);
+      var resObj = profCall ? analyzePatient(profCall) : { type: 'text', title: exactPt.Patient_Name, patient: exactPt };
+      resObj.matches = actionMatches;
+      if (!actionUrl) {
+        resObj.action = actionType + '_no_phone';
+        resObj.summaryText = exactPt.Patient_Name + ' does not have a valid phone number saved.';
+      } else {
+        resObj.action = actionType;
+        resObj.actionUrl = actionUrl;
+        resObj.actionPhone = rawPhone;
+        resObj.summaryText = (actionType === 'whatsapp' ? 'Opening WhatsApp for ' : 'Calling ') + exactPt.Patient_Name + ' (' + rawPhone + ')...';
+      }
+      return resObj;
+    }
+
+    // 3. Check explicit VPH/ID code or phone digits or patient lookup
     if (idMatch) {
       var idSearch = Store.searchPatients(idMatch[1], { page: 1, pageSize: 5 });
       if (idSearch.items.length > 0) {
