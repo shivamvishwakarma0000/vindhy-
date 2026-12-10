@@ -3765,7 +3765,7 @@ var App = (function () {
       '<div class="form-grid">' +
         '<div class="form-group full"><label>Patient ID *</label>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<input id="payPatientId" class="input" style="flex:1;min-width:150px;" placeholder="e.g., VPH0001 or search below" value="' + UI.esc(preselectedPatientId || '') + '" onchange="App.loadPayModalPatientInfo(this.value)">' +
+            '<input id="payPatientId" class="input" style="flex:1 1 150px;min-width:0;max-width:100%;" placeholder="e.g., VPH0001 or search below" value="' + UI.esc(preselectedPatientId || '') + '" onchange="App.loadPayModalPatientInfo(this.value)">' +
             '<button type="button" class="btn btn-secondary" onclick="App.loadPayModalPatientInfo(document.getElementById(\'payPatientId\').value)">Load</button>' +
           '</div>' +
           '<input id="payPatientLookup" class="input" style="margin-top:6px;" placeholder="Or type name/phone to find patient..." oninput="App.searchPayModalPatient(this.value)">' +
@@ -4397,7 +4397,7 @@ var App = (function () {
             '<div class="form-group"><label>Change Clinic Password</label><input id="setClinicPass" type="password" class="input" placeholder="Leave blank to keep current (default: vindhy)"></div>' +
             '<div class="form-group" style="grid-column:1/-1;"><label>Gemini AI API Key (Optional — Free at aistudio.google.com)</label>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-                '<input id="setGeminiKey" type="password" class="input" style="flex:1;min-width:220px;" placeholder="' + (map.gemini_configured === 'true' ? 'Gemini API key is saved & active (leave blank to keep)' : 'Paste Google Gemini API key (AIza...) for conversational AI') + '">' +
+                '<input id="setGeminiKey" type="password" class="input" style="flex:1 1 180px;min-width:0;max-width:100%;" placeholder="' + (map.gemini_configured === 'true' ? 'Gemini API key is saved & active (leave blank to keep)' : 'Paste Google Gemini API key (AIza...) for conversational AI') + '">' +
                 (map.gemini_configured === 'true' ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.clearGeminiApiKey()">Remove Key</button>' : '') +
               '</div>' +
               '<div class="help-text">Clinic AI works locally without an API key. Add a free Google Gemini API key only if you want open-ended ChatGPT/Gemini style conversations.</div>' +

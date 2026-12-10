@@ -375,6 +375,9 @@ test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update 
   assert.ok(styles.includes('.search-go-btn'));
   assert.ok(styles.includes('.app-update-banner'));
   assert.ok(styles.includes('flex: 1 1 0%;'));
+  assert.ok(styles.includes('grid-template-columns: minmax(0, 1fr) 40px auto;'));
+  assert.ok(styles.includes('@media (max-width: 1180px)'));
+  assert.ok(styles.includes('overflow-x: clip;'));
   assert.ok(index.includes('id="appUpdateBanner"'));
   assert.ok(index.includes('id="globalSearchGoBtn"'));
   assert.ok(js.includes('checkForAppUpdates: checkForAppUpdates'));
