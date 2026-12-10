@@ -848,6 +848,7 @@ var Store = (function () {
         Followup_Date: (attObj && attObj.Followup_Date) || pt.Next_Followup_Date || '',
         Session_Notes: attObj ? (attObj.Session_Notes || '') : '',
         Is_Walk_In: isWalkIn, Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
+        Today_Paid_Amount: todayCharge ? roundMoney(todayCharge.Amount_Paid || 0) : 0,
         Payment_Badge: badge
       };
     }
@@ -863,30 +864,21 @@ var Store = (function () {
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
     if (!allowMultBoard) {
-      var bestByPt = {};
-      var scoreRow = function (row) {
-        var st = row.Attendance_Status === 'Present' ? 300 : (row.Attendance_Status === 'Absent' ? 200 : 100);
-        var ch = String(row.Payment_Badge || '').indexOf('Paid') === 0 ? 50 : 0;
-        var tm = row.Arrival_Time ? 10 : 0;
-        var att = row.Attendance_ID ? 5 : 0;
-        return st + ch + tm + att;
-      };
-      for (var br = 0; br < rows.length; br++) {
-        var cand = rows[br];
-        var prev = bestByPt[cand.Patient_ID];
-        if (!prev || scoreRow(cand) > scoreRow(prev) || (scoreRow(cand) === scoreRow(prev) && String(cand.Arrival_Time || '') > String(prev.Arrival_Time || ''))) {
-          bestByPt[cand.Patient_ID] = cand;
+      var settledPt = {};
+      for (var sr = 0; sr < rows.length; sr++) {
+        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
+          settledPt[rows[sr].Patient_ID] = true;
         }
       }
-      var dedupRows = [], emittedPt = {};
-      for (var bq = 0; bq < rows.length; bq++) {
-        var pidB = rows[bq].Patient_ID;
-        if (!emittedPt[pidB] && bestByPt[pidB] === rows[bq]) {
-          emittedPt[pidB] = true;
-          dedupRows.push(rows[bq]);
+      var seenPending = {};
+      rows = rows.filter(function (row) {
+        if (row.Attendance_Status === 'Pending') {
+          if (settledPt[row.Patient_ID]) return false;
+          if (seenPending[row.Patient_ID]) return false;
+          seenPending[row.Patient_ID] = true;
         }
-      }
-      rows = dedupRows;
+        return true;
+      });
     }
 
     rows.sort(function (a, b) {
@@ -905,10 +897,11 @@ var Store = (function () {
     var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
     var pending = rows.filter(function (r) { return r.Attendance_Status === 'Pending'; });
     var walkIns = rows.filter(function (r) { return r.Is_Walk_In; });
-    var newMap = {}, existMap = {};
+    var newVisitRows = 0, existingVisitRows = 0, uniquePresentMap = {};
     for (var pr = 0; pr < present.length; pr++) {
-      if (present[pr].Visit_Type === 'New') newMap[present[pr].Patient_ID] = true;
-      else if (!newMap[present[pr].Patient_ID]) existMap[present[pr].Patient_ID] = true;
+      uniquePresentMap[present[pr].Patient_ID] = true;
+      if (present[pr].Visit_Type === 'New') newVisitRows++;
+      else existingVisitRows++;
     }
 
     return {
@@ -916,7 +909,8 @@ var Store = (function () {
       summary: {
         totalScheduled: rows.length, present: present.length, absent: absent.length,
         pending: pending.length, walkIns: walkIns.length,
-        newPatientsPresent: Object.keys(newMap).length, existingPatientsPresent: Object.keys(existMap).length
+        newPatientsPresent: newVisitRows, existingPatientsPresent: existingVisitRows,
+        uniquePatientsPresent: Object.keys(uniquePresentMap).length
       },
       rows: rows
     };
@@ -1201,7 +1195,7 @@ var Store = (function () {
       todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
-      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 12)
+      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 30)
     };
   }
 

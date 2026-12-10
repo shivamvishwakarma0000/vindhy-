@@ -783,7 +783,7 @@ test('Daily attendance & report counts stay consistent (Present === New + Existi
   env.Database.invalidateSheetCache();
 
   const rep = env.apiGetDailyReport(today).data;
-  assert.equal(rep.counts.present, 1);
-  assert.equal(rep.counts.totalScheduled, 1);
+  assert.equal(rep.counts.present, 2);
+  assert.equal(rep.counts.totalScheduled, 2);
   assert.equal(rep.counts.newPatients + rep.counts.existingPatients, rep.counts.present);
 });

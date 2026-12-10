@@ -100,7 +100,7 @@ var ReportsService = (function () {
       upcomingFollowups: upcomingFollowups,
       overdueFollowups: overdueFollowups,
       paymentModesBreakdown: modeBreakdown,
-      todayScheduleRows: board.rows.slice(0, 12)
+      todayScheduleRows: board.rows.slice(0, 30)
     };
   }
 

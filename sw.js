@@ -1,5 +1,5 @@
 /* Lightweight PWA Service Worker for Vindhy Clinic Launcher */
-const CACHE_NAME = 'vindhy-pwa-shell-v-mxhqmv9g';
+const CACHE_NAME = 'vindhy-pwa-shell-v-mxhr4g9g';
 const SHELL_ASSETS = [
   './',
   './index.html',

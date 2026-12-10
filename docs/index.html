@@ -3135,6 +3135,7 @@ var Store = (function () {
         Followup_Date: (attObj && attObj.Followup_Date) || pt.Next_Followup_Date || '',
         Session_Notes: attObj ? (attObj.Session_Notes || '') : '',
         Is_Walk_In: isWalkIn, Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
+        Today_Paid_Amount: todayCharge ? roundMoney(todayCharge.Amount_Paid || 0) : 0,
         Payment_Badge: badge
       };
     }
@@ -3150,30 +3151,21 @@ var Store = (function () {
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
     if (!allowMultBoard) {
-      var bestByPt = {};
-      var scoreRow = function (row) {
-        var st = row.Attendance_Status === 'Present' ? 300 : (row.Attendance_Status === 'Absent' ? 200 : 100);
-        var ch = String(row.Payment_Badge || '').indexOf('Paid') === 0 ? 50 : 0;
-        var tm = row.Arrival_Time ? 10 : 0;
-        var att = row.Attendance_ID ? 5 : 0;
-        return st + ch + tm + att;
-      };
-      for (var br = 0; br < rows.length; br++) {
-        var cand = rows[br];
-        var prev = bestByPt[cand.Patient_ID];
-        if (!prev || scoreRow(cand) > scoreRow(prev) || (scoreRow(cand) === scoreRow(prev) && String(cand.Arrival_Time || '') > String(prev.Arrival_Time || ''))) {
-          bestByPt[cand.Patient_ID] = cand;
+      var settledPt = {};
+      for (var sr = 0; sr < rows.length; sr++) {
+        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
+          settledPt[rows[sr].Patient_ID] = true;
         }
       }
-      var dedupRows = [], emittedPt = {};
-      for (var bq = 0; bq < rows.length; bq++) {
-        var pidB = rows[bq].Patient_ID;
-        if (!emittedPt[pidB] && bestByPt[pidB] === rows[bq]) {
-          emittedPt[pidB] = true;
-          dedupRows.push(rows[bq]);
+      var seenPending = {};
+      rows = rows.filter(function (row) {
+        if (row.Attendance_Status === 'Pending') {
+          if (settledPt[row.Patient_ID]) return false;
+          if (seenPending[row.Patient_ID]) return false;
+          seenPending[row.Patient_ID] = true;
         }
-      }
-      rows = dedupRows;
+        return true;
+      });
     }
 
     rows.sort(function (a, b) {
@@ -3192,10 +3184,11 @@ var Store = (function () {
     var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
     var pending = rows.filter(function (r) { return r.Attendance_Status === 'Pending'; });
     var walkIns = rows.filter(function (r) { return r.Is_Walk_In; });
-    var newMap = {}, existMap = {};
+    var newVisitRows = 0, existingVisitRows = 0, uniquePresentMap = {};
     for (var pr = 0; pr < present.length; pr++) {
-      if (present[pr].Visit_Type === 'New') newMap[present[pr].Patient_ID] = true;
-      else if (!newMap[present[pr].Patient_ID]) existMap[present[pr].Patient_ID] = true;
+      uniquePresentMap[present[pr].Patient_ID] = true;
+      if (present[pr].Visit_Type === 'New') newVisitRows++;
+      else existingVisitRows++;
     }
 
     return {
@@ -3203,7 +3196,8 @@ var Store = (function () {
       summary: {
         totalScheduled: rows.length, present: present.length, absent: absent.length,
         pending: pending.length, walkIns: walkIns.length,
-        newPatientsPresent: Object.keys(newMap).length, existingPatientsPresent: Object.keys(existMap).length
+        newPatientsPresent: newVisitRows, existingPatientsPresent: existingVisitRows,
+        uniquePatientsPresent: Object.keys(uniquePresentMap).length
       },
       rows: rows
     };
@@ -3488,7 +3482,7 @@ var Store = (function () {
       todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
-      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 12)
+      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 30)
     };
   }
 
@@ -6330,7 +6324,7 @@ var App = (function () {
             '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.esc(r.Phone_Number) : '') + '</div></td>' +
             '<td>' + UI.statusBadge(r.Attendance_Status) + '</td>' +
             '<td>' + UI.statusBadge(r.Visit_Type) + '</td>' +
-            '<td>' + UI.esc(r.Payment_Badge) + '</td>' +
+            '<td>' + UI.statusBadge(r.Payment_Badge) + (r.Today_Paid_Amount > 0 ? '<div class="help-text mono" style="color:var(--success);font-weight:700;">' + UI.money(r.Today_Paid_Amount) + '</div>' : '') + '</td>' +
             '<td><button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Manage</button></td>' +
           '</tr>';
         }).join('') +
@@ -7357,6 +7351,7 @@ var App = (function () {
             '<td><div>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</div>' +
               '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
+              (r.Today_Paid_Amount > 0 ? '<div class="help-text mono" style="color:var(--success);font-weight:700;">Paid: ' + UI.money(r.Today_Paid_Amount) + '</div>' : '') +
               ((r.Payment_Badge && (r.Payment_Badge.indexOf('Unpaid') === 0 || r.Payment_Badge.indexOf('Partially Paid') === 0))
                 ? '<div style="margin-top:4px;"><span class="due-date-pill mono">Due: ' + UI.esc(UI.date(board.date)) + '</span></div>'
                 : '') +
@@ -7394,6 +7389,7 @@ var App = (function () {
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;">' +
               '<span>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</span>' +
               UI.statusBadge(r.Payment_Badge) +
+              (r.Today_Paid_Amount > 0 ? '<span class="mono" style="color:var(--success);font-weight:700;">' + UI.money(r.Today_Paid_Amount) + '</span>' : '') +
               (r.Arrival_Time ? '<span class="help-text mono">• ' + UI.esc(r.Arrival_Time.slice(0, 5)) + '</span>' : '') +
             '</div>' +
             ((r.Payment_Badge && (r.Payment_Badge.indexOf('Unpaid') === 0 || r.Payment_Badge.indexOf('Partially Paid') === 0))
@@ -10550,7 +10546,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhqmv9g","builtAt":"2026-12-10T15:54:49.156Z","parentCommit":"1ccc712ad9d7cd8891329311231416a76d66eb46","parentShort":"1ccc712"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhr4g9g","builtAt":"2026-12-10T16:08:29.524Z","parentCommit":"36dc2fcb7ce4902ee9244207da4304910027e33d","parentShort":"36dc2fc"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
