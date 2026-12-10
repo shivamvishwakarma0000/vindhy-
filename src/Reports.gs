@@ -143,10 +143,15 @@ var ReportsService = (function () {
       } else if (tx.Transaction_Type === 'Refund') {
         refundsPaise += amtP;
       }
+      var txTime = String(tx.Created_At || '').split(' ')[1] || '';
       dayTransactions.push({
         Transaction_ID: tx.Transaction_ID,
         Patient_ID: tx.Patient_ID,
         Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Phone_Number: pt.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date || date,
+        Transaction_Time: txTime,
+        Created_At: tx.Created_At || '',
         Transaction_Type: tx.Transaction_Type,
         Amount: Validation.roundMoney(tx.Amount),
         Payment_Mode: tx.Payment_Mode,
@@ -256,14 +261,27 @@ var ReportsService = (function () {
     var uniquePresentPatients = {};
     var newPatientsInPeriod = {};
     var existingPatientsInPeriod = {};
+    var attendanceLog = [];
 
     for (var a = 0; a < attendance.length; a++) {
       var att = attendance[a];
       if (att.Visit_Date < range.startDate || att.Visit_Date > range.endDate) continue;
+      var ptObj = ptMap[att.Patient_ID] || {};
+      attendanceLog.push({
+        Attendance_ID: att.Attendance_ID,
+        Patient_ID: att.Patient_ID,
+        Patient_Name: ptObj.Patient_Name || att.Patient_ID,
+        Phone_Number: ptObj.Phone_Number || '',
+        Visit_Date: att.Visit_Date,
+        Arrival_Time: att.Arrival_Time || (String(att.Created_At || '').split(' ')[1] || ''),
+        Attendance_Status: att.Attendance_Status,
+        Visit_Type: att.Visit_Type || (ptObj.First_Visit_Date && att.Visit_Date > ptObj.First_Visit_Date ? 'Existing' : 'New'),
+        Session_Number: att.Session_Number || '',
+        Session_Notes: att.Session_Notes || ''
+      });
       if (att.Attendance_Status === 'Present') {
         totalPresent++;
         uniquePresentPatients[att.Patient_ID] = true;
-        var ptObj = ptMap[att.Patient_ID];
         if (att.Visit_Type === 'New' || (ptObj && ptObj.First_Visit_Date >= range.startDate && ptObj.First_Visit_Date <= range.endDate)) {
           newPatientsInPeriod[att.Patient_ID] = true;
         } else {
@@ -273,6 +291,10 @@ var ReportsService = (function () {
         totalAbsent++;
       }
     }
+    attendanceLog.sort(function (x, y) {
+      if (x.Visit_Date !== y.Visit_Date) return x.Visit_Date < y.Visit_Date ? -1 : 1;
+      return (x.Arrival_Time || '') < (y.Arrival_Time || '') ? -1 : 1;
+    });
 
     // Ensure no patient is counted in both new and existing
     for (var nid in newPatientsInPeriod) {
@@ -291,26 +313,50 @@ var ReportsService = (function () {
     var advanceDepositsPaise = 0;
     var refundsPaise = 0;
     var modePaise = {};
+    var modeCounts = {};
+    var periodTransactions = [];
 
     for (var p = 0; p < payments.length; p++) {
       var tx = payments[p];
       if (tx.Correction_Status === 'Voided') continue;
       if (tx.Transaction_Date < range.startDate || tx.Transaction_Date > range.endDate) continue;
       var amtP = Validation.toPaise(tx.Amount);
+      var ptPay = ptMap[tx.Patient_ID] || {};
+      var txMode = tx.Payment_Mode || 'Other';
       if (tx.Transaction_Type === 'Payment') {
         directPaymentsPaise += amtP;
-        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+        modePaise[txMode] = (modePaise[txMode] || 0) + amtP;
+        modeCounts[txMode] = (modeCounts[txMode] || 0) + 1;
       } else if (tx.Transaction_Type === 'Advance Deposit') {
         advanceDepositsPaise += amtP;
-        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+        modePaise[txMode] = (modePaise[txMode] || 0) + amtP;
+        modeCounts[txMode] = (modeCounts[txMode] || 0) + 1;
       } else if (tx.Transaction_Type === 'Refund') {
         refundsPaise += amtP;
       }
+      periodTransactions.push({
+        Transaction_ID: tx.Transaction_ID,
+        Patient_ID: tx.Patient_ID,
+        Patient_Name: ptPay.Patient_Name || tx.Patient_ID,
+        Phone_Number: ptPay.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date,
+        Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Created_At: tx.Created_At || '',
+        Transaction_Type: tx.Transaction_Type,
+        Payment_Mode: txMode,
+        Amount: Validation.roundMoney(tx.Amount),
+        Notes: tx.Notes || ''
+      });
     }
+    periodTransactions.sort(function (x, y) {
+      if (x.Transaction_Date !== y.Transaction_Date) return x.Transaction_Date < y.Transaction_Date ? -1 : 1;
+      return (x.Transaction_Time || '') < (y.Transaction_Time || '') ? -1 : 1;
+    });
 
     var chargesGeneratedPaise = 0;
     var periodReceivablesPaise = 0;
     var totalClinicOutstandingPaise = 0;
+    var periodDuesCharges = [];
 
     for (var c = 0; c < charges.length; c++) {
       var ch = charges[c];
@@ -319,6 +365,21 @@ var ReportsService = (function () {
       if (ch.Charge_Date >= range.startDate && ch.Charge_Date <= range.endDate) {
         chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
         periodReceivablesPaise += Validation.toPaise(ch.Remaining_Due);
+        if (Validation.toPaise(ch.Remaining_Due) > 0) {
+          var ptCh = ptMap[ch.Patient_ID] || {};
+          periodDuesCharges.push({
+            Charge_ID: ch.Charge_ID,
+            Patient_ID: ch.Patient_ID,
+            Patient_Name: ptCh.Patient_Name || ch.Patient_ID,
+            Phone_Number: ptCh.Phone_Number || '',
+            Charge_Date: ch.Charge_Date,
+            Description: ch.Description || ch.Charge_Type,
+            Net_Amount: Validation.roundMoney(ch.Net_Amount),
+            Amount_Paid: Validation.roundMoney(ch.Amount_Paid),
+            Remaining_Due: Validation.roundMoney(ch.Remaining_Due),
+            Charge_Status: ch.Charge_Status
+          });
+        }
       }
     }
 
@@ -359,14 +420,18 @@ var ReportsService = (function () {
         refunds: Validation.fromPaise(refundsPaise),
         cashCollection: modeBreakdown.Cash || 0,
         upiCollection: modeBreakdown.UPI || 0,
-        paymentModesBreakdown: modeBreakdown
+        paymentModesBreakdown: modeBreakdown,
+        modeCounts: modeCounts
       },
       treatmentStatus: {
         completedTreatmentCount: completedTreatmentPatients.length,
         activePatientsCount: activePatientsList.length,
         completedPatients: completedTreatmentPatients,
         activePatients: activePatientsList
-      }
+      },
+      attendanceLog: attendanceLog,
+      transactions: periodTransactions,
+      duesCharges: periodDuesCharges
     };
   }
 

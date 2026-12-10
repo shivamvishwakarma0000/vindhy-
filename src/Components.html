@@ -87,8 +87,7 @@ var UI = (function () {
     );
   }
 
-  function downloadTextFile(filename, content, mimeType) {
-    var blob = new Blob([content], { type: mimeType || 'text/csv;charset=utf-8;' });
+  function downloadBlob(filename, blob) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -96,7 +95,11 @@ var UI = (function () {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function downloadTextFile(filename, content, mimeType) {
+    downloadBlob(filename, new Blob([content], { type: mimeType || 'text/csv;charset=utf-8;' }));
   }
 
   function generateIdempotencyKey(prefix) {
@@ -120,6 +123,7 @@ var UI = (function () {
     phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,
+    downloadBlob: downloadBlob,
     downloadTextFile: downloadTextFile,
     generateIdempotencyKey: generateIdempotencyKey,
     refreshIcons: refreshIcons
@@ -1114,7 +1118,10 @@ var Store = (function () {
       var pt = _byPt.ptMap[tx.Patient_ID] || {};
       return {
         Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
-        Transaction_Date: tx.Transaction_Date, Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
+        Phone_Number: pt.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Created_At: tx.Created_At || '',
+        Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
         Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
       };
     });
@@ -1124,7 +1131,10 @@ var Store = (function () {
       var pt = _byPt.ptMap[tx.Patient_ID] || {};
       return {
         Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
-        Transaction_Date: tx.Transaction_Date, Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
+        Phone_Number: pt.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Created_At: tx.Created_At || '',
+        Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
         Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
       };
     });
@@ -1186,24 +1196,58 @@ var Store = (function () {
     if (!_snap) return null;
     var date = dateStr || _snap.today;
     var board = getDailyAttendanceBoard(date);
-    var chgP = 0, newDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {};
+    var chgP = 0, newDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
+    var dayCharges = [], duesCharges = [], dayTx = [];
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status !== 'Cancelled' && ch.Charge_Date === date) {
         chgP += toPaise(ch.Net_Amount);
         newDuesP += toPaise(ch.Remaining_Due);
+        dayCharges.push(ch);
+        if (toPaise(ch.Remaining_Due) > 0) {
+          var ptC = _byPt.ptMap[ch.Patient_ID] || {};
+          duesCharges.push({
+            Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
+            Patient_Name: ptC.Patient_Name || ch.Patient_ID, Phone_Number: ptC.Phone_Number || '',
+            Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
+            Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
+            Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
+          });
+        }
       }
     }
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
       if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
       var amtP = toPaise(tx.Amount);
-      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+      var ptT = _byPt.ptMap[tx.Patient_ID] || {};
+      var modeKey = tx.Payment_Mode || 'Other';
+      if (tx.Transaction_Type === 'Payment') {
+        directP += amtP;
+        modeP[modeKey] = (modeP[modeKey] || 0) + amtP;
+        modeCnt[modeKey] = (modeCnt[modeKey] || 0) + 1;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advP += amtP;
+        modeP[modeKey] = (modeP[modeKey] || 0) + amtP;
+        modeCnt[modeKey] = (modeCnt[modeKey] || 0) + 1;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refP += amtP;
+      }
+      dayTx.push({
+        Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID,
+        Patient_Name: ptT.Patient_Name || tx.Patient_ID, Phone_Number: ptT.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Created_At: tx.Created_At || '', Transaction_Type: tx.Transaction_Type,
+        Payment_Mode: modeKey, Amount: roundMoney(tx.Amount), Notes: tx.Notes || ''
+      });
     }
-    var modes = {};
-    for (var m = 0; m < PAYMENT_MODES.length; m++) modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
+    dayTx.sort(function (a, b) { return (a.Transaction_Time || '') < (b.Transaction_Time || '') ? -1 : 1; });
+
+    var modes = {}, modeCounts = {};
+    for (var m = 0; m < PAYMENT_MODES.length; m++) {
+      modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
+      modeCounts[PAYMENT_MODES[m]] = modeCnt[PAYMENT_MODES[m]] || 0;
+    }
     return {
       date: date,
       counts: {
@@ -1212,11 +1256,16 @@ var Store = (function () {
       },
       financials: {
         totalCollected: fromPaise(directP + advP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
-        refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP), paymentModesBreakdown: modes
+        refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP),
+        paymentModesBreakdown: modes, modeCounts: modeCounts
       },
       presentPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Present'; }),
       absentPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Absent'; }),
-      pendingPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Pending'; })
+      pendingPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Pending'; }),
+      attendanceLog: board.rows.slice(),
+      transactions: dayTx,
+      charges: dayCharges,
+      duesCharges: duesCharges
     };
   }
 
@@ -1239,39 +1288,92 @@ var Store = (function () {
       else if (pt.Patient_Status === 'Active') active.push(pt);
     }
 
-    var totalPresent = 0, totalAbsent = 0, uniq = {}, newPts = {}, existPts = {};
+    var totalPresent = 0, totalAbsent = 0, uniq = {}, newPts = {}, existPts = {}, attendanceLog = [];
     for (var a = 0; a < _snap.attendance.length; a++) {
       var att = _snap.attendance[a];
       if (att.Visit_Date < start || att.Visit_Date > end) continue;
+      var ptObj = _byPt.ptMap[att.Patient_ID] || {};
+      attendanceLog.push({
+        Attendance_ID: att.Attendance_ID, Patient_ID: att.Patient_ID,
+        Patient_Name: ptObj.Patient_Name || att.Patient_ID, Phone_Number: ptObj.Phone_Number || '',
+        Visit_Date: att.Visit_Date, Arrival_Time: att.Arrival_Time || (String(att.Created_At || '').split(' ')[1] || ''),
+        Attendance_Status: att.Attendance_Status,
+        Visit_Type: att.Visit_Type || (ptObj.First_Visit_Date && att.Visit_Date > ptObj.First_Visit_Date ? 'Existing' : 'New'),
+        Session_Number: att.Session_Number || '', Session_Notes: att.Session_Notes || ''
+      });
       if (att.Attendance_Status === 'Present') {
         totalPresent++; uniq[att.Patient_ID] = true;
-        var ptObj = _byPt.ptMap[att.Patient_ID];
         if (att.Visit_Type === 'New' || (ptObj && ptObj.First_Visit_Date >= start && ptObj.First_Visit_Date <= end)) newPts[att.Patient_ID] = true;
         else existPts[att.Patient_ID] = true;
       } else if (att.Attendance_Status === 'Absent') totalAbsent++;
     }
+    attendanceLog.sort(function (x, y) {
+      if (x.Visit_Date !== y.Visit_Date) return x.Visit_Date < y.Visit_Date ? -1 : 1;
+      return (x.Arrival_Time || '') < (y.Arrival_Time || '') ? -1 : 1;
+    });
     for (var nid in newPts) if (newPts.hasOwnProperty(nid)) delete existPts[nid];
 
-    var directP = 0, advP = 0, refP = 0, modeP = {};
+    var directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {}, periodTx = [];
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
       if (tx.Correction_Status === 'Voided' || tx.Transaction_Date < start || tx.Transaction_Date > end) continue;
       var amtP = toPaise(tx.Amount);
-      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+      var ptPay = _byPt.ptMap[tx.Patient_ID] || {};
+      var txM = tx.Payment_Mode || 'Other';
+      if (tx.Transaction_Type === 'Payment') {
+        directP += amtP;
+        modeP[txM] = (modeP[txM] || 0) + amtP;
+        modeCnt[txM] = (modeCnt[txM] || 0) + 1;
+      } else if (tx.Transaction_Type === 'Advance Deposit') {
+        advP += amtP;
+        modeP[txM] = (modeP[txM] || 0) + amtP;
+        modeCnt[txM] = (modeCnt[txM] || 0) + 1;
+      } else if (tx.Transaction_Type === 'Refund') {
+        refP += amtP;
+      }
+      periodTx.push({
+        Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID,
+        Patient_Name: ptPay.Patient_Name || tx.Patient_ID, Phone_Number: ptPay.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Created_At: tx.Created_At || '', Transaction_Type: tx.Transaction_Type,
+        Payment_Mode: txM, Amount: roundMoney(tx.Amount), Notes: tx.Notes || ''
+      });
     }
-    var chgP = 0, perRecP = 0, totRecP = 0, advUtilP = 0;
+    periodTx.sort(function (x, y) {
+      if (x.Transaction_Date !== y.Transaction_Date) return x.Transaction_Date < y.Transaction_Date ? -1 : 1;
+      return (x.Transaction_Time || '') < (y.Transaction_Time || '') ? -1 : 1;
+    });
+
+    var chgP = 0, perRecP = 0, totRecP = 0, advUtilP = 0, periodDuesCharges = [];
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
       totRecP += toPaise(ch.Remaining_Due);
-      if (ch.Charge_Date >= start && ch.Charge_Date <= end) { chgP += toPaise(ch.Net_Amount); perRecP += toPaise(ch.Remaining_Due); }
+      if (ch.Charge_Date >= start && ch.Charge_Date <= end) {
+        chgP += toPaise(ch.Net_Amount);
+        perRecP += toPaise(ch.Remaining_Due);
+        if (toPaise(ch.Remaining_Due) > 0) {
+          var ptC2 = _byPt.ptMap[ch.Patient_ID] || {};
+          periodDuesCharges.push({
+            Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
+            Patient_Name: ptC2.Patient_Name || ch.Patient_ID, Phone_Number: ptC2.Phone_Number || '',
+            Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
+            Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
+            Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
+          });
+        }
+      }
     }
     for (var al = 0; al < _snap.allocations.length; al++) {
       var alloc = _snap.allocations[al];
       var ad = String(alloc.Created_At || '').substring(0, 10);
       if (alloc.Source_Type === 'Advance Credit' && ad >= start && ad <= end) advUtilP += toPaise(alloc.Amount);
+    }
+
+    var modesM = {}, modeCountsM = {};
+    for (var mm = 0; mm < PAYMENT_MODES.length; mm++) {
+      modesM[PAYMENT_MODES[mm]] = fromPaise(modeP[PAYMENT_MODES[mm]] || 0);
+      modeCountsM[PAYMENT_MODES[mm]] = modeCnt[PAYMENT_MODES[mm]] || 0;
     }
 
     return {
@@ -1286,9 +1388,13 @@ var Store = (function () {
         advanceDeposits: fromPaise(advP), advanceUtilized: fromPaise(advUtilP),
         chargesGenerated: fromPaise(chgP), outstandingReceivablesInPeriod: fromPaise(perRecP),
         totalClinicOutstandingDues: fromPaise(totRecP), refunds: fromPaise(refP),
-        cashCollection: fromPaise(modeP.Cash || 0), upiCollection: fromPaise(modeP.UPI || 0)
+        cashCollection: fromPaise(modeP.Cash || 0), upiCollection: fromPaise(modeP.UPI || 0),
+        paymentModesBreakdown: modesM, modeCounts: modeCountsM
       },
-      treatmentStatus: { completedTreatmentCount: completed.length, activePatientsCount: active.length, completedPatients: completed, activePatients: active }
+      treatmentStatus: { completedTreatmentCount: completed.length, activePatientsCount: active.length, completedPatients: completed, activePatients: active },
+      attendanceLog: attendanceLog,
+      transactions: periodTx,
+      duesCharges: periodDuesCharges
     };
   }
 
@@ -1955,6 +2061,393 @@ var ClinicAI = (function () {
     answer: answer,
     analyzePatient: analyzePatient,
     buildPromptContext: buildPromptContext
+  };
+})();
+
+/**
+ * Zero-dependency Multi-Page PDF 1.4 Generator for Clinic Reports.
+ * Page 1 shows essential clinic highlights & whole collection summary;
+ * Page 2+ contains complete detailed patient visits and transactions with timestamps.
+ */
+var PDFReport = (function () {
+  var PW = 595.28;
+  var PH = 841.89;
+  var ML = 34;
+  var MR = 34;
+  var CW = PW - ML - MR;
+  var TOP_Y = PH - 34;
+  var BOT_Y = 50;
+
+  function safeAscii(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/₹/g, 'Rs. ')
+      .replace(/[•·]/g, ' | ')
+      .replace(/[—–]/g, '-')
+      .replace(/✓/g, '[OK]')
+      .replace(/✗/g, '[X]')
+      .replace(/→/g, '->')
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[^\x20-\x7E]/g, ' ');
+  }
+
+  function escPdf(s) {
+    return safeAscii(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+
+  function fitStr(s, maxW, fontSize, bold) {
+    var str = safeAscii(s);
+    var cw = fontSize * (bold ? 0.55 : 0.49);
+    var maxChars = Math.max(2, Math.floor(maxW / cw));
+    if (str.length <= maxChars) return str;
+    return str.slice(0, Math.max(1, maxChars - 2)) + '..';
+  }
+
+  function rsMoney(v) {
+    var num = Number(v || 0);
+    if (!isFinite(num)) num = 0;
+    return 'Rs. ' + num.toLocaleString('en-IN', { minimumFractionDigits: num % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+  }
+
+  function ddmmyyyy(v) {
+    return (typeof UI !== 'undefined' && UI.date) ? UI.date(v) : String(v || '');
+  }
+
+  function createDoc() {
+    var pages = [[]];
+    var y = TOP_Y;
+    function cur() { return pages[pages.length - 1]; }
+    function newPage() {
+      pages.push([]);
+      y = TOP_Y;
+    }
+    function ensureSpace(needH, onNewPage) {
+      if (y - needH < BOT_Y) {
+        newPage();
+        if (onNewPage) onNewPage();
+      }
+    }
+    function fillRect(x, yTop, w, h, rgb) {
+      cur().push(rgb[0].toFixed(3) + ' ' + rgb[1].toFixed(3) + ' ' + rgb[2].toFixed(3) + ' rg ' +
+        x.toFixed(2) + ' ' + (yTop - h).toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f');
+    }
+    function strokeRect(x, yTop, w, h, rgb, lw) {
+      cur().push((lw || 0.6).toFixed(2) + ' w ' + rgb[0].toFixed(3) + ' ' + rgb[1].toFixed(3) + ' ' + rgb[2].toFixed(3) + ' RG ' +
+        x.toFixed(2) + ' ' + (yTop - h).toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re S');
+    }
+    function drawLine(x1, y1, x2, y2, rgb, lw) {
+      cur().push((lw || 0.5).toFixed(2) + ' w ' + rgb[0].toFixed(3) + ' ' + rgb[1].toFixed(3) + ' ' + rgb[2].toFixed(3) + ' RG ' +
+        x1.toFixed(2) + ' ' + y1.toFixed(2) + ' m ' + x2.toFixed(2) + ' ' + y2.toFixed(2) + ' l S');
+    }
+    function drawText(txt, x, yBase, size, bold, rgb, alignRightW) {
+      var font = bold ? 'F2' : 'F1';
+      var clean = safeAscii(txt);
+      var tx = x;
+      if (alignRightW) {
+        var estW = clean.length * size * (bold ? 0.54 : 0.48);
+        tx = x + Math.max(0, alignRightW - estW);
+      }
+      var c = rgb || [0.09, 0.17, 0.23];
+      cur().push('BT /' + font + ' ' + size.toFixed(1) + ' Tf ' +
+        c[0].toFixed(3) + ' ' + c[1].toFixed(3) + ' ' + c[2].toFixed(3) + ' rg 1 0 0 1 ' +
+        tx.toFixed(2) + ' ' + yBase.toFixed(2) + ' Tm (' + escPdf(clean) + ') Tj ET');
+    }
+    function sectionTitle(title, sub) {
+      ensureSpace(34);
+      fillRect(ML, y, 4, 15, [0.086, 0.549, 0.537]);
+      drawText(title, ML + 10, y - 12, 11.5, true, [0.078, 0.169, 0.271]);
+      if (sub) {
+        drawText(sub, ML + 10, y - 22, 8, false, [0.44, 0.50, 0.59]);
+        y -= 28;
+      } else {
+        y -= 20;
+      }
+    }
+    function drawTable(cols, rows, opts) {
+      var rowH = (opts && opts.rowH) || 17;
+      var hdrH = 19;
+      function renderHeader() {
+        fillRect(ML, y, CW, hdrH, [0.078, 0.169, 0.271]);
+        var cx = ML;
+        for (var i = 0; i < cols.length; i++) {
+          var lbl = fitStr(cols[i].label, cols[i].w - 8, 8, true);
+          drawText(lbl, cx + 4, y - 13, 8, true, [1, 1, 1], cols[i].align === 'right' ? cols[i].w - 8 : 0);
+          cx += cols[i].w;
+        }
+        y -= hdrH;
+      }
+      ensureSpace(hdrH + rowH);
+      renderHeader();
+      if (!rows || rows.length === 0) {
+        fillRect(ML, y, CW, 22, [0.97, 0.98, 0.99]);
+        strokeRect(ML, y, CW, 22, [0.89, 0.91, 0.94], 0.5);
+        drawText((opts && opts.emptyText) || 'No records in this period.', ML + 8, y - 14, 8.5, false, [0.44, 0.50, 0.59]);
+        y -= 28;
+        return;
+      }
+      for (var r = 0; r < rows.length; r++) {
+        ensureSpace(rowH, function () { renderHeader(); });
+        var rowObj = rows[r];
+        var isAlt = r % 2 === 1;
+        var isTotal = rowObj && rowObj._isTotal;
+        if (isTotal) fillRect(ML, y, CW, rowH, [0.91, 0.96, 0.96]);
+        else if (isAlt) fillRect(ML, y, CW, rowH, [0.975, 0.985, 0.995]);
+        else fillRect(ML, y, CW, rowH, [1, 1, 1]);
+        drawLine(ML, y - rowH, PW - MR, y - rowH, [0.90, 0.92, 0.94], 0.4);
+        var cx = ML;
+        for (var c = 0; c < cols.length; c++) {
+          var col = cols[c];
+          var val = isTotal ? rowObj[col.key] : (Array.isArray(rowObj) ? rowObj[c] : rowObj[col.key]);
+          var fitted = fitStr(val === undefined || val === null ? '' : val, col.w - 8, 8, isTotal || col.bold);
+          var txtColor = (col.colorFn && !isTotal) ? col.colorFn(val, rowObj) : (isTotal ? [0.078, 0.169, 0.271] : [0.09, 0.17, 0.23]);
+          drawText(fitted, cx + 4, y - 12, 8, isTotal || col.bold, txtColor, col.align === 'right' ? col.w - 8 : 0);
+          cx += col.w;
+        }
+        y -= rowH;
+      }
+      y -= 10;
+    }
+
+    function finalizeBytes(clinicTitle) {
+      var total = pages.length;
+      for (var p = 0; p < total; p++) {
+        pages[p].push('0.6 w 0.85 0.88 0.91 RG ' + ML + ' 38 m ' + (PW - MR) + ' 38 l S');
+        pages[p].push('BT /F1 8 Tf 0.44 0.50 0.59 rg 1 0 0 1 ' + ML + ' 26 Tm (' + escPdf(clinicTitle + ' | Generated by Vindhy Clinic Portal') + ') Tj ET');
+        var pgLbl = 'Page ' + (p + 1) + ' of ' + total;
+        var pgX = PW - MR - (pgLbl.length * 4.1);
+        pages[p].push('BT /F2 8 Tf 0.08 0.17 0.27 rg 1 0 0 1 ' + pgX.toFixed(2) + ' 26 Tm (' + escPdf(pgLbl) + ') Tj ET');
+      }
+
+      var objs = [];
+      objs.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+      var kids = [];
+      for (var pi = 0; pi < total; pi++) kids.push((5 + pi * 2) + ' 0 R');
+      objs.push('2 0 obj\n<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + total + ' >>\nendobj\n');
+      objs.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+      objs.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+      for (var pj = 0; pj < total; pj++) {
+        var pageObjId = 5 + pj * 2;
+        var contObjId = 6 + pj * 2;
+        var streamBody = pages[pj].join('\n');
+        objs.push(pageObjId + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW.toFixed(2) + ' ' + PH.toFixed(2) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + contObjId + ' 0 R >>\nendobj\n');
+        objs.push(contObjId + ' 0 obj\n<< /Length ' + streamBody.length + ' >>\nstream\n' + streamBody + '\nendstream\nendobj\n');
+      }
+
+      var header = '%PDF-1.4\n';
+      var out = header;
+      var offsets = [0];
+      for (var k = 0; k < objs.length; k++) {
+        offsets.push(out.length);
+        out += objs[k];
+      }
+      var xrefPos = out.length;
+      out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \r\n';
+      for (var o = 1; o < offsets.length; o++) {
+        out += String(offsets[o]).padStart(10, '0') + ' 00000 n \r\n';
+      }
+      out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF';
+
+      var bytes = new Uint8Array(out.length);
+      for (var bi = 0; bi < out.length; bi++) {
+        bytes[bi] = out.charCodeAt(bi) & 0xff;
+      }
+      return { bytes: bytes, pageCount: total };
+    }
+
+    return {
+      newPage: newPage, ensureSpace: ensureSpace, fillRect: fillRect, strokeRect: strokeRect,
+      drawLine: drawLine, drawText: drawText, sectionTitle: sectionTitle, drawTable: drawTable,
+      getY: function () { return y; }, setY: function (v) { y = v; }, finalizeBytes: finalizeBytes
+    };
+  }
+
+  function buildClinicReportPdf(model) {
+    var doc = createDoc();
+    var clinicName = (model && model.clinicName) || 'VINDHY PHYSIOTHERAPY AND REHAB CENTER';
+    var clinicTag = (model && model.clinicTagline) || 'MOVE BETTER . FEEL BETTER . LIVE BETTER';
+    var now = new Date();
+    var genStamp = ddmmyyyy(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')) +
+      ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+
+    // PAGE 1: Header Banner + Essential Clinic Data + Whole Collection Summary
+    var y = doc.getY();
+    doc.fillRect(ML, y, CW, 62, [0.078, 0.169, 0.271]);
+    doc.fillRect(ML, y - 62, CW, 4, [0.086, 0.549, 0.537]);
+    doc.drawText(clinicName, ML + 12, y - 19, 13, true, [1, 1, 1]);
+    doc.drawText(clinicTag, ML + 12, y - 31, 7.5, false, [0.76, 0.89, 0.91]);
+    doc.drawText(model.title || 'Clinic Report', ML + 12, y - 47, 11.5, true, [0.68, 0.96, 0.93]);
+    doc.drawText('Period: ' + (model.periodLabel || ''), ML + 290, y - 45, 8.5, true, [1, 1, 1], CW - 302);
+    doc.drawText('Generated: ' + genStamp, ML + 290, y - 55, 7.5, false, [0.80, 0.88, 0.93], CW - 302);
+    doc.setY(y - 78);
+
+    doc.sectionTitle('1. Essential Clinic & Collection Summary (Page 1 Overview)', 'All key collection, attendance, charges and dues figures at a glance');
+    var kpis = model.kpis || [];
+    var cardGap = 8;
+    var cardW = (CW - cardGap) / 2;
+    var cardH = 48;
+    for (var ki = 0; ki < kpis.length; ki += 2) {
+      var rowTop = doc.getY();
+      for (var kj = 0; kj < 2 && (ki + kj) < kpis.length; kj++) {
+        var k = kpis[ki + kj];
+        var cx = ML + kj * (cardW + cardGap);
+        var acc = k.accent || [0.086, 0.549, 0.537];
+        doc.fillRect(cx, rowTop, cardW, cardH, [0.97, 0.99, 0.99]);
+        doc.strokeRect(cx, rowTop, cardW, cardH, [0.84, 0.89, 0.93], 0.6);
+        doc.fillRect(cx, rowTop, 4, cardH, acc);
+        doc.drawText(fitStr(k.label, cardW - 18, 8, true), cx + 10, rowTop - 13, 8, true, [0.40, 0.47, 0.55]);
+        doc.drawText(fitStr(k.value, cardW - 18, 13.5, true), cx + 10, rowTop - 29, 13.5, true, acc);
+        doc.drawText(fitStr(k.sub || '', cardW - 18, 7.5, false), cx + 10, rowTop - 41, 7.5, false, [0.35, 0.42, 0.50]);
+      }
+      doc.setY(rowTop - cardH - 8);
+    }
+    doc.setY(doc.getY() - 4);
+
+    // Whole Collection Breakdown Table on Page 1
+    doc.sectionTitle('2. Whole Collection Breakdown by Payment Mode', 'Direct payments + Advance deposits received in this period');
+    var modes = model.modes || [];
+    var totalCollected = Number(model.totalCollected || 0);
+    var modeRows = modes.map(function (m) {
+      var pct = totalCollected > 0 ? Math.round((Number(m.amount || 0) / totalCollected) * 100) : 0;
+      return {
+        mode: m.mode,
+        txCount: m.txCount !== undefined ? String(m.txCount) : '-',
+        amount: rsMoney(m.amount || 0),
+        share: pct + '%'
+      };
+    });
+    modeRows.push({
+      _isTotal: true,
+      mode: 'TOTAL COLLECTION (Gross Inflow)',
+      txCount: model.totalModeTx !== undefined ? String(model.totalModeTx) : '-',
+      amount: rsMoney(totalCollected),
+      share: totalCollected > 0 ? '100%' : '0%'
+    });
+    doc.drawTable([
+      { label: 'Payment Mode', key: 'mode', w: 230, bold: true },
+      { label: 'Transactions', key: 'txCount', w: 90, align: 'right' },
+      { label: 'Collected Amount', key: 'amount', w: 135, align: 'right', bold: true, colorFn: function () { return [0.086, 0.525, 0.357]; } },
+      { label: 'Share (%)', key: 'share', w: CW - 455, align: 'right' }
+    ], modeRows, { rowH: 17 });
+
+    // Key Summary Points on Page 1
+    var highlights = model.highlights || [];
+    if (highlights.length > 0) {
+      doc.sectionTitle('3. Key Financial & Clinic Metrics');
+      doc.drawTable([
+        { label: 'Metric / Highlight', key: 'label', w: 340, bold: false },
+        { label: 'Value', key: 'value', w: CW - 340, align: 'right', bold: true }
+      ], highlights, { rowH: 16 });
+    }
+
+    var duesRows = model.duesRows || [];
+    if (duesRows.length > 0 && doc.getY() > 140) {
+      doc.sectionTitle('4. Pending Dues Summary (Top Receivables)');
+      doc.drawTable([
+        { label: 'Date', key: 'date', w: 68 },
+        { label: 'Patient Name & ID', key: 'patient', w: 185, bold: true },
+        { label: 'Phone', key: 'phone', w: 86 },
+        { label: 'Fee', key: 'fee', w: 90, align: 'right' },
+        { label: 'Pending Due', key: 'due', w: CW - 429, align: 'right', bold: true, colorFn: function () { return [0.80, 0.16, 0.16]; } }
+      ], duesRows.slice(0, 6).map(function (d) {
+        return {
+          date: ddmmyyyy(d.Charge_Date || d.date || ''),
+          patient: (d.Patient_Name || d.patientName || '') + ' (' + (d.Patient_ID || d.patientId || '') + ')',
+          phone: d.Phone_Number || d.phone || '-',
+          fee: rsMoney(d.Net_Amount || d.outstandingDues || 0),
+          due: rsMoney(d.Remaining_Due !== undefined ? d.Remaining_Due : (d.outstandingDues || 0))
+        };
+      }), { rowH: 16 });
+    }
+
+    // PAGE 2+: Full Scrollable Details (Patient Names, Attendance & Transactions with Time)
+    doc.newPage();
+    doc.sectionTitle('Detailed Patient Visits & Attendance Log (With Time)', 'Complete patient list with arrival time, visit type, attendance and payment status');
+    var visits = model.visits || [];
+    doc.drawTable([
+      { label: '#', key: 'idx', w: 22 },
+      { label: 'Date', key: 'date', w: 60 },
+      { label: 'Time', key: 'time', w: 48 },
+      { label: 'Patient Name (ID)', key: 'patient', w: 148, bold: true },
+      { label: 'Phone', key: 'phone', w: 72 },
+      { label: 'Type', key: 'type', w: 70 },
+      { label: 'Attendance & Fee', key: 'status', w: CW - 420 }
+    ], visits.map(function (v, idx) {
+      var stStr = (v.Attendance_Status || 'Present') + (v.Payment_Badge ? ' | ' + v.Payment_Badge : '');
+      return {
+        idx: String(idx + 1),
+        date: ddmmyyyy(v.Visit_Date || model.defaultDate || ''),
+        time: String(v.Arrival_Time || '-').slice(0, 8),
+        patient: (v.Patient_Name || v.Patient_ID || '') + ' (' + (v.Patient_ID || '') + ')',
+        phone: v.Phone_Number || '-',
+        type: (v.Visit_Type || '-') + (v.Session_Number ? ' #' + v.Session_Number : ''),
+        status: stStr
+      };
+    }), { rowH: 17, emptyText: 'No patient attendance entries found for this period.' });
+
+    doc.sectionTitle('Detailed Transactions Ledger (With Date & Time)', 'Every payment, advance deposit and refund with timestamp & mode');
+    var txs = model.transactions || [];
+    doc.drawTable([
+      { label: '#', key: 'idx', w: 22 },
+      { label: 'Date & Time', key: 'dtTime', w: 94 },
+      { label: 'Patient Name (ID)', key: 'patient', w: 138, bold: true },
+      { label: 'Type', key: 'type', w: 64 },
+      { label: 'Mode', key: 'mode', w: 56 },
+      { label: 'Amount', key: 'amount', w: 70, align: 'right', bold: true, colorFn: function () { return [0.086, 0.525, 0.357]; } },
+      { label: 'Txn ID / Notes', key: 'notes', w: CW - 444 }
+    ], txs.map(function (t, idx) {
+      var tm = t.Transaction_Time || (String(t.Created_At || '').split(' ')[1] || '');
+      var dtTm = ddmmyyyy(t.Transaction_Date || model.defaultDate || '') + (tm ? ' ' + tm.slice(0, 8) : '');
+      return {
+        idx: String(idx + 1),
+        dtTime: dtTm,
+        patient: (t.Patient_Name || t.Patient_ID || '') + ' (' + (t.Patient_ID || '') + ')',
+        type: t.Transaction_Type === 'Advance Deposit' ? 'Advance' : (t.Transaction_Type || 'Payment'),
+        mode: t.Payment_Mode || 'Cash',
+        amount: rsMoney(t.Amount || 0),
+        notes: (t.Transaction_ID ? t.Transaction_ID + ' ' : '') + (t.Notes || '')
+      };
+    }), { rowH: 17, emptyText: 'No financial transactions recorded in this period.' });
+
+    if (duesRows.length > 0) {
+      doc.sectionTitle('Complete Pending Dues Details');
+      doc.drawTable([
+        { label: '#', key: 'idx', w: 22 },
+        { label: 'Date', key: 'date', w: 62 },
+        { label: 'Patient Name (ID)', key: 'patient', w: 145, bold: true },
+        { label: 'Phone', key: 'phone', w: 74 },
+        { label: 'Description', key: 'desc', w: 118 },
+        { label: 'Fee', key: 'fee', w: 52, align: 'right' },
+        { label: 'Due', key: 'due', w: CW - 473, align: 'right', bold: true, colorFn: function () { return [0.80, 0.16, 0.16]; } }
+      ], duesRows.map(function (d, idx) {
+        return {
+          idx: String(idx + 1),
+          date: ddmmyyyy(d.Charge_Date || d.date || ''),
+          patient: (d.Patient_Name || d.patientName || '') + ' (' + (d.Patient_ID || d.patientId || '') + ')',
+          phone: d.Phone_Number || d.phone || '-',
+          desc: d.Description || d.Charge_Type || 'Outstanding Balance',
+          fee: rsMoney(d.Net_Amount || d.outstandingDues || 0),
+          due: rsMoney(d.Remaining_Due !== undefined ? d.Remaining_Due : (d.outstandingDues || 0))
+        };
+      }), { rowH: 17 });
+    }
+
+    return doc.finalizeBytes(clinicName);
+  }
+
+  function downloadClinicPdf(filename, model) {
+    var built = buildClinicReportPdf(model);
+    var safeName = String(filename || 'Vindhy_Clinic_Report.pdf').replace(/[^\w.\-]/g, '_');
+    if (safeName.slice(-4).toLowerCase() !== '.pdf') safeName += '.pdf';
+    if (typeof UI !== 'undefined' && UI.downloadBlob && typeof Blob !== 'undefined') {
+      UI.downloadBlob(safeName, new Blob([built.bytes], { type: 'application/pdf' }));
+    }
+    return { filename: safeName, pageCount: built.pageCount, byteLength: built.bytes.length, bytes: built.bytes };
+  }
+
+  return {
+    safeAscii: safeAscii,
+    buildClinicReportPdf: buildClinicReportPdf,
+    downloadClinicPdf: downloadClinicPdf
   };
 })();
 </script>

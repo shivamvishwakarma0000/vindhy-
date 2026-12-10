@@ -619,3 +619,67 @@ test('Attendance board deduplicates Scheduled Pending + Walk-in Present and link
   const fuDedup = env.apiGetFollowups(today).data;
   assert.equal(fuDedup.today.filter(a => a.Patient_ID === p1).length, 0);
 });
+
+test('Multi-page Clinic PDF generator creates valid PDF 1.4 with Page 1 summary and Page 2+ detailed visits & timestamped transactions', () => {
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  compRaw = compRaw.replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const sandbox = {
+    window: {}, document: { createElement: () => ({ click: () => {} }), body: { appendChild: () => {}, removeChild: () => {} } },
+    navigator: {}, URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+    Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; } },
+    Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise, Uint8Array
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+
+  sandbox.Store.setSnapshot({
+    today: '2026-12-10',
+    currentMonth: '2026-12',
+    settings: { clinic_name: 'VINDHY PHYSIOTHERAPY AND REHAB CENTER', clinic_tagline: 'MOVE BETTER' },
+    patients: [
+      { Patient_ID: 'VPH0001', Patient_Name: 'Kaynat Begum', Phone_Number: '8957513516', Fee_Type: 'Per-session', Agreed_Fee: 200, Patient_Status: 'Active', First_Visit_Date: '2026-12-09' }
+    ],
+    appointments: [
+      { Appointment_ID: 'APP0001', Patient_ID: 'VPH0001', Appointment_Date: '2026-12-10', Appointment_Type: 'Walk-in', Appointment_Status: 'Present' }
+    ],
+    attendance: [
+      { Attendance_ID: 'ATT00001', Patient_ID: 'VPH0001', Appointment_ID: 'APP0001', Visit_Date: '2026-12-10', Arrival_Time: '13:36:05', Attendance_Status: 'Present', Visit_Type: 'Existing', Session_Number: 2 }
+    ],
+    charges: [
+      { Charge_ID: 'CHG0001', Patient_ID: 'VPH0001', Charge_Date: '2026-12-10', Charge_Type: 'Per-session', Related_Attendance_ID: 'ATT00001', Net_Amount: 200, Amount_Paid: 200, Remaining_Due: 0, Charge_Status: 'Paid' }
+    ],
+    payments: [
+      { Transaction_ID: 'TXN000001', Patient_ID: 'VPH0001', Transaction_Date: '2026-12-10', Created_At: '2026-12-10 13:36:05', Transaction_Type: 'Payment', Payment_Mode: 'UPI', Amount: 200, Notes: 'Session 2 paid' }
+    ],
+    allocations: [], packages: [], treatmentRecords: []
+  });
+
+  const rep = sandbox.Store.getDailyReport('2026-12-10');
+  assert.equal(rep.transactions.length, 1);
+  assert.equal(rep.transactions[0].Transaction_Time, '13:36:05');
+
+  const built = sandbox.PDFReport.buildClinicReportPdf({
+    title: 'DAILY CLINIC REPORT',
+    periodLabel: '10/12/2026',
+    defaultDate: '2026-12-10',
+    totalCollected: 200,
+    totalModeTx: 1,
+    modes: [{ mode: 'Cash', txCount: 0, amount: 0 }, { mode: 'UPI', txCount: 1, amount: 200 }],
+    kpis: [{ label: 'TOTAL COLLECTED', value: 'Rs. 200', sub: 'UPI: Rs. 200' }],
+    highlights: [{ label: 'Report Date', value: '10/12/2026' }],
+    duesRows: [],
+    visits: rep.attendanceLog,
+    transactions: rep.transactions
+  });
+
+  assert.ok(built.pageCount >= 2);
+  const pdfStr = Buffer.from(built.bytes).toString('latin1');
+  assert.ok(pdfStr.startsWith('%PDF-1.4'));
+  assert.ok(pdfStr.trim().endsWith('%%EOF'));
+  assert.ok(pdfStr.includes('Kaynat Begum'));
+  assert.ok(pdfStr.includes('13:36:05'));
+  assert.ok(pdfStr.includes('TXN000001'));
+  assert.ok(pdfStr.includes('Page 1 of ' + built.pageCount));
+  assert.ok(pdfStr.includes('Page 2 of ' + built.pageCount));
+});

@@ -3590,6 +3590,7 @@ var App = (function () {
           '<div class="help-text">Complete month-wise collection, billing &amp; payment mode breakdown</div></div>' +
           '<div class="toolbar-group" style="width:auto;">' +
             '<input id="paySummaryMonth" type="month" class="input" style="width:160px;height:34px;" value="' + UI.esc(ms.month) + '" onchange="App.setPaySummaryMonth(this.value)">' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.downloadMonthlySummaryPdf()" title="Download Monthly Report PDF"><i data-lucide="file-text"></i> PDF</button>' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadMonthlySummaryCsv()" title="Download Monthly Report CSV"><i data-lucide="download"></i> CSV</button>' +
             '<button type="button" class="btn btn-soft-blue btn-sm" onclick="App.shareMonthlySummaryReport()" title="Send / Share Monthly Report"><i data-lucide="share-2"></i> Send</button>' +
           '</div>' +
@@ -3610,7 +3611,8 @@ var App = (function () {
           '<div><h3 class="card-title"><i data-lucide="sliders-horizontal" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Day &amp; Date Earning Filter</h3>' +
           '<div class="help-text">Active range: <strong>' + UI.esc(UI.date(ps.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(ps.endDate)) + '</strong> (' + ps.days + ' day' + (ps.days === 1 ? '' : 's') + ') • ' + ps.txCount + ' txn(s)</div></div>' +
           '<div class="pay-filter-actions" style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn btn-teal btn-sm" onclick="App.downloadFilteredPaymentsCsv()"><i data-lucide="download"></i> Download Report</button>' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.downloadFilteredPaymentsPdf()"><i data-lucide="file-text"></i> Download PDF</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadFilteredPaymentsCsv()" title="Download CSV"><i data-lucide="download"></i> CSV</button>' +
             '<button type="button" class="btn btn-soft-blue btn-sm" onclick="App.shareFilteredPaymentsReport()"><i data-lucide="share-2"></i> Share / Send</button>' +
             '<button type="button" class="btn btn-sm" style="background:#E8FAF0;color:#128C4A;border:1px solid #B7E4C7;" onclick="App.shareFilteredPaymentsReport(\'whatsapp\')"><i data-lucide="message-circle"></i> WhatsApp</button>' +
           '</div>' +
@@ -3811,7 +3813,54 @@ var App = (function () {
     toast('✓ Downloaded ' + filename, 'success');
   }
 
+  function downloadFilteredPaymentsPdf(scope) {
+    var bundle = getPaymentsExportBundle(scope || 'filter');
+    if (!bundle) { toast('Load Payments data first.', 'warning'); return; }
+    var ov = bundle.ov || {};
+    var sum = bundle.sum || {};
+    var start = sum.startDate || (sum.month ? sum.month + '-01' : state.today);
+    var end = sum.endDate || state.today;
+    var repData = Store.hasSnapshot() ? Store.getMonthlyReport({ startDate: start, endDate: end }) : null;
+    var modesList = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
+      return {
+        mode: m,
+        txCount: (sum.modeCounts && sum.modeCounts[m]) || 0,
+        amount: (sum.modes && sum.modes[m]) || 0
+      };
+    });
+    var pdfModel = {
+      clinicName: state.settings.clinic_name,
+      clinicTagline: state.settings.clinic_tagline,
+      title: scope === 'month' ? 'MONTHLY COLLECTION & DETAIL REPORT' : 'EARNING & COLLECTION REPORT',
+      periodLabel: UI.date(start) + (start !== end ? ' to ' + UI.date(end) : ''),
+      defaultDate: start,
+      totalCollected: sum.totalEarning || 0,
+      totalModeTx: sum.txCount || 0,
+      modes: modesList,
+      kpis: [
+        { label: 'TOTAL COLLECTED IN PERIOD', value: 'Rs. ' + Number(sum.totalEarning || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(sum.directPayments || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(sum.advanceDeposits || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'NET AFTER REFUNDS', value: 'Rs. ' + Number(sum.netEarning || 0).toLocaleString('en-IN'), sub: 'Transactions: ' + (sum.txCount || 0) + ' | Refunds: Rs. ' + Number(sum.refunds || 0).toLocaleString('en-IN'), accent: [0.086, 0.525, 0.357] },
+        { label: 'CHARGES & RECEIVABLES', value: 'Rs. ' + Number(sum.totalBilled || 0).toLocaleString('en-IN'), sub: 'Unpaid in Period: Rs. ' + Number(sum.pendingInRange || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
+        { label: 'CLINIC TOTAL DUES', value: 'Rs. ' + Number((ov.totals && ov.totals.totalOutstandingDues) || 0).toLocaleString('en-IN'), sub: ((ov.totals && ov.totals.patientsWithDuesCount) || 0) + ' patient(s) with dues', accent: [0.839, 0.294, 0.294] }
+      ],
+      highlights: [
+        { label: 'Period Range', value: UI.date(start) + ' to ' + UI.date(end) },
+        { label: 'Total Money Collected (Direct + Advance)', value: 'Rs. ' + Number(sum.totalEarning || 0).toLocaleString('en-IN') },
+        { label: 'Refunds Issued', value: 'Rs. ' + Number(sum.refunds || 0).toLocaleString('en-IN') },
+        { label: 'Visits in Period', value: repData ? String(repData.attendance.totalVisits) + ' Present / ' + repData.attendance.totalAbsences + ' Absent' : String(sum.txCount || 0) + ' transactions' }
+      ],
+      duesRows: (ov.duesList || []).slice(0, 15).map(function (d) {
+        return { Patient_ID: d.patientId, Patient_Name: d.patientName, Phone_Number: d.phoneNumber || '', Net_Amount: d.outstandingDues, Remaining_Due: d.outstandingDues, Description: 'Patient Total Outstanding Due', Charge_Date: end };
+      }),
+      visits: repData ? (repData.attendanceLog || []) : [],
+      transactions: (bundle.txs && bundle.txs.length) ? bundle.txs : (repData ? (repData.transactions || []) : [])
+    };
+    var out = PDFReport.downloadClinicPdf('Vindhy_Earning_Report_' + bundle.fileKey + '.pdf', pdfModel);
+    toast('✓ Downloaded PDF (' + out.pageCount + ' pages): ' + out.filename, 'success');
+  }
+
   function downloadMonthlySummaryCsv() { downloadFilteredPaymentsCsv('month'); }
+  function downloadMonthlySummaryPdf() { downloadFilteredPaymentsPdf('month'); }
 
   function shareFilteredPaymentsReport(channel, scope) {
     var bundle = getPaymentsExportBundle(scope || 'filter');
@@ -3848,7 +3897,8 @@ var App = (function () {
       '<textarea id="shareReportTxt" class="textarea mono" rows="10" style="font-size:12px;" readonly>' + UI.esc(txt) + '</textarea>';
     var mFoot =
       '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
-      '<button type="button" class="btn btn-teal" onclick="App.downloadFilteredPaymentsCsv(\'' + UI.esc(scope || 'filter') + '\')"><i data-lucide="download"></i> Download CSV</button>' +
+      '<button type="button" class="btn btn-teal" onclick="App.downloadFilteredPaymentsPdf(\'' + UI.esc(scope || 'filter') + '\')"><i data-lucide="file-text"></i> Download PDF</button>' +
+      '<button type="button" class="btn btn-secondary" onclick="App.downloadFilteredPaymentsCsv(\'' + UI.esc(scope || 'filter') + '\')"><i data-lucide="download"></i> CSV</button>' +
       '<a href="https://wa.me/?text=' + encodeURIComponent(txt) + '" target="_blank" rel="noopener" class="btn" style="background:#16A34A;color:#fff;text-decoration:none;"><i data-lucide="message-circle"></i> Send via WhatsApp</a>';
     openModal('Send / Share Earning Report', mBody, mFoot, false);
     toast('Summary copied! Choose WhatsApp or Download CSV.', 'success');
@@ -4270,6 +4320,7 @@ var App = (function () {
     var modesRows = Object.keys(f.paymentModesBreakdown || {}).map(function (m) {
       return '<tr><td>' + UI.esc(m) + '</td><td class="mono" style="text-align:right;"><strong>' + UI.money(f.paymentModesBreakdown[m]) + '</strong></td></tr>';
     }).join('');
+    var dayTxs = r.transactions || [];
 
     document.getElementById('mainContent').innerHTML =
       renderReportsHeader() +
@@ -4279,8 +4330,9 @@ var App = (function () {
           '<input type="date" class="input" style="width:170px;" value="' + UI.esc(r.date) + '" onchange="App.setReportDate(this.value)">' +
         '</div>' +
         '<div class="toolbar-group">' +
-          '<button class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print Report</button>' +
-          '<button class="btn btn-teal" onclick="App.exportDailyCsv(\'' + UI.esc(r.date) + '\')"><i data-lucide="download"></i> Export CSV</button>' +
+          '<button class="btn btn-teal" onclick="App.exportDailyPdf(\'' + UI.esc(r.date) + '\')"><i data-lucide="file-text"></i> Download PDF</button>' +
+          '<button class="btn btn-secondary" onclick="App.exportDailyCsv(\'' + UI.esc(r.date) + '\')"><i data-lucide="download"></i> Export CSV</button>' +
+          '<button class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print</button>' +
         '</div>' +
       '</div>' +
 
@@ -4295,13 +4347,13 @@ var App = (function () {
       '<div class="grid-2">' +
         '<div class="card"><div class="card-header"><h3 class="card-title">Present Patients (' + r.presentPatients.length + ')</h3></div><div class="card-body" style="padding:0;">' +
           (r.presentPatients.length === 0 ? '<div class="empty-state">No present patients on ' + UI.esc(UI.date(r.date)) + '</div>' :
-            '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>New/Existing</th><th>Time</th><th>Session</th></tr></thead><tbody>' +
+            '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>New/Existing</th><th>Time</th><th>Payment</th></tr></thead><tbody>' +
             r.presentPatients.map(function (p) {
-              return '<tr><td><strong>' + UI.esc(p.Patient_Name) + '</strong> (' + UI.esc(p.Patient_ID) + ')</td><td>' + UI.statusBadge(p.Visit_Type) + '</td><td class="mono">' + UI.esc(p.Arrival_Time || '—') + '</td><td class="mono">#' + UI.esc(p.Session_Number || '1') + '</td></tr>';
+              return '<tr><td><strong>' + UI.esc(p.Patient_Name) + '</strong> (' + UI.esc(p.Patient_ID) + ')</td><td>' + UI.statusBadge(p.Visit_Type) + '</td><td class="mono">' + UI.esc(p.Arrival_Time || '—') + '</td><td>' + UI.statusBadge(p.Payment_Badge || 'Clear') + '</td></tr>';
             }).join('') + '</tbody></table></div>') +
         '</div></div>' +
 
-        '<div class="card"><div class="card-header"><h3 class="card-title">Absent Patients (' + r.absentPatients.length + ') &amp; Payment Modes</h3></div><div class="card-body">' +
+        '<div class="card"><div class="card-header"><h3 class="card-title">Payment Modes &amp; Absent (' + r.absentPatients.length + ')</h3></div><div class="card-body">' +
           '<h4 style="margin:0 0 8px;font-size:13px;color:var(--navy);">Payment Modes Breakdown</h4>' +
           '<table><tbody>' + modesRows + '</tbody></table>' +
           '<h4 style="margin:16px 0 8px;font-size:13px;color:var(--navy);">Absent Patients</h4>' +
@@ -4310,7 +4362,15 @@ var App = (function () {
               return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><strong>' + UI.esc(a.Patient_Name) + '</strong> (' + UI.esc(a.Patient_ID) + ') — ' + UI.esc(UI.dateText(a.Session_Notes) || 'No reason noted') + '</div>';
             }).join('')) +
         '</div></div>' +
-      '</div>';
+      '</div>' +
+
+      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Transactions with Time (' + dayTxs.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+        (dayTxs.length === 0 ? '<div class="empty-state">No transactions recorded on ' + UI.esc(UI.date(r.date)) + '.</div>' :
+          '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Txn ID</th><th>Patient</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
+          dayTxs.map(function (t) {
+            return '<tr><td class="mono">' + UI.esc(t.Transaction_Time || '—') + '</td><td class="mono">' + UI.esc(t.Transaction_ID) + '</td><td><strong>' + UI.esc(t.Patient_Name) + '</strong> (' + UI.esc(t.Patient_ID) + ')</td><td>' + UI.esc(t.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(t.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(t.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(t.Notes) || '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>') +
+      '</div></div>';
 
     UI.refreshIcons();
   }
@@ -4323,28 +4383,83 @@ var App = (function () {
     });
   }
 
+  function buildAndDownloadDailyPdf_(r) {
+    var c = r.counts || {}, f = r.financials || {};
+    var modes = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
+      return {
+        mode: m,
+        txCount: (f.modeCounts && f.modeCounts[m]) || 0,
+        amount: (f.paymentModesBreakdown && f.paymentModesBreakdown[m]) || 0
+      };
+    });
+    var totalModeTx = (r.transactions || []).filter(function (t) { return t.Transaction_Type !== 'Refund'; }).length;
+    var model = {
+      clinicName: state.settings.clinic_name,
+      clinicTagline: state.settings.clinic_tagline,
+      title: 'DAILY CLINIC REPORT',
+      periodLabel: UI.date(r.date),
+      defaultDate: r.date,
+      totalCollected: f.totalCollected || 0,
+      totalModeTx: totalModeTx,
+      modes: modes,
+      kpis: [
+        { label: 'TOTAL COLLECTED TODAY', value: 'Rs. ' + Number(f.totalCollected || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDepositsCollected || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'TODAY ATTENDANCE', value: (c.present || 0) + ' / ' + (c.totalScheduled || 0) + ' Present', sub: 'New: ' + (c.newPatients || 0) + ' | Existing: ' + (c.existingPatients || 0) + ' | Absent: ' + (c.absent || 0) + ' | Pending: ' + (c.pending || 0), accent: [0.086, 0.525, 0.357] },
+        { label: 'CHARGES GENERATED TODAY', value: 'Rs. ' + Number(f.totalChargesGenerated || 0).toLocaleString('en-IN'), sub: 'New Dues Today: Rs. ' + Number(f.newDues || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
+        { label: 'WALK-INS & REFUNDS', value: String(c.walkIns || 0) + ' Walk-in(s)', sub: 'Refunds Issued Today: Rs. ' + Number(f.refundsIssued || 0).toLocaleString('en-IN'), accent: [0.122, 0.361, 0.659] }
+      ],
+      highlights: [
+        { label: 'Report Date', value: UI.date(r.date) },
+        { label: 'Total Scheduled / Present / Absent / Pending', value: (c.totalScheduled || 0) + ' / ' + (c.present || 0) + ' / ' + (c.absent || 0) + ' / ' + (c.pending || 0) },
+        { label: 'Total Collection (Direct Payments + Advance Deposits)', value: 'Rs. ' + Number(f.totalCollected || 0).toLocaleString('en-IN') },
+        { label: 'Net Collection After Refunds', value: 'Rs. ' + Number((f.totalCollected || 0) - (f.refundsIssued || 0)).toLocaleString('en-IN') },
+        { label: 'Unpaid / New Dues Created Today', value: 'Rs. ' + Number(f.newDues || 0).toLocaleString('en-IN') }
+      ],
+      duesRows: r.duesCharges || [],
+      visits: r.attendanceLog || [].concat(r.presentPatients || [], r.absentPatients || [], r.pendingPatients || []),
+      transactions: r.transactions || []
+    };
+    var out = PDFReport.downloadClinicPdf('Vindhy_Daily_Report_' + r.date + '.pdf', model);
+    toast('✓ Downloaded PDF (' + out.pageCount + ' pages): ' + out.filename, 'success');
+  }
+
+  function exportDailyPdf(dt) {
+    var targetDate = dt || state.reportDate || state.today;
+    if (Store.hasSnapshot()) {
+      buildAndDownloadDailyPdf_(Store.getDailyReport(targetDate));
+      return;
+    }
+    callApi('apiGetDailyReport', targetDate).then(buildAndDownloadDailyPdf_);
+  }
+
   function renderMonthlyReport(m) {
     updateChrome('reports', 'Clinic Reports');
     var a = m.attendance, f = m.financials, t = m.treatmentStatus;
+    var singleDayVal = (m.range && m.range.startDate === m.range.endDate) ? m.range.startDate : '';
+    var visitsLog = m.attendanceLog || [];
+    var txLog = m.transactions || [];
 
     document.getElementById('mainContent').innerHTML =
       renderReportsHeader() +
       '<div class="toolbar no-print">' +
         '<div class="toolbar-group">' +
           '<label style="margin:0;">Month:</label>' +
-          '<input id="repMonthPicker" type="month" class="input" style="width:160px;" value="' + UI.esc(state.reportMonth) + '" onchange="App.setReportMonth(this.value)">' +
-          '<span class="help-text">or Custom Range:</span>' +
-          '<input id="repStartDate" type="date" class="input" style="width:145px;" value="' + UI.esc(state.reportStartDate) + '">' +
-          '<input id="repEndDate" type="date" class="input" style="width:145px;" value="' + UI.esc(state.reportEndDate) + '">' +
+          '<input id="repMonthPicker" type="month" class="input" style="width:155px;" value="' + UI.esc(state.reportMonth) + '" onchange="App.setReportMonth(this.value)">' +
+          '<label style="margin:0;">Specific Day:</label>' +
+          '<input id="repSingleDate" type="date" class="input" style="width:150px;" value="' + UI.esc(singleDayVal) + '" onchange="App.setReportSingleDay(this.value)" title="Pick any single day">' +
+          '<span class="help-text">or Range:</span>' +
+          '<input id="repStartDate" type="date" class="input" style="width:142px;" value="' + UI.esc(state.reportStartDate) + '">' +
+          '<input id="repEndDate" type="date" class="input" style="width:142px;" value="' + UI.esc(state.reportEndDate) + '">' +
           '<button class="btn btn-primary btn-sm" onclick="App.applyReportRange()">Apply Range</button>' +
         '</div>' +
         '<div class="toolbar-group">' +
+          '<button class="btn btn-teal" onclick="App.exportMonthlyPdf()"><i data-lucide="file-text"></i> Download PDF</button>' +
+          '<button class="btn btn-secondary" onclick="App.exportMonthlyCsv()"><i data-lucide="download"></i> Export CSV</button>' +
           '<button class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print</button>' +
-          '<button class="btn btn-teal" onclick="App.exportMonthlyCsv()"><i data-lucide="download"></i> Export CSV</button>' +
         '</div>' +
       '</div>' +
 
-      '<div class="alert alert-info"><div>Showing report for <strong>' + UI.esc(UI.date(m.range.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(m.range.endDate)) + '</strong>. Money collected, earned charges, advance deposits, receivables, and refunds are separated cleanly.</div></div>' +
+      '<div class="alert alert-info"><div>Showing report for <strong>' + UI.esc(UI.date(m.range.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(m.range.endDate)) + '</strong>. Page 1 of the PDF shows this essential collection &amp; clinic summary; scrolling down shows all patient names, visits &amp; transactions with exact time.</div></div>' +
 
       '<div class="kpi-grid">' +
         '<div class="kpi-card"><div class="kpi-label">Total Visits / Unique Patients</div><div class="kpi-value">' + a.totalVisits + ' / ' + a.uniquePatients + '</div><div class="kpi-sub">Absences: ' + a.totalAbsences + '</div></div>' +
@@ -4377,7 +4492,23 @@ var App = (function () {
               return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(cp.Patient_ID) + '\')">' + UI.esc(cp.Patient_Name) + '</a> (' + UI.esc(cp.Patient_ID) + ') — ' + UI.esc(cp.Primary_Reason) + '</div>';
             }).join('')) +
         '</div></div>' +
-      '</div>';
+      '</div>' +
+
+      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Transactions in Period (' + txLog.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+        (txLog.length === 0 ? '<div class="empty-state">No transactions in this period.</div>' :
+          '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Txn ID</th><th>Patient</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
+          txLog.map(function (tx) {
+            return '<tr><td class="mono">' + UI.esc(UI.date(tx.Transaction_Date)) + (tx.Transaction_Time ? ' <span class="help-text">' + UI.esc(tx.Transaction_Time) + '</span>' : '') + '</td><td class="mono">' + UI.esc(tx.Transaction_ID) + '</td><td><strong>' + UI.esc(tx.Patient_Name) + '</strong> (' + UI.esc(tx.Patient_ID) + ')</td><td>' + UI.esc(tx.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(tx.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(tx.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(tx.Notes) || '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>') +
+      '</div></div>' +
+
+      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Attendance &amp; Visits (' + visitsLog.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+        (visitsLog.length === 0 ? '<div class="empty-state">No visits in this period.</div>' :
+          '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Type</th><th>Session</th><th>Status</th><th>Notes</th></tr></thead><tbody>' +
+          visitsLog.map(function (v) {
+            return '<tr><td class="mono">' + UI.esc(UI.date(v.Visit_Date)) + (v.Arrival_Time ? ' <span class="help-text">' + UI.esc(v.Arrival_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(v.Patient_Name) + '</strong> (' + UI.esc(v.Patient_ID) + ')</td><td>' + UI.statusBadge(v.Visit_Type) + '</td><td class="mono">' + (v.Session_Number ? '#' + UI.esc(v.Session_Number) : '—') + '</td><td>' + UI.statusBadge(v.Attendance_Status) + '</td><td class="help-text">' + UI.esc(UI.dateText(v.Session_Notes) || '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>') +
+      '</div></div>';
 
     UI.refreshIcons();
   }
@@ -4387,6 +4518,13 @@ var App = (function () {
     state.reportMonth = ym;
     state.reportStartDate = '';
     state.reportEndDate = '';
+    loadReports();
+  }
+
+  function setReportSingleDay(dt) {
+    if (!dt) return;
+    state.reportStartDate = dt;
+    state.reportEndDate = dt;
     loadReports();
   }
 
@@ -4407,6 +4545,65 @@ var App = (function () {
       UI.downloadTextFile(res.filename, res.csvContent, res.mimeType);
       toast('Monthly report exported.', 'success');
     });
+  }
+
+  function buildAndDownloadMonthlyPdf_(m) {
+    var a = m.attendance || {}, f = m.financials || {}, t = m.treatmentStatus || {};
+    var start = (m.range && m.range.startDate) || state.today;
+    var end = (m.range && m.range.endDate) || state.today;
+    var isSingle = start === end;
+    var modesMap = f.paymentModesBreakdown || { Cash: f.cashCollection || 0, UPI: f.upiCollection || 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+    var modes = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (k) {
+      return {
+        mode: k,
+        txCount: (f.modeCounts && f.modeCounts[k]) || 0,
+        amount: modesMap[k] || 0
+      };
+    });
+    var totalModeTx = (m.transactions || []).filter(function (tx) { return tx.Transaction_Type !== 'Refund'; }).length;
+    var periodTxt = isSingle ? UI.date(start) : (UI.date(start) + ' to ' + UI.date(end));
+    var titleTxt = isSingle ? 'SPECIFIC DAY CLINIC REPORT' : ((state.reportStartDate && state.reportEndDate) ? 'DATE-RANGE CLINIC REPORT' : 'MONTHLY CLINIC REPORT');
+    var fileTag = isSingle ? start : ((m.range && m.range.label) ? String(m.range.label).replace(/\s+to\s+/g, '_to_') : (state.reportMonth || start));
+
+    var model = {
+      clinicName: state.settings.clinic_name,
+      clinicTagline: state.settings.clinic_tagline,
+      title: titleTxt,
+      periodLabel: periodTxt,
+      defaultDate: start,
+      totalCollected: f.moneyCollected || 0,
+      totalModeTx: totalModeTx,
+      modes: modes,
+      kpis: [
+        { label: 'MONEY COLLECTED IN PERIOD', value: 'Rs. ' + Number(f.moneyCollected || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDeposits || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'VISITS & UNIQUE PATIENTS', value: (a.totalVisits || 0) + ' Visits (' + (a.uniquePatients || 0) + ' Pts)', sub: 'New: ' + (a.newPatients || 0) + ' | Existing: ' + (a.existingPatients || 0) + ' | Absent: ' + (a.totalAbsences || 0), accent: [0.086, 0.525, 0.357] },
+        { label: 'CHARGES & PERIOD DUES', value: 'Rs. ' + Number(f.chargesGenerated || 0).toLocaleString('en-IN'), sub: 'Period Dues: Rs. ' + Number(f.outstandingReceivablesInPeriod || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
+        { label: 'TOTAL CLINIC DUES & REFUNDS', value: 'Rs. ' + Number(f.totalClinicOutstandingDues || 0).toLocaleString('en-IN'), sub: 'Refunds: Rs. ' + Number(f.refunds || 0).toLocaleString('en-IN') + ' | Active Pts: ' + (t.activePatientsCount || 0), accent: [0.839, 0.294, 0.294] }
+      ],
+      highlights: [
+        { label: 'Period Covered', value: periodTxt },
+        { label: 'Direct Session & Monthly Payments', value: 'Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') },
+        { label: 'Advance Deposits Received / Utilized', value: 'Rs. ' + Number(f.advanceDeposits || 0).toLocaleString('en-IN') + ' / Rs. ' + Number(f.advanceUtilized || 0).toLocaleString('en-IN') },
+        { label: 'Net Collection After Refunds', value: 'Rs. ' + Number((f.moneyCollected || 0) - (f.refunds || 0)).toLocaleString('en-IN') },
+        { label: 'Active Patients / Completed Treatment', value: (t.activePatientsCount || 0) + ' / ' + (t.completedTreatmentCount || 0) }
+      ],
+      duesRows: m.duesCharges || [],
+      visits: m.attendanceLog || [],
+      transactions: m.transactions || []
+    };
+    var out = PDFReport.downloadClinicPdf('Vindhy_Report_' + fileTag + '.pdf', model);
+    toast('✓ Downloaded PDF (' + out.pageCount + ' pages): ' + out.filename, 'success');
+  }
+
+  function exportMonthlyPdf() {
+    var params = (state.reportStartDate && state.reportEndDate)
+      ? { startDate: state.reportStartDate, endDate: state.reportEndDate }
+      : { yearMonth: state.reportMonth };
+    if (Store.hasSnapshot()) {
+      buildAndDownloadMonthlyPdf_(Store.getMonthlyReport(params));
+      return;
+    }
+    callApi('apiGetMonthlyReport', params).then(buildAndDownloadMonthlyPdf_);
   }
 
   /* ================== 9. SETTINGS & BACKUP ================== */
@@ -4791,6 +4988,7 @@ var App = (function () {
           '<select id="eodCutoffSel" class="select" style="width:120px;" onchange="App.updateEodCutoff(this.value)">' + cutoffOpts + '</select>' +
         '</div>' +
         '<div class="toolbar-group">' +
+          '<button class="btn btn-teal btn-sm" onclick="App.exportDailyPdf(\'' + UI.esc(eod.date) + '\')"><i data-lucide="file-text"></i> Download PDF</button>' +
           (eod.counts.pending > 0
             ? '<button class="btn btn-warning-outline" onclick="App.runAutoCloseNow(\'' + UI.esc(eod.date) + '\')"><i data-lucide="moon"></i> Close ' + eod.counts.pending + ' Pending → Absent</button>'
             : '<span class="badge badge-success">Day Summarized (0 Pending)</span>') +
@@ -5443,7 +5641,9 @@ var App = (function () {
     applyCustomPayDays: applyCustomPayDays,
     applyCustomPayRange: applyCustomPayRange,
     downloadFilteredPaymentsCsv: downloadFilteredPaymentsCsv,
+    downloadFilteredPaymentsPdf: downloadFilteredPaymentsPdf,
     downloadMonthlySummaryCsv: downloadMonthlySummaryCsv,
+    downloadMonthlySummaryPdf: downloadMonthlySummaryPdf,
     shareFilteredPaymentsReport: shareFilteredPaymentsReport,
     shareMonthlySummaryReport: shareMonthlySummaryReport,
     setQuickDate: setQuickDate,
@@ -5470,9 +5670,12 @@ var App = (function () {
     switchReportsTab: switchReportsTab,
     setReportDate: setReportDate,
     exportDailyCsv: exportDailyCsv,
+    exportDailyPdf: exportDailyPdf,
     setReportMonth: setReportMonth,
+    setReportSingleDay: setReportSingleDay,
     applyReportRange: applyReportRange,
     exportMonthlyCsv: exportMonthlyCsv,
+    exportMonthlyPdf: exportMonthlyPdf,
     saveSpreadsheetConnection: saveSpreadsheetConnection,
     runDatabaseSetupAction: runDatabaseSetupAction,
     saveClinicSettings: saveClinicSettings,
