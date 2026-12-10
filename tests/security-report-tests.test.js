@@ -382,6 +382,10 @@ test('Mobile responsive fixes (16px no-zoom, Search/AI buttons) & GitHub update 
   assert.ok(index.includes('id="globalSearchGoBtn"'));
   assert.ok(js.includes('checkForAppUpdates: checkForAppUpdates'));
   assert.ok(js.includes('applyAppUpdateNow: applyAppUpdateNow'));
+  assert.ok(js.includes('stopAiSpeaking: stopAiSpeaking'));
+  assert.ok(js.includes('UPDATE_ATTEMPT_KEY'));
+  assert.ok(js.includes('justSucceeded'));
+  assert.ok(js.includes('_isAiSpeaking && _speakingMsgIdx === idx'));
   assert.ok(js.includes('submitGlobalSearch: submitGlobalSearch'));
   assert.ok(js.includes('updatePresentDuePreview: updatePresentDuePreview'));
   assert.ok(js.includes('downloadFilteredPaymentsCsv: downloadFilteredPaymentsCsv'));

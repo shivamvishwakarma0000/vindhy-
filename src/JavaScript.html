@@ -880,8 +880,8 @@ var App = (function () {
 
     setupGlobalSearch();
     if (getLocalBuildMeta()) {
-      setTimeout(function () { checkForAppUpdates(false); }, 1500);
-      setInterval(function () { checkForAppUpdates(false); }, 120000);
+      setTimeout(function () { checkForAppUpdates(false); }, 500);
+      setInterval(function () { checkForAppUpdates(false); }, 90000);
     }
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) {
@@ -1140,6 +1140,7 @@ var App = (function () {
   }
 
   /* ================== GITHUB & APP UPDATE DETECTOR ================== */
+  var UPDATE_ATTEMPT_KEY = 'vindhy_update_attempt_v1';
   var _appUpdateState = {
     available: false,
     dismissedKey: '',
@@ -1148,6 +1149,27 @@ var App = (function () {
     lastGitHubCheckMs: 0,
     checking: false
   };
+
+  function readUpdateAttempt() {
+    try {
+      var raw = localStorage.getItem(UPDATE_ATTEMPT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearUpdateAttempt() {
+    try { localStorage.removeItem(UPDATE_ATTEMPT_KEY); } catch (e) {}
+  }
+
+  function clearAppUpdateBanner() {
+    _appUpdateState.available = false;
+    _appUpdateState.targetKey = '';
+    _appUpdateState.message = '';
+    var banner = document.getElementById('appUpdateBanner');
+    if (banner) banner.style.display = 'none';
+  }
 
   function getLocalBuildMeta() {
     return (typeof window !== 'undefined' && window.__VINDHY_BUILD__) ? window.__VINDHY_BUILD__ : null;
@@ -1162,6 +1184,11 @@ var App = (function () {
 
     var banner = document.getElementById('appUpdateBanner');
     var txtEl = document.getElementById('appUpdateBannerText');
+    var btn = document.getElementById('appUpdateNowBtn');
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Update Now';
+    }
     if (txtEl) txtEl.textContent = _appUpdateState.message;
     if (banner) {
       banner.style.display = 'flex';
@@ -1191,13 +1218,25 @@ var App = (function () {
     _appUpdateState.checking = true;
     if (manual) _appUpdateState.dismissedKey = '';
 
+    // Check if an earlier "Update Now" attempt finished switching to a newer build
+    var prevAttempt = readUpdateAttempt();
+    var justSucceeded = !!(prevAttempt && prevAttempt.fromBuildId && prevAttempt.fromBuildId !== localBuild.buildId);
+    var prevAttemptStillStale = !!(prevAttempt && prevAttempt.fromBuildId === localBuild.buildId);
+    if (justSucceeded) {
+      clearUpdateAttempt();
+      _appUpdateState.dismissedKey = '';
+      toast('App updated successfully to latest version!', 'success');
+    } else if (prevAttemptStillStale) {
+      _appUpdateState.dismissedKey = '';
+    }
+
     var versionUrl = './version.json?t=' + Date.now();
     var pVersion = fetch(versionUrl, { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; });
 
     var nowMs = Date.now();
-    var shouldCheckGithub = manual || (nowMs - _appUpdateState.lastGitHubCheckMs > 180000);
+    var shouldCheckGithub = manual || prevAttemptStillStale || (nowMs - _appUpdateState.lastGitHubCheckMs > 120000);
     var pGit = shouldCheckGithub
       ? fetch('https://api.github.com/repos/shivamvishwakarma0000/vindhy-/commits/main?per_page=1&_=' + nowMs, { cache: 'no-store' })
           .then(function (r) {
@@ -1218,34 +1257,40 @@ var App = (function () {
       var commitDateStr = gitData && gitData.commit ? ((gitData.commit.committer && gitData.commit.committer.date) || (gitData.commit.author && gitData.commit.author.date) || '') : '';
 
       if (remoteVer && remoteVer.buildId && remoteVer.buildId !== localBuild.buildId) {
-        var msg1 = 'New app update available' + (commitMsg ? ': "' + commitMsg + '"' : ' — tap Update Now.');
+        var msg1 = (prevAttemptStillStale ? 'Update pending — tap Update Now again' : 'New app update available') + (commitMsg ? ': "' + commitMsg + '"' : '.');
         showAppUpdateBanner(msg1, 'ver-' + remoteVer.buildId);
         return { updated: true, reason: 'version', message: msg1 };
       }
 
       if (latestSha && localBuild.builtAt) {
-        var appliedKey = 'vindhy_applied_sha_' + localBuild.buildId;
-        var appliedSha = '';
-        try { appliedSha = localStorage.getItem(appliedKey) || ''; } catch (e) {}
-
         var buildMs = Date.parse(localBuild.builtAt) || 0;
         var commitMs = Date.parse(commitDateStr) || 0;
-        var isThisBuildCommit = (localBuild.parentCommit && parentSha === localBuild.parentCommit && Math.abs(commitMs - buildMs) < 300000);
-        if (isThisBuildCommit || (localBuild.parentCommit && latestSha === localBuild.parentCommit)) {
-          try { if (!appliedSha) localStorage.setItem(appliedKey, latestSha); } catch (e) {}
-        } else if (latestSha !== appliedSha && commitMs > buildMs + 300000) {
-          var msg2 = 'New GitHub commit (' + latestSha.slice(0, 7) + ')' + (commitMsg ? ': "' + commitMsg + '"' : '') + ' — tap Update Now.';
+        var isThisBuildCommit = (localBuild.parentCommit && parentSha === localBuild.parentCommit && Math.abs(commitMs - buildMs) < 300000) ||
+          (localBuild.parentCommit && latestSha === localBuild.parentCommit);
+        if (!isThisBuildCommit && commitMs > buildMs + 180000) {
+          var msg2 = (prevAttemptStillStale ? 'Update pending (' : 'New GitHub commit (') + latestSha.slice(0, 7) + ')' + (commitMsg ? ': "' + commitMsg + '"' : '') + ' — tap Update Now.';
           showAppUpdateBanner(msg2, 'git-' + latestSha);
           return { updated: true, reason: 'github', message: msg2, sha: latestSha };
         }
       }
 
+      // Current running build matches live remote version & commit -> truly up to date!
+      if (remoteVer && remoteVer.buildId === localBuild.buildId && (!prevAttemptStillStale || gitData)) {
+        clearUpdateAttempt();
+        clearAppUpdateBanner();
+        if (state.page === 'settings') renderSettings();
+      } else if (prevAttemptStillStale) {
+        showAppUpdateBanner('Previous update did not complete yet — tap Update Now to finish updating.', 'retry-' + localBuild.buildId);
+      }
       if (manual) {
         toast('App is already up to date (' + (localBuild.parentShort || localBuild.buildId) + ').', 'success');
       }
       return { updated: false };
     }).catch(function () {
       _appUpdateState.checking = false;
+      if (prevAttemptStillStale) {
+        showAppUpdateBanner('Previous update did not complete — connect to internet and tap Update Now.', 'retry-' + localBuild.buildId);
+      }
       if (manual) toast('Unable to check updates right now. Check internet connection.', 'warning');
       return { updated: false };
     });
@@ -1258,39 +1303,61 @@ var App = (function () {
       btn.innerHTML = '<span class="btn-spinner"></span> Updating...';
     }
     var localBuild = getLocalBuildMeta();
-    var targetKey = _appUpdateState.targetKey || '';
-    if (targetKey.indexOf('git-') === 0 && localBuild) {
-      try { localStorage.setItem('vindhy_applied_sha_' + localBuild.buildId, targetKey.slice(4)); } catch (e) {}
+    var resetBtn = function () {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Update Now';
+        UI.refreshIcons();
+      }
+    };
+
+    if (typeof fetch !== 'function') {
+      resetBtn();
+      window.location.reload();
+      return;
     }
 
-    var tasks = [];
-    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
-      tasks.push(
-        navigator.serviceWorker.getRegistration().then(function (reg) {
-          if (reg) {
-            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-            return reg.update().catch(function () {});
-          }
-        }).catch(function () {})
-      );
-    }
-    if (typeof caches !== 'undefined' && caches.keys) {
-      tasks.push(
-        caches.keys().then(function (keys) {
-          return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-        }).catch(function () {})
-      );
-    }
+    // Verify network reachability before tearing down caches so failed updates stay visible & prompt again
+    fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (resp) {
+      if (!resp || !resp.ok) throw new Error('Update server unavailable right now.');
+      if (localBuild && localBuild.buildId) {
+        try {
+          localStorage.setItem(UPDATE_ATTEMPT_KEY, JSON.stringify({
+            fromBuildId: localBuild.buildId,
+            startedAt: Date.now()
+          }));
+        } catch (e) {}
+      }
 
-    var baseUrl = window.location.href.split('#')[0].split('?')[0];
-    if (typeof fetch === 'function') {
-      tasks.push(fetch(baseUrl, { cache: 'reload' }).catch(function () {}));
-    }
+      var tasks = [];
+      if (typeof caches !== 'undefined' && caches.keys) {
+        tasks.push(
+          caches.keys().then(function (keys) {
+            return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+          }).catch(function () {})
+        );
+      }
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        tasks.push(
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all((regs || []).map(function (reg) {
+              try { if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+              return reg.unregister().catch(function () {});
+            }));
+          }).catch(function () {})
+        );
+      }
 
-    Promise.all(tasks).then(function () {
-      window.location.replace(baseUrl + '?_upd=' + Date.now());
-    }, function () {
-      window.location.replace(baseUrl + '?_upd=' + Date.now());
+      var baseUrl = window.location.href.split('#')[0].split('?')[0];
+      var bustUrl = baseUrl + '?_upd=' + Date.now();
+      return Promise.all(tasks).then(function () {
+        return fetch(bustUrl, { cache: 'no-store' }).catch(function () {});
+      }).then(function () {
+        window.location.replace(bustUrl);
+      });
+    }).catch(function () {
+      resetBtn();
+      toast('Update could not finish (check internet). You will be prompted again to Update.', 'warning');
     });
   }
 
@@ -4765,8 +4832,37 @@ var App = (function () {
     renderAiAssistant();
   }
 
-  function speakAiText(text) {
-    if (!text || !window.speechSynthesis) {
+  var _speakingMsgIdx = null;
+  var _isAiSpeaking = false;
+
+  function updateListenButtonUi() {
+    var btns = document.querySelectorAll('[id^="aiListenBtn_"]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var bIdx = parseInt(String(b.id || '').replace('aiListenBtn_', ''), 10);
+      var active = _isAiSpeaking && bIdx === _speakingMsgIdx;
+      b.className = 'btn ' + (active ? 'btn-danger-outline' : 'btn-secondary') + ' btn-sm';
+      b.title = active ? 'Stop speaking' : 'Read aloud';
+      b.innerHTML = active
+        ? '<i data-lucide="square"></i> Stop'
+        : '<i data-lucide="volume-2"></i> Listen';
+    }
+    UI.refreshIcons();
+  }
+
+  function stopAiSpeaking() {
+    _isAiSpeaking = false;
+    _speakingMsgIdx = null;
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (e) {}
+    updateListenButtonUi();
+  }
+
+  function speakAiText(text, msgIdx) {
+    if (!text || typeof window === 'undefined' || !window.speechSynthesis) {
       toast('Voice playback is not supported on this browser.', 'warning');
       return;
     }
@@ -4775,15 +4871,37 @@ var App = (function () {
       var utt = new SpeechSynthesisUtterance(String(text));
       utt.lang = 'en-IN';
       utt.rate = 1.0;
+      _isAiSpeaking = true;
+      _speakingMsgIdx = (msgIdx !== undefined && msgIdx !== null) ? msgIdx : null;
+      updateListenButtonUi();
+      utt.onend = function () {
+        _isAiSpeaking = false;
+        _speakingMsgIdx = null;
+        updateListenButtonUi();
+      };
+      utt.onerror = function () {
+        _isAiSpeaking = false;
+        _speakingMsgIdx = null;
+        updateListenButtonUi();
+      };
       window.speechSynthesis.speak(utt);
     } catch (e) {
-      // ignore speech errors
+      _isAiSpeaking = false;
+      _speakingMsgIdx = null;
+      updateListenButtonUi();
     }
   }
 
   function speakAiMessage(idx) {
+    if (_isAiSpeaking && _speakingMsgIdx === idx) {
+      stopAiSpeaking();
+      return;
+    }
     var msg = state.aiMessages && state.aiMessages[idx];
-    if (msg && msg.reply && msg.reply.summaryText) speakAiText(msg.reply.summaryText);
+    var spokenText = (msg && msg.geminiAnswer) ? msg.geminiAnswer : (msg && msg.reply && msg.reply.summaryText ? msg.reply.summaryText : '');
+    if (spokenText) {
+      speakAiText(spokenText, idx);
+    }
   }
 
   function toggleAiAutoSpeak() {
@@ -4793,6 +4911,7 @@ var App = (function () {
   }
 
   function clearAiChat() {
+    stopAiSpeaking();
     state.aiMessages = [];
     loadAiAssistant();
   }
@@ -4884,8 +5003,9 @@ var App = (function () {
       toast(reply.summaryText, 'warning');
     }
 
+    var botIdx = state.aiMessages.indexOf(botMsg);
     if (state.aiAutoSpeak && reply && reply.summaryText && !shouldCallGemini && reply.action !== 'call') {
-      speakAiText(reply.summaryText);
+      speakAiText(reply.summaryText, botIdx);
     }
 
     if (shouldCallGemini) {
@@ -4893,7 +5013,7 @@ var App = (function () {
         botMsg.geminiLoading = false;
         if (res && res.ok && res.data && res.data.answer) {
           botMsg.geminiAnswer = res.data.answer;
-          if (state.aiAutoSpeak) speakAiText(res.data.answer);
+          if (state.aiAutoSpeak) speakAiText(res.data.answer, state.aiMessages.indexOf(botMsg));
         } else if (res && res.error) {
           botMsg.geminiError = res.error;
         }
@@ -5157,7 +5277,9 @@ var App = (function () {
             (m.query && m.query !== 'overview' && !m.geminiAnswer && !m.geminiLoading
               ? '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.enhanceAiWithGemini(' + idx + ')" title="Ask Gemini AI"><i data-lucide="wand-2"></i> Gemini</button>'
               : '') +
-            '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="Read aloud"><i data-lucide="volume-2"></i> Listen</button>' +
+            '<button type="button" id="aiListenBtn_' + idx + '" class="btn ' + (_isAiSpeaking && _speakingMsgIdx === idx ? 'btn-danger-outline' : 'btn-secondary') + ' btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="' + (_isAiSpeaking && _speakingMsgIdx === idx ? 'Stop speaking' : 'Read aloud') + '">' +
+              (_isAiSpeaking && _speakingMsgIdx === idx ? '<i data-lucide="square"></i> Stop' : '<i data-lucide="volume-2"></i> Listen') +
+            '</button>' +
           '</div>' +
         '</div>' +
         renderAiReplyHtml(m.reply, idx) +
@@ -5257,6 +5379,7 @@ var App = (function () {
     submitAiForm: submitAiForm,
     toggleAiVoice: toggleAiVoice,
     speakAiMessage: speakAiMessage,
+    stopAiSpeaking: stopAiSpeaking,
     toggleAiAutoSpeak: toggleAiAutoSpeak,
     enhanceAiWithGemini: enhanceAiWithGemini,
     clearAiChat: clearAiChat,
