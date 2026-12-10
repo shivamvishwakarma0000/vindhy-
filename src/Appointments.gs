@@ -191,10 +191,14 @@ var AppointmentsService = (function () {
       ptMap[patients[i].Patient_ID] = patients[i];
     }
 
+    var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
     var lastVisitByPt = {};
+    var presentDateMap = {};
     for (var a = 0; a < attendance.length; a++) {
       if (attendance[a].Attendance_Status === 'Present') {
         var pid = attendance[a].Patient_ID;
+        if (!presentDateMap[pid]) presentDateMap[pid] = {};
+        presentDateMap[pid][attendance[a].Visit_Date] = true;
         if (!lastVisitByPt[pid] || attendance[a].Visit_Date > lastVisitByPt[pid]) {
           lastVisitByPt[pid] = attendance[a].Visit_Date;
         }
@@ -205,6 +209,7 @@ var AppointmentsService = (function () {
     for (var f = 0; f < appointments.length; f++) {
       var ap = appointments[f];
       if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) {
+        if (!allowMultiple && presentDateMap[ap.Patient_ID] && presentDateMap[ap.Patient_ID][ap.Appointment_Date]) continue;
         futureScheduledByPt[ap.Patient_ID] = true;
       }
     }
@@ -244,6 +249,9 @@ var AppointmentsService = (function () {
       }
 
       if (app.Appointment_Status === 'Scheduled') {
+        if (!allowMultiple && presentDateMap[app.Patient_ID] && presentDateMap[app.Patient_ID][app.Appointment_Date]) {
+          continue;
+        }
         if (app.Appointment_Date === refDate) {
           todayList.push(enrichApp(app));
         } else if (app.Appointment_Date === tomorrow) {

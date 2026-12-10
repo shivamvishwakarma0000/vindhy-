@@ -562,3 +562,56 @@ test('Fast sync (apiSyncIfChanged) skips unchanged sheets, detects cross-device 
   assert.equal(sFresh.data.snapshot.patients[0].Patient_Name, 'Manually Edited In Sheet');
   assert.notEqual(sFresh.data.syncVer, ver2);
 });
+
+test('Attendance board deduplicates Scheduled Pending + Walk-in Present and links Scheduled follow-ups automatically', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+
+  // Patient 1 (Kaynat scenario): registered with follow-up today, then marked Present via Walk-in without appointmentId
+  const p1 = env.apiRegisterPatient({
+    patientName: 'Kaynat Followup Test',
+    phoneNumber: '9876500001',
+    age: 32,
+    primaryReason: 'Back pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: today,
+    nextFollowupDate: today
+  }).data.patient.Patient_ID;
+
+  // Marking Present via Walk-in (appointmentId = '') must claim today's Scheduled appointment with ZERO Pending duplicate
+  const m1 = env.apiMarkAttendance({
+    patientId: p1,
+    visitDate: today,
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'ATT_CLAIM_1'
+  });
+  assert.equal(m1.ok, true);
+
+  const boardAfterClaim = env.apiGetDailyAttendance(today).data;
+  assert.equal(boardAfterClaim.summary.totalScheduled, 1);
+  assert.equal(boardAfterClaim.summary.present, 1);
+  assert.equal(boardAfterClaim.summary.pending, 0);
+  assert.equal(boardAfterClaim.rows[0].Payment_Badge, 'Paid (Cash)');
+
+  // Even if an existing Sheet already has an extra orphan Scheduled appointment on the same date, both Server and Store deduplicate cleanly
+  env.AppointmentsService.createAppointmentInternal({
+    patientId: p1,
+    appointmentDate: today,
+    appointmentType: 'Regular follow-up',
+    appointmentStatus: 'Scheduled',
+    notes: 'Stale duplicate scheduled row'
+  });
+
+  const boardDedup = env.apiGetDailyAttendance(today).data;
+  assert.equal(boardDedup.summary.totalScheduled, 1);
+  assert.equal(boardDedup.summary.present, 1);
+  assert.equal(boardDedup.summary.pending, 0);
+
+  const fuDedup = env.apiGetFollowups(today).data;
+  assert.equal(fuDedup.today.filter(a => a.Patient_ID === p1).length, 0);
+});

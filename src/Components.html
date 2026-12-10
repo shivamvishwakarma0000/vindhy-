@@ -68,10 +68,10 @@ var UI = (function () {
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
-    if (s === 'Present' || s === 'Paid' || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
-    else if (s === 'New' || s === 'Registered') cls = 'badge-teal';
+    if (s === 'Present' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
+    else if (s === 'Absent' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    else if (s === 'New' || s === 'Registered' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
     else if (s === 'Existing') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
@@ -265,11 +265,23 @@ var Store = (function () {
     if (!pt) return null;
     var vDate = payload.visitDate || _snap.today;
     var status = payload.status || 'Present';
+    var targetAppId = payload.appointmentId || '';
+    var allowMult = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    if (!allowMult && !payload.forceNewSession) {
+      for (var ap0 = 0; ap0 < _snap.appointments.length; ap0++) {
+        var candApp = _snap.appointments[ap0];
+        if (candApp.Patient_ID === payload.patientId && candApp.Appointment_Date === vDate && candApp.Appointment_Status === 'Scheduled') {
+          if (!targetAppId) targetAppId = candApp.Appointment_ID;
+          candApp.Appointment_Status = (candApp.Appointment_ID === targetAppId) ? (status === 'Pending' ? 'Scheduled' : status) : 'Cancelled';
+        }
+      }
+    }
+
     var attId = payload.attendanceId || '';
     var existingAtt = null;
     for (var i = 0; i < _snap.attendance.length; i++) {
       var a = _snap.attendance[i];
-      if ((attId && a.Attendance_ID === attId) || (payload.appointmentId && a.Appointment_ID === payload.appointmentId) || (!payload.appointmentId && a.Patient_ID === payload.patientId && a.Visit_Date === vDate)) {
+      if ((attId && a.Attendance_ID === attId) || (targetAppId && a.Appointment_ID === targetAppId) || (a.Patient_ID === payload.patientId && a.Visit_Date === vDate && !allowMult && !payload.forceNewSession)) {
         existingAtt = a;
         break;
       }
@@ -287,6 +299,7 @@ var Store = (function () {
     }
 
     if (existingAtt) {
+      existingAtt.Appointment_ID = targetAppId || existingAtt.Appointment_ID || '';
       existingAtt.Attendance_Status = status;
       existingAtt.Arrival_Time = arrTime || existingAtt.Arrival_Time;
       existingAtt.Session_Notes = notesCombined;
@@ -299,7 +312,7 @@ var Store = (function () {
       _snap.attendance.push({
         Attendance_ID: targetAttId,
         Patient_ID: payload.patientId,
-        Appointment_ID: payload.appointmentId || '',
+        Appointment_ID: targetAppId || '',
         Visit_Date: vDate,
         Arrival_Time: arrTime,
         Attendance_Status: status,
@@ -310,9 +323,9 @@ var Store = (function () {
       });
     }
 
-    if (payload.appointmentId) {
+    if (targetAppId) {
       for (var ap = 0; ap < _snap.appointments.length; ap++) {
-        if (_snap.appointments[ap].Appointment_ID === payload.appointmentId) {
+        if (_snap.appointments[ap].Appointment_ID === targetAppId) {
           _snap.appointments[ap].Appointment_Status = status === 'Pending' ? 'Scheduled' : status;
           break;
         }
@@ -797,8 +810,20 @@ var Store = (function () {
       var todayCharge = attObj ? (ptChgs.find(function (ch) { return ch.Related_Attendance_ID === attObj.Attendance_ID && ch.Charge_Status !== 'Cancelled'; }) || null) : null;
       var monthlyInfo = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
 
-      var badge = 'Pending';
-      if (todayCharge) badge = todayCharge.Charge_Status;
+      var badge = status === 'Pending' ? ('Est. ₹' + roundMoney(pt.Agreed_Fee || 0)) : 'Clear';
+      if (todayCharge) {
+        var modeSuffix = '';
+        if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
+          var ptPays = _byPt.payments[patientId] || [];
+          var linkedPays = ptPays.filter(function (py) {
+            return py.Correction_Status !== 'Voided' && (py.Related_Charge_ID === todayCharge.Charge_ID || (py.Transaction_Date === date && py.Transaction_Type === 'Payment'));
+          });
+          if (linkedPays.length > 0 && linkedPays[linkedPays.length - 1].Payment_Mode) {
+            modeSuffix = ' (' + linkedPays[linkedPays.length - 1].Payment_Mode + ')';
+          }
+        }
+        badge = todayCharge.Charge_Status + modeSuffix;
+      }
       else if (toPaise(fin.outstandingDues) > 0) badge = 'Due ₹' + fin.outstandingDues;
       else if (activePkg[patientId]) badge = 'Package (' + activePkg[patientId].Sessions_Remaining + ' left)';
       else if (toPaise(fin.availableAdvance) > 0) badge = 'Advance ₹' + fin.availableAdvance;
@@ -827,6 +852,37 @@ var Store = (function () {
     for (var s = 0; s < attOnDate.length; s++) {
       if (!seenAtt[attOnDate[s].Attendance_ID]) rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
     }
+
+    var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    if (!allowMultBoard) {
+      var settledPt = {};
+      for (var sr = 0; sr < rows.length; sr++) {
+        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
+          settledPt[rows[sr].Patient_ID] = true;
+        }
+      }
+      var seenPending = {};
+      rows = rows.filter(function (row) {
+        if (row.Attendance_Status === 'Pending') {
+          if (settledPt[row.Patient_ID]) return false;
+          if (seenPending[row.Patient_ID]) return false;
+          seenPending[row.Patient_ID] = true;
+        }
+        return true;
+      });
+    }
+
+    rows.sort(function (a, b) {
+      var rank = function (st) { return st === 'Pending' ? 0 : (st === 'Present' ? 1 : 2); };
+      var ra = rank(a.Attendance_Status), rb = rank(b.Attendance_Status);
+      if (ra !== rb) return ra - rb;
+      if (a.Attendance_Status === 'Present' && b.Attendance_Status === 'Present') {
+        if ((a.Arrival_Time || '') !== (b.Arrival_Time || '')) {
+          return (b.Arrival_Time || '') > (a.Arrival_Time || '') ? 1 : -1;
+        }
+      }
+      return String(a.Patient_Name || '').localeCompare(String(b.Patient_Name || ''));
+    });
 
     var present = rows.filter(function (r) { return r.Attendance_Status === 'Present'; });
     var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
@@ -886,17 +942,26 @@ var Store = (function () {
     var inactiveDays = parseInt(_snap.settings.inactive_days_threshold || '14', 10) || 14;
     var inactiveCutoff = addDays(refDate, -inactiveDays);
 
+    var allowMultFu = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
     var lastVisit = {};
+    var presentDateMap = {};
     for (var a = 0; a < _snap.attendance.length; a++) {
       var att = _snap.attendance[a];
-      if (att.Attendance_Status === 'Present' && (!lastVisit[att.Patient_ID] || att.Visit_Date > lastVisit[att.Patient_ID])) {
-        lastVisit[att.Patient_ID] = att.Visit_Date;
+      if (att.Attendance_Status === 'Present') {
+        if (!presentDateMap[att.Patient_ID]) presentDateMap[att.Patient_ID] = {};
+        presentDateMap[att.Patient_ID][att.Visit_Date] = true;
+        if (!lastVisit[att.Patient_ID] || att.Visit_Date > lastVisit[att.Patient_ID]) {
+          lastVisit[att.Patient_ID] = att.Visit_Date;
+        }
       }
     }
     var futureScheduled = {};
     for (var f = 0; f < _snap.appointments.length; f++) {
       var ap = _snap.appointments[f];
-      if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) futureScheduled[ap.Patient_ID] = true;
+      if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) {
+        if (!allowMultFu && presentDateMap[ap.Patient_ID] && presentDateMap[ap.Patient_ID][ap.Appointment_Date]) continue;
+        futureScheduled[ap.Patient_ID] = true;
+      }
     }
 
     var today = [], tomorrowL = [], upcoming = [], overdue = [], missed = [];
@@ -915,6 +980,7 @@ var Store = (function () {
         if (app.Appointment_Status !== 'Scheduled' || app.Appointment_Date < refDate) continue;
       }
       if (app.Appointment_Status === 'Scheduled') {
+        if (!allowMultFu && presentDateMap[app.Patient_ID] && presentDateMap[app.Patient_ID][app.Appointment_Date]) continue;
         if (app.Appointment_Date === refDate) today.push(enrich(app));
         else if (app.Appointment_Date === tomorrow) tomorrowL.push(enrich(app));
         else if (app.Appointment_Date > tomorrow && app.Appointment_Date <= upcomingEnd) upcoming.push(enrich(app));

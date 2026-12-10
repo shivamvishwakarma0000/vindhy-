@@ -2024,6 +2024,19 @@
     border-color: #16865B !important;
     color: #166534 !important;
   }
+  .stat-mini.att-filter-box {
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.14s ease;
+  }
+  .stat-mini.att-filter-box:hover {
+    border-color: var(--teal);
+    transform: translateY(-1px);
+  }
+  .stat-mini.att-filter-box.att-stat-active {
+    border-color: var(--teal);
+    background: #F2FBF9;
+    box-shadow: 0 0 0 2px rgba(22, 140, 137, 0.22);
+  }
 </style>
 
 </head>
@@ -2342,10 +2355,10 @@ var UI = (function () {
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
-    if (s === 'Present' || s === 'Paid' || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Due' || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Partially Paid' || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
-    else if (s === 'New' || s === 'Registered') cls = 'badge-teal';
+    if (s === 'Present' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
+    else if (s === 'Absent' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    else if (s === 'New' || s === 'Registered' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
     else if (s === 'Existing') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
@@ -2539,11 +2552,23 @@ var Store = (function () {
     if (!pt) return null;
     var vDate = payload.visitDate || _snap.today;
     var status = payload.status || 'Present';
+    var targetAppId = payload.appointmentId || '';
+    var allowMult = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    if (!allowMult && !payload.forceNewSession) {
+      for (var ap0 = 0; ap0 < _snap.appointments.length; ap0++) {
+        var candApp = _snap.appointments[ap0];
+        if (candApp.Patient_ID === payload.patientId && candApp.Appointment_Date === vDate && candApp.Appointment_Status === 'Scheduled') {
+          if (!targetAppId) targetAppId = candApp.Appointment_ID;
+          candApp.Appointment_Status = (candApp.Appointment_ID === targetAppId) ? (status === 'Pending' ? 'Scheduled' : status) : 'Cancelled';
+        }
+      }
+    }
+
     var attId = payload.attendanceId || '';
     var existingAtt = null;
     for (var i = 0; i < _snap.attendance.length; i++) {
       var a = _snap.attendance[i];
-      if ((attId && a.Attendance_ID === attId) || (payload.appointmentId && a.Appointment_ID === payload.appointmentId) || (!payload.appointmentId && a.Patient_ID === payload.patientId && a.Visit_Date === vDate)) {
+      if ((attId && a.Attendance_ID === attId) || (targetAppId && a.Appointment_ID === targetAppId) || (a.Patient_ID === payload.patientId && a.Visit_Date === vDate && !allowMult && !payload.forceNewSession)) {
         existingAtt = a;
         break;
       }
@@ -2561,6 +2586,7 @@ var Store = (function () {
     }
 
     if (existingAtt) {
+      existingAtt.Appointment_ID = targetAppId || existingAtt.Appointment_ID || '';
       existingAtt.Attendance_Status = status;
       existingAtt.Arrival_Time = arrTime || existingAtt.Arrival_Time;
       existingAtt.Session_Notes = notesCombined;
@@ -2573,7 +2599,7 @@ var Store = (function () {
       _snap.attendance.push({
         Attendance_ID: targetAttId,
         Patient_ID: payload.patientId,
-        Appointment_ID: payload.appointmentId || '',
+        Appointment_ID: targetAppId || '',
         Visit_Date: vDate,
         Arrival_Time: arrTime,
         Attendance_Status: status,
@@ -2584,9 +2610,9 @@ var Store = (function () {
       });
     }
 
-    if (payload.appointmentId) {
+    if (targetAppId) {
       for (var ap = 0; ap < _snap.appointments.length; ap++) {
-        if (_snap.appointments[ap].Appointment_ID === payload.appointmentId) {
+        if (_snap.appointments[ap].Appointment_ID === targetAppId) {
           _snap.appointments[ap].Appointment_Status = status === 'Pending' ? 'Scheduled' : status;
           break;
         }
@@ -3071,8 +3097,20 @@ var Store = (function () {
       var todayCharge = attObj ? (ptChgs.find(function (ch) { return ch.Related_Attendance_ID === attObj.Attendance_ID && ch.Charge_Status !== 'Cancelled'; }) || null) : null;
       var monthlyInfo = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
 
-      var badge = 'Pending';
-      if (todayCharge) badge = todayCharge.Charge_Status;
+      var badge = status === 'Pending' ? ('Est. ₹' + roundMoney(pt.Agreed_Fee || 0)) : 'Clear';
+      if (todayCharge) {
+        var modeSuffix = '';
+        if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
+          var ptPays = _byPt.payments[patientId] || [];
+          var linkedPays = ptPays.filter(function (py) {
+            return py.Correction_Status !== 'Voided' && (py.Related_Charge_ID === todayCharge.Charge_ID || (py.Transaction_Date === date && py.Transaction_Type === 'Payment'));
+          });
+          if (linkedPays.length > 0 && linkedPays[linkedPays.length - 1].Payment_Mode) {
+            modeSuffix = ' (' + linkedPays[linkedPays.length - 1].Payment_Mode + ')';
+          }
+        }
+        badge = todayCharge.Charge_Status + modeSuffix;
+      }
       else if (toPaise(fin.outstandingDues) > 0) badge = 'Due ₹' + fin.outstandingDues;
       else if (activePkg[patientId]) badge = 'Package (' + activePkg[patientId].Sessions_Remaining + ' left)';
       else if (toPaise(fin.availableAdvance) > 0) badge = 'Advance ₹' + fin.availableAdvance;
@@ -3101,6 +3139,37 @@ var Store = (function () {
     for (var s = 0; s < attOnDate.length; s++) {
       if (!seenAtt[attOnDate[s].Attendance_ID]) rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
     }
+
+    var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    if (!allowMultBoard) {
+      var settledPt = {};
+      for (var sr = 0; sr < rows.length; sr++) {
+        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
+          settledPt[rows[sr].Patient_ID] = true;
+        }
+      }
+      var seenPending = {};
+      rows = rows.filter(function (row) {
+        if (row.Attendance_Status === 'Pending') {
+          if (settledPt[row.Patient_ID]) return false;
+          if (seenPending[row.Patient_ID]) return false;
+          seenPending[row.Patient_ID] = true;
+        }
+        return true;
+      });
+    }
+
+    rows.sort(function (a, b) {
+      var rank = function (st) { return st === 'Pending' ? 0 : (st === 'Present' ? 1 : 2); };
+      var ra = rank(a.Attendance_Status), rb = rank(b.Attendance_Status);
+      if (ra !== rb) return ra - rb;
+      if (a.Attendance_Status === 'Present' && b.Attendance_Status === 'Present') {
+        if ((a.Arrival_Time || '') !== (b.Arrival_Time || '')) {
+          return (b.Arrival_Time || '') > (a.Arrival_Time || '') ? 1 : -1;
+        }
+      }
+      return String(a.Patient_Name || '').localeCompare(String(b.Patient_Name || ''));
+    });
 
     var present = rows.filter(function (r) { return r.Attendance_Status === 'Present'; });
     var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
@@ -3160,17 +3229,26 @@ var Store = (function () {
     var inactiveDays = parseInt(_snap.settings.inactive_days_threshold || '14', 10) || 14;
     var inactiveCutoff = addDays(refDate, -inactiveDays);
 
+    var allowMultFu = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
     var lastVisit = {};
+    var presentDateMap = {};
     for (var a = 0; a < _snap.attendance.length; a++) {
       var att = _snap.attendance[a];
-      if (att.Attendance_Status === 'Present' && (!lastVisit[att.Patient_ID] || att.Visit_Date > lastVisit[att.Patient_ID])) {
-        lastVisit[att.Patient_ID] = att.Visit_Date;
+      if (att.Attendance_Status === 'Present') {
+        if (!presentDateMap[att.Patient_ID]) presentDateMap[att.Patient_ID] = {};
+        presentDateMap[att.Patient_ID][att.Visit_Date] = true;
+        if (!lastVisit[att.Patient_ID] || att.Visit_Date > lastVisit[att.Patient_ID]) {
+          lastVisit[att.Patient_ID] = att.Visit_Date;
+        }
       }
     }
     var futureScheduled = {};
     for (var f = 0; f < _snap.appointments.length; f++) {
       var ap = _snap.appointments[f];
-      if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) futureScheduled[ap.Patient_ID] = true;
+      if (ap.Appointment_Status === 'Scheduled' && ap.Appointment_Date >= refDate) {
+        if (!allowMultFu && presentDateMap[ap.Patient_ID] && presentDateMap[ap.Patient_ID][ap.Appointment_Date]) continue;
+        futureScheduled[ap.Patient_ID] = true;
+      }
     }
 
     var today = [], tomorrowL = [], upcoming = [], overdue = [], missed = [];
@@ -3189,6 +3267,7 @@ var Store = (function () {
         if (app.Appointment_Status !== 'Scheduled' || app.Appointment_Date < refDate) continue;
       }
       if (app.Appointment_Status === 'Scheduled') {
+        if (!allowMultFu && presentDateMap[app.Patient_ID] && presentDateMap[app.Patient_ID][app.Appointment_Date]) continue;
         if (app.Appointment_Date === refDate) today.push(enrich(app));
         else if (app.Appointment_Date === tomorrow) tomorrowL.push(enrich(app));
         else if (app.Appointment_Date > tomorrow && app.Appointment_Date <= upcomingEnd) upcoming.push(enrich(app));
@@ -4208,6 +4287,7 @@ var App = (function () {
     patientsFeeType: 'All',
     patientsTodayAtt: 'All',
     patientsPage: 1,
+    attendanceFilter: 'All',
     activeModalSubmitLock: false,
     activeProfileData: null,
     lastSyncVer: '',
@@ -6633,33 +6713,61 @@ var App = (function () {
     loadAttendance();
   }
 
+  function setAttendanceFilter(filterVal) {
+    state.attendanceFilter = filterVal || 'All';
+    loadAttendance();
+  }
+
   function renderAttendanceBoard(board) {
     updateChrome('attendance', 'Daily Attendance');
     var s = board.summary;
+    var activeFilter = state.attendanceFilter || 'All';
+    var allRows = board.rows || [];
+    var filteredRows = allRows.filter(function (r) {
+      if (activeFilter === 'Pending') return r.Attendance_Status === 'Pending';
+      if (activeFilter === 'Present') return r.Attendance_Status === 'Present';
+      if (activeFilter === 'Absent') return r.Attendance_Status === 'Absent';
+      if (activeFilter === 'Walk-in') return !!r.Is_Walk_In;
+      return true;
+    });
+
+    var attFilterChips =
+      '<div class="mini-chip-bar" style="margin-bottom:0;padding:10px 14px 2px;">' +
+        '<button type="button" class="mini-filter-chip' + (activeFilter === 'All' ? ' active' : '') + '" onclick="App.setAttendanceFilter(\'All\')">All (' + s.totalScheduled + ')</button>' +
+        '<button type="button" class="mini-filter-chip' + (activeFilter === 'Pending' ? ' active' : '') + '" onclick="App.setAttendanceFilter(\'Pending\')">Pending (' + s.pending + ')</button>' +
+        '<button type="button" class="mini-filter-chip chip-green' + (activeFilter === 'Present' ? ' active' : '') + '" onclick="App.setAttendanceFilter(\'Present\')">✓ Present (' + s.present + ')</button>' +
+        '<button type="button" class="mini-filter-chip chip-red' + (activeFilter === 'Absent' ? ' active' : '') + '" onclick="App.setAttendanceFilter(\'Absent\')">✗ Absent (' + s.absent + ')</button>' +
+        '<button type="button" class="mini-filter-chip' + (activeFilter === 'Walk-in' ? ' active' : '') + '" onclick="App.setAttendanceFilter(\'Walk-in\')">Walk-ins (' + s.walkIns + ')</button>' +
+      '</div>';
 
     var contentHtml = '';
-    if (!board.rows || board.rows.length === 0) {
+    if (allRows.length === 0) {
       contentHtml = UI.emptyState('calendar-check', 'No appointments or visits on ' + UI.date(board.date),
         'Add a walk-in patient or schedule follow-ups for this date.',
         '<button class="btn btn-teal btn-sm" onclick="App.openWalkInModal(\'' + UI.esc(board.date) + '\')"><i data-lucide="user-plus"></i> Add Walk-in Patient</button>');
+    } else if (filteredRows.length === 0) {
+      contentHtml = attFilterChips + UI.emptyState('filter', 'No ' + activeFilter + ' patients on ' + UI.date(board.date),
+        activeFilter === 'Pending' ? 'All scheduled patients for this date have already been marked Present or Absent.' : 'Try switching filter above to view all patients.',
+        '<button class="btn btn-secondary btn-sm" onclick="App.setAttendanceFilter(\'All\')">Show All Patients (' + s.totalScheduled + ')</button>');
     } else {
-      contentHtml =
+      contentHtml = attFilterChips +
         '<div class="table-wrap desktop-table-only"><table><thead><tr>' +
-          '<th>Patient</th><th>Type</th><th>Follow-up / Plan</th><th>Payment Status</th><th>Attendance</th><th>Actions</th>' +
+          '<th>Patient</th><th>Visit / Session</th><th>Plan &amp; Follow-up</th><th>Payment</th><th>Attendance</th><th>Actions</th>' +
         '</tr></thead><tbody>' +
-        board.rows.map(function (r) {
+        filteredRows.map(function (r) {
           var stLower = String(r.Attendance_Status || 'Pending').toLowerCase();
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
+          var sourceLabel = r.Is_Walk_In ? '<span style="color:var(--teal);font-weight:600;">Walk-in</span>' : '<span style="color:var(--text-muted);">Scheduled</span>';
           return '<tr class="row-status-' + stLower + flashCls + '">' +
             '<td>' +
-              '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:600;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
-              '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.esc(r.Phone_Number) : '') + (r.Is_Walk_In ? ' • <span style="color:var(--teal);font-weight:600;">Walk-in</span>' : '') + '</div>' +
+              '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
+              '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.phoneLink(r.Phone_Number) : '') + ' • ' + sourceLabel + '</div>' +
             '</td>' +
             '<td>' + UI.statusBadge(r.Visit_Type) + (r.Session_Number ? '<div class="help-text">Session #' + r.Session_Number + '</div>' : '') + '</td>' +
             '<td><div>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</div>' +
               '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
-              ((r.Payment_Badge === 'Unpaid' || r.Payment_Badge === 'Partially Paid')
+              ((r.Payment_Badge && (r.Payment_Badge.indexOf('Unpaid') === 0 || r.Payment_Badge.indexOf('Partially Paid') === 0))
                 ? '<div style="margin-top:4px;"><span class="due-date-pill mono">Due: ' + UI.esc(UI.date(board.date)) + '</span></div>'
                 : '') +
               (r.Outstanding_Dues > 0 ? '<div class="help-text" style="color:var(--danger);font-weight:600;">Total Dues: ' + UI.money(r.Outstanding_Dues) + '</div>' : '') +
@@ -6668,13 +6776,13 @@ var App = (function () {
             '<td>' + UI.statusBadge(r.Attendance_Status) + (r.Arrival_Time ? '<div class="help-text mono">' + UI.esc(r.Arrival_Time) + '</div>' : '') + '</td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               (r.Attendance_Status === 'Pending'
-                ? '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">PRESENT</button>' +
-                  '<button class="btn btn-danger-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">ABSENT</button>' +
-                  '<button class="btn btn-secondary btn-sm" onclick="App.markPendingQuick(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">PENDING</button>'
+                ? '<button class="btn btn-present-solid btn-sm" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">✓ Mark Present</button>' +
+                  '<button class="btn btn-danger-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">✗ Absent</button>'
                 : (r.Attendance_Status === 'Absent'
                   ? '<button class="btn btn-present-solid btn-sm" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">Mark Present</button>' +
                     '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>'
-                  : '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' +
+                  : '<button class="btn btn-soft-navy btn-sm" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">Profile</button>' +
+                    '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' +
                     (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : ''))
               ) +
             '</div></td>' +
@@ -6683,27 +6791,33 @@ var App = (function () {
         '</tbody></table></div>' +
 
         '<div class="mobile-cards">' +
-        board.rows.map(function (r) {
+        filteredRows.map(function (r) {
           var boxCls = r.Attendance_Status === 'Present' ? 'status-box-present' : (r.Attendance_Status === 'Absent' ? 'status-box-absent' : 'status-box-pending');
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
+          var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : 'Scheduled';
           return '<div class="mobile-card ' + boxCls + flashCls + '">' +
-            '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
-              '<div><strong onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) +
-              '<div class="help-text">' + UI.esc(r.Patient_ID) + ' • ' + UI.esc(r.Phone_Number || 'No phone') + '</div></div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div style="min-width:0;"><strong class="pt-card-name" style="cursor:pointer;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) +
+              '<div class="help-text">' + UI.esc(r.Patient_ID) + ' • ' + (r.Phone_Number ? UI.phoneLink(r.Phone_Number) : 'No phone') + ' • ' + sourceLabelM + '</div></div>' +
               UI.statusBadge(r.Attendance_Status) +
             '</div>' +
-            '<div class="help-text">Fee: ' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ') • ' + UI.esc(r.Payment_Badge) + '</div>' +
-            ((r.Payment_Badge === 'Unpaid' || r.Payment_Badge === 'Partially Paid')
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;">' +
+              '<span>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</span>' +
+              UI.statusBadge(r.Payment_Badge) +
+              (r.Arrival_Time ? '<span class="help-text mono">• ' + UI.esc(r.Arrival_Time.slice(0, 5)) + '</span>' : '') +
+            '</div>' +
+            ((r.Payment_Badge && (r.Payment_Badge.indexOf('Unpaid') === 0 || r.Payment_Badge.indexOf('Partially Paid') === 0))
               ? '<div><span class="due-date-pill mono">Payment Due Date: ' + UI.esc(UI.date(board.date)) + '</span></div>'
               : '') +
             '<div style="display:flex;gap:8px;">' +
               (r.Attendance_Status === 'Pending'
-                ? '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">PRESENT</button>' +
-                  '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">ABSENT</button>'
+                ? '<button class="btn btn-present-solid btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">✓ Mark Present</button>' +
+                  '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">✗ Absent</button>'
                 : (r.Attendance_Status === 'Absent'
                   ? '<button class="btn btn-present-solid btn-sm" style="flex:1;" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">Mark Present</button>' +
                     '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>'
-                  : '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct Status</button>' +
+                  : '<button class="btn btn-soft-navy btn-sm" style="flex:1;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">Profile</button>' +
+                    '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' +
                     (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : ''))) +
             '</div>' +
           '</div>';
@@ -6727,11 +6841,11 @@ var App = (function () {
       '</div>' +
 
       '<div class="stat-row-box">' +
-        '<div class="stat-mini"><div class="lbl">Total Scheduled</div><div class="val">' + s.totalScheduled + '</div></div>' +
-        '<div class="stat-mini"><div class="lbl">Present</div><div class="val" style="color:var(--success);">' + s.present + '</div></div>' +
-        '<div class="stat-mini"><div class="lbl">Absent</div><div class="val" style="color:var(--danger);">' + s.absent + '</div></div>' +
-        '<div class="stat-mini"><div class="lbl">Pending</div><div class="val" style="color:var(--warning);">' + s.pending + '</div></div>' +
-        '<div class="stat-mini"><div class="lbl">Walk-ins</div><div class="val" style="color:var(--teal);">' + s.walkIns + '</div></div>' +
+        '<div class="stat-mini att-filter-box' + (activeFilter === 'All' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'All\')"><div class="lbl">Total Today</div><div class="val">' + s.totalScheduled + '</div></div>' +
+        '<div class="stat-mini att-filter-box' + (activeFilter === 'Present' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'Present\')"><div class="lbl">Present</div><div class="val" style="color:var(--success);">' + s.present + '</div></div>' +
+        '<div class="stat-mini att-filter-box' + (activeFilter === 'Absent' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'Absent\')"><div class="lbl">Absent</div><div class="val" style="color:var(--danger);">' + s.absent + '</div></div>' +
+        '<div class="stat-mini att-filter-box' + (activeFilter === 'Pending' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'Pending\')"><div class="lbl">Pending</div><div class="val" style="color:var(--warning);">' + s.pending + '</div></div>' +
+        '<div class="stat-mini att-filter-box' + (activeFilter === 'Walk-in' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'Walk-in\')"><div class="lbl">Walk-ins</div><div class="val" style="color:var(--teal);">' + s.walkIns + '</div></div>' +
       '</div>' +
 
       '<div class="card">' +
@@ -9416,6 +9530,7 @@ var App = (function () {
     openAttendanceForDate: openAttendanceForDate,
     loadAttendance: loadAttendance,
     onAttendanceDateChange: onAttendanceDateChange,
+    setAttendanceFilter: setAttendanceFilter,
     openPresentModal: openPresentModal,
     togglePresentPaySection: togglePresentPaySection,
     updatePresentDuePreview: updatePresentDuePreview,
@@ -9496,7 +9611,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhom9dd","builtAt":"2026-12-10T14:58:21.553Z","parentCommit":"caf9a360bafa1b9c01f001357df51e81197a62fd","parentShort":"caf9a36"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhp0rp7","builtAt":"2026-12-10T15:09:38.491Z","parentCommit":"b232319deec0679442f90f698d0fb61f901ab6a0","parentShort":"b232319"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

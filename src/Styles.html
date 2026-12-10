@@ -2000,4 +2000,17 @@
     border-color: #16865B !important;
     color: #166534 !important;
   }
+  .stat-mini.att-filter-box {
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.14s ease;
+  }
+  .stat-mini.att-filter-box:hover {
+    border-color: var(--teal);
+    transform: translateY(-1px);
+  }
+  .stat-mini.att-filter-box.att-stat-active {
+    border-color: var(--teal);
+    background: #F2FBF9;
+    box-shadow: 0 0 0 2px rgba(22, 140, 137, 0.22);
+  }
 </style>
