@@ -504,3 +504,58 @@ test('Rewriting Absent (including after 8 PM Close Day) to Present succeeds clea
   assert.equal(searchAfter.items[0].Patient_ID, pid);
   assert.equal(searchAfter.items[0].Today_Attendance, 'Present');
 });
+
+test('Fast sync (apiSyncIfChanged) skips unchanged sheets, detects cross-device writes, and forceFresh catches direct Sheet edits', () => {
+  const env = createGasTestEnv();
+  const unlock = env.apiUnlockClinic('vindhy', null, true);
+  assert.equal(unlock.ok, true);
+  const token = unlock.data.token;
+
+  // Initial fresh sync
+  const s1 = env.apiRpc(token, 'apiSyncIfChanged', ['', true]);
+  assert.equal(s1.ok, true);
+  assert.equal(s1.data.changed, true);
+  const ver1 = s1.data.syncVer;
+  assert.ok(ver1);
+
+  // Subsequent poll with matching syncVer returns changed: false immediately
+  const s2 = env.apiRpc(token, 'apiSyncIfChanged', [ver1, false]);
+  assert.equal(s2.ok, true);
+  assert.equal(s2.data.changed, false);
+  assert.equal(s2.data.syncVer, ver1);
+
+  // Simulate another device registering a patient via RPC -> bumps syncVer
+  const reg = env.apiRpc(token, 'apiRegisterPatient', [{
+    patientName: 'Synced Patient',
+    phoneNumber: '9876543219',
+    age: 30,
+    primaryReason: 'Shoulder pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  }]);
+  assert.equal(reg.ok, true);
+  assert.ok(reg.partialSnapshot && reg.partialSnapshot.syncVer);
+  assert.notEqual(reg.partialSnapshot.syncVer, ver1);
+
+  // First device polls with old ver1 -> immediately receives changed: true with new patient
+  const s3 = env.apiRpc(token, 'apiSyncIfChanged', [ver1, false]);
+  assert.equal(s3.ok, true);
+  assert.equal(s3.data.changed, true);
+  assert.equal(s3.data.snapshot.patients.length, 1);
+  assert.equal(s3.data.snapshot.patients[0].Patient_Name, 'Synced Patient');
+  const ver2 = s3.data.syncVer;
+
+  // Simulate manual direct edit inside Google Sheets (without calling RPC)
+  const ptSheet = env.__getSpreadsheet().getSheetByName('Patients');
+  const headers = ptSheet.getRange(1, 1, 1, ptSheet.getLastColumn()).getValues()[0];
+  const nameCol = headers.indexOf('Patient_Name') + 1;
+  ptSheet.getRange(2, nameCol, 1, 1).setValues([['Manually Edited In Sheet']]);
+  env.Database.invalidateSheetCache();
+
+  // Manual Refresh click (forceFresh = true) reads latest Sheet directly and bumps syncVer for other devices
+  const sFresh = env.apiRpc(token, 'apiSyncIfChanged', [ver2, true]);
+  assert.equal(sFresh.ok, true);
+  assert.equal(sFresh.data.changed, true);
+  assert.equal(sFresh.data.snapshot.patients[0].Patient_Name, 'Manually Edited In Sheet');
+  assert.notEqual(sFresh.data.syncVer, ver2);
+});

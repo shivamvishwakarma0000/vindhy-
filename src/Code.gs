@@ -71,9 +71,10 @@ function executeApi_(permissionAction, fn) {
 }
 
 function stripRowMeta_(rows, ctx, redact) {
+  var needRedact = !!redact && !(ctx && ctx.canViewClinicalNotes);
   var out = new Array(rows.length);
   for (var i = 0; i < rows.length; i++) {
-    var src = redact ? Security.redactClinicalFieldsIfRestricted(ctx, rows[i]) : rows[i];
+    var src = needRedact ? Security.redactClinicalFieldsIfRestricted(ctx, rows[i]) : rows[i];
     var clean = {};
     for (var k in src) {
       if (src.hasOwnProperty(k) && k !== '_rowNumber') {
@@ -87,18 +88,44 @@ function stripRowMeta_(rows, ctx, redact) {
 
 function getSnapCacheVer_() {
   try {
-    return CacheService.getScriptCache().get('CLINIC_SNAP_VER') || '1';
+    var v = CacheService.getScriptCache().get('CLINIC_SNAP_VER');
+    if (v) return v;
+    var initVer = String(Date.now());
+    CacheService.getScriptCache().put('CLINIC_SNAP_VER', initVer, 21600);
+    return initVer;
   } catch (e) {
     return '1';
   }
 }
 
 function bumpSnapCacheVer_() {
+  var nextVer = String(Date.now()) + '_' + Math.floor(Math.random() * 1000);
   try {
-    CacheService.getScriptCache().put('CLINIC_SNAP_VER', String(Date.now()), 21600);
+    CacheService.getScriptCache().put('CLINIC_SNAP_VER', nextVer, 21600);
   } catch (e) {
     // ignore cache errors
   }
+  return nextVer;
+}
+
+function hashSnapshotCore_(snap) {
+  var core = JSON.stringify([
+    snap.settings,
+    snap.patients,
+    snap.appointments,
+    snap.attendance,
+    snap.charges,
+    snap.payments,
+    snap.allocations,
+    snap.packages,
+    snap.treatmentRecords
+  ]);
+  var h = 2166136261;
+  for (var i = 0; i < core.length; i++) {
+    h ^= core.charCodeAt(i);
+    h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+  }
+  return h.toString(36) + ':' + core.length;
 }
 
 function getCachedClinicSnapshotOnly_(role) {
@@ -114,39 +141,88 @@ function getCachedClinicSnapshotOnly_(role) {
 function buildClinicSnapshot_(forceFresh) {
   if (!Database.isConfigured()) return null;
   var ctx = Security.getUserContext();
-  var cacheKey = 'CLINIC_SNAP_' + getSnapCacheVer_() + '_' + ctx.role;
+  var ver = getSnapCacheVer_();
+  var cacheKey = 'CLINIC_SNAP_' + ver + '_' + ctx.role;
+  var cache = CacheService.getScriptCache();
   if (!forceFresh) {
     try {
-      var cached = CacheService.getScriptCache().get(cacheKey);
+      var cached = cache.get(cacheKey);
       if (cached) return JSON.parse(cached);
     } catch (e) {
       // ignore cache read issues
     }
   }
-  var dbStatus = Database.validateDatabase();
-  if (!dbStatus.valid) return null;
+
+  var id = Database.getSpreadsheetId();
+  var dbStatus = null;
+  try {
+    var cachedValid = cache.get('DB_VALID_' + id);
+    if (cachedValid) {
+      var parsedV = JSON.parse(cachedValid);
+      if (parsedV && parsedV.valid) dbStatus = parsedV;
+    }
+  } catch (e) {}
+
+  var batchSheets = [
+    CONFIG.SHEETS.SETTINGS,
+    CONFIG.SHEETS.PATIENTS,
+    CONFIG.SHEETS.APPOINTMENTS,
+    CONFIG.SHEETS.ATTENDANCE,
+    CONFIG.SHEETS.CHARGES,
+    CONFIG.SHEETS.PAYMENTS,
+    CONFIG.SHEETS.ALLOCATIONS,
+    CONFIG.SHEETS.PACKAGES,
+    CONFIG.SHEETS.TREATMENT_RECORDS
+  ];
+  var batchData;
+  try {
+    batchData = Database.readSheetsBatch(batchSheets);
+  } catch (batchErr) {
+    dbStatus = Database.validateDatabase();
+    if (!dbStatus.valid) return null;
+    throw batchErr;
+  }
+
+  if (!dbStatus) {
+    dbStatus = Database.validateDatabase();
+    if (!dbStatus.valid) return null;
+  }
 
   var settingsMap = SettingsService.getAllSettingsMapSafe();
+  var todayStr = Validation.todayIST();
   var snap = {
+    syncVer: ver,
     syncedAt: Validation.nowTimestampIST(),
-    today: Validation.todayIST(),
-    currentMonth: Validation.monthKeyFromDate(Validation.todayIST()),
+    today: todayStr,
+    currentMonth: Validation.monthKeyFromDate(todayStr),
     dbStatus: dbStatus,
     settings: Security.sanitizePublicSettings(settingsMap),
     settingsList: [],
-    patients: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PATIENTS), ctx, true),
-    appointments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS), ctx, false),
-    attendance: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE), ctx, true),
-    charges: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.CHARGES), ctx, false),
-    payments: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS), ctx, false),
-    allocations: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS), ctx, false),
-    packages: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PACKAGES), ctx, false),
-    treatmentRecords: stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS), ctx, true)
+    patients: stripRowMeta_(batchData[CONFIG.SHEETS.PATIENTS] || [], ctx, true),
+    appointments: stripRowMeta_(batchData[CONFIG.SHEETS.APPOINTMENTS] || [], ctx, false),
+    attendance: stripRowMeta_(batchData[CONFIG.SHEETS.ATTENDANCE] || [], ctx, true),
+    charges: stripRowMeta_(batchData[CONFIG.SHEETS.CHARGES] || [], ctx, false),
+    payments: stripRowMeta_(batchData[CONFIG.SHEETS.PAYMENTS] || [], ctx, false),
+    allocations: stripRowMeta_(batchData[CONFIG.SHEETS.ALLOCATIONS] || [], ctx, false),
+    packages: stripRowMeta_(batchData[CONFIG.SHEETS.PACKAGES] || [], ctx, false),
+    treatmentRecords: stripRowMeta_(batchData[CONFIG.SHEETS.TREATMENT_RECORDS] || [], ctx, true)
   };
+
   try {
+    var newHash = hashSnapshotCore_(snap);
+    var hashKey = 'CLINIC_SNAP_HASH_' + ctx.role;
+    if (forceFresh) {
+      var prevHash = cache.get(hashKey);
+      if (prevHash && prevHash !== newHash) {
+        ver = bumpSnapCacheVer_();
+        snap.syncVer = ver;
+        cacheKey = 'CLINIC_SNAP_' + ver + '_' + ctx.role;
+      }
+    }
+    cache.put(hashKey, newHash, 1800);
     var jsonStr = JSON.stringify(snap);
     if (jsonStr.length < 95000) {
-      CacheService.getScriptCache().put(cacheKey, jsonStr, 1800);
+      cache.put(cacheKey, jsonStr, 1800);
     }
   } catch (e) {
     // ignore CacheService 100KB limit
@@ -193,6 +269,7 @@ function buildBootstrapPayload_(selectedDate, fastMode) {
   var snapshot = warmSnap || ((!fastMode && configured && dbStatus.valid) ? buildClinicSnapshot_(false) : null);
   var dashboard = (!fastMode && configured && dbStatus.valid && !snapshot) ? ReportsService.getDashboardSummary(selectedDate) : null;
 
+  var currentVer = (snapshot && snapshot.syncVer) ? snapshot.syncVer : getSnapCacheVer_();
   return {
     user: ctx,
     configured: configured,
@@ -203,6 +280,7 @@ function buildBootstrapPayload_(selectedDate, fastMode) {
     enums: CONFIG.ENUMS,
     dashboard: dashboard,
     snapshot: snapshot,
+    syncVer: currentVer,
     fastDeferred: !!fastMode && !snapshot
   };
 }
@@ -269,6 +347,7 @@ function apiRpc(token, fnName, args) {
   var allowed = {
     apiGetBootstrapData: apiGetBootstrapData,
     apiGetClinicSnapshot: apiGetClinicSnapshot,
+    apiSyncIfChanged: apiSyncIfChanged,
     apiSetSpreadsheetId: apiSetSpreadsheetId,
     apiRunSetupDatabase: apiRunSetupDatabase,
     apiValidateDatabase: apiValidateDatabase,
@@ -349,13 +428,21 @@ function apiRpc(token, fnName, args) {
     var res = handler.apply(null, args || []);
     var didAutoClose = fnName === 'apiGetEndOfDaySummary' && res && res.ok && res.data && res.data.autoClosedCount > 0;
     if (res && res.ok && (WRITE_SHEET_MAP.hasOwnProperty(fnName) || didAutoClose) && Database.isConfigured()) {
-      bumpSnapCacheVer_();
+      var newVer = bumpSnapCacheVer_();
       try {
         var scope = didAutoClose ? ['appointments', 'attendance'] : WRITE_SHEET_MAP[fnName];
         if (scope === 'ALL') {
           res.snapshot = buildClinicSnapshot_(true);
+          if (res.snapshot) res.snapshot.syncVer = getSnapCacheVer_();
+        } else if (scope === 'SETTINGS') {
+          res.partialSnapshot = {
+            syncedAt: Validation.nowTimestampIST(),
+            syncVer: newVer,
+            settings: Security.sanitizePublicSettings(SettingsService.getAllSettingsMapSafe())
+          };
         } else if (Array.isArray(scope) && scope.length > 0) {
           res.partialSnapshot = buildPartialSnapshot_(scope);
+          if (res.partialSnapshot) res.partialSnapshot.syncVer = newVer;
         }
       } catch (snapErr) {
         Logger.log('Snapshot refresh error: ' + snapErr.message);
@@ -370,6 +457,32 @@ function apiRpc(token, fnName, args) {
 function apiGetClinicSnapshot(forceFresh) {
   return executeApi_('app.bootstrap', function () {
     return buildClinicSnapshot_(!!forceFresh);
+  });
+}
+
+function apiSyncIfChanged(clientSyncVer, forceFresh) {
+  return executeApi_('app.bootstrap', function () {
+    if (!Database.isConfigured()) {
+      return { changed: false, syncVer: getSnapCacheVer_(), configured: false };
+    }
+    var serverVer = getSnapCacheVer_();
+    if (!forceFresh && clientSyncVer && String(clientSyncVer) === String(serverVer)) {
+      return {
+        changed: false,
+        syncVer: serverVer,
+        serverTime: Validation.nowTimestampIST()
+      };
+    }
+    var snap = buildClinicSnapshot_(!!forceFresh);
+    if (!snap) {
+      return { changed: false, syncVer: getSnapCacheVer_(), dbInvalid: true };
+    }
+    return {
+      changed: true,
+      syncVer: snap.syncVer || getSnapCacheVer_(),
+      snapshot: snap,
+      serverTime: Validation.nowTimestampIST()
+    };
   });
 }
 

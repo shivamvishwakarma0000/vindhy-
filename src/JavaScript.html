@@ -40,10 +40,15 @@ var App = (function () {
     patientsTodayAtt: 'All',
     patientsPage: 1,
     activeModalSubmitLock: false,
-    activeProfileData: null
+    activeProfileData: null,
+    lastSyncVer: '',
+    lastSyncCheckAt: 0
   };
 
   var _activeRequests = 0;
+  var _activeSyncPromise = null;
+  var _activeSyncFresh = false;
+  var _syncDoneTimer = null;
   var _authToken = '';
   var _isUnlocked = false;
   var _viewCache = {};
@@ -358,6 +363,7 @@ var App = (function () {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ fn: fnName, args: args }),
+          cache: 'no-store',
           redirect: 'follow',
           signal: ctrl ? ctrl.signal : undefined
         })
@@ -398,9 +404,14 @@ var App = (function () {
       if (res && res.ok) {
         if (res.snapshot) {
           Store.setSnapshot(res.snapshot);
+          if (res.snapshot.syncVer) state.lastSyncVer = res.snapshot.syncVer;
+          if (res.snapshot.settings) state.settings = res.snapshot.settings;
         } else if (res.partialSnapshot) {
           Store.mergePartialSnapshot(res.partialSnapshot);
+          if (res.partialSnapshot.syncVer) state.lastSyncVer = res.partialSnapshot.syncVer;
+          if (res.partialSnapshot.settings) state.settings = res.partialSnapshot.settings;
         }
+        state.lastSyncCheckAt = Date.now();
         return res.data;
       }
       var msg = (res && res.error) ? res.error : 'Operation failed. Please try again.';
@@ -494,9 +505,14 @@ var App = (function () {
       if (res && res.ok) {
         if (res.snapshot) {
           Store.setSnapshot(res.snapshot);
+          if (res.snapshot.syncVer) state.lastSyncVer = res.snapshot.syncVer;
+          if (res.snapshot.settings) state.settings = res.snapshot.settings;
         } else if (res.partialSnapshot) {
           Store.mergePartialSnapshot(res.partialSnapshot);
+          if (res.partialSnapshot.syncVer) state.lastSyncVer = res.partialSnapshot.syncVer;
+          if (res.partialSnapshot.settings) state.settings = res.partialSnapshot.settings;
         }
+        state.lastSyncCheckAt = Date.now();
         invalidateViewCache();
         if (Store.hasSnapshot()) {
           saveCachedBootstrap({
@@ -535,8 +551,70 @@ var App = (function () {
     return p;
   }
 
-  function syncNow(quiet, forceFresh) {
-    if (_bgPendingCount > 0 && quiet) {
+  function setSyncBtnState(mode, errText) {
+    var btn = document.getElementById('syncBtn');
+    if (!btn) return;
+    var ic = btn.querySelector('svg');
+    if (mode === 'spinning') {
+      btn.disabled = true;
+      btn.classList.remove('sync-done');
+      if (ic) ic.classList.add('spin-icon');
+      return;
+    }
+    btn.disabled = false;
+    if (ic) ic.classList.remove('spin-icon');
+    if (mode === 'done') {
+      if (_syncDoneTimer) clearTimeout(_syncDoneTimer);
+      btn.classList.add('sync-done');
+      btn.innerHTML = '<i data-lucide="check"></i>';
+      UI.refreshIcons();
+      var nowLbl = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      btn.title = 'Synced with Google Sheets at ' + nowLbl;
+      _syncDoneTimer = setTimeout(function () {
+        btn.classList.remove('sync-done');
+        btn.innerHTML = '<i data-lucide="refresh-cw"></i>';
+        UI.refreshIcons();
+      }, 1200);
+    } else if (mode === 'error') {
+      btn.classList.remove('sync-done');
+      if (errText) btn.title = errText;
+    }
+  }
+
+  function applyIncomingSnapshot_(snap, skipRender) {
+    Store.setSnapshot(snap);
+    if (snap.syncVer) state.lastSyncVer = snap.syncVer;
+    if (snap.today) {
+      state.today = snap.today;
+      var dateLbl = document.getElementById('topbarDateLabel');
+      if (dateLbl) dateLbl.textContent = 'Today: ' + UI.date(state.today) + ' (IST)';
+    }
+    if (snap.currentMonth) state.currentMonth = snap.currentMonth;
+    if (snap.settings) state.settings = snap.settings;
+    invalidateViewCache();
+    saveCachedBootstrap({
+      user: state.user,
+      configured: state.configured,
+      dbStatus: state.dbStatus,
+      today: snap.today || state.today,
+      currentMonth: snap.currentMonth || state.currentMonth,
+      settings: snap.settings || state.settings,
+      enums: state.enums,
+      syncVer: state.lastSyncVer,
+      snapshot: snap
+    });
+    if (!skipRender) {
+      if (state.page === 'ai' && state.aiMessages && state.aiMessages.length === 1 && state.aiMessages[0].query === 'overview') {
+        state.aiMessages[0].reply = ClinicAI.answer('overview');
+        renderAiAssistant();
+      } else {
+        refreshActivePageView();
+      }
+    }
+  }
+
+  function syncNow(quiet, forceFresh, skipRender) {
+    if (_bgPendingCount > 0 && quiet && !forceFresh) {
       return Promise.resolve(Store.getSnapshot());
     }
     if (!_isUnlocked) {
@@ -547,68 +625,77 @@ var App = (function () {
       if (!quiet) toast('Connect your Google Spreadsheet in Settings first.', 'warning');
       return Promise.reject(new Error('Spreadsheet is not configured.'));
     }
-    var btn = document.getElementById('syncBtn');
-    if (btn && !quiet) {
-      btn.disabled = true;
-      var ic = btn.querySelector('svg');
-      if (ic) ic.classList.add('spin-icon');
-    }
-    var shouldForceFresh = !!forceFresh || !quiet;
-    return callRawGas('apiRpc', _authToken, 'apiGetClinicSnapshot', [shouldForceFresh]).then(function (res) {
-      if (btn) {
-        btn.disabled = false;
-        var icDone = btn.querySelector('svg');
-        if (icDone) icDone.classList.remove('spin-icon');
+    if (_activeSyncPromise) {
+      if (!forceFresh || _activeSyncFresh) {
+        return _activeSyncPromise;
       }
+      return _activeSyncPromise.catch(function () {}).then(function () {
+        return syncNow(quiet, true, skipRender);
+      });
+    }
+    if (!quiet) {
+      setSyncBtnState('spinning');
+    }
+
+    var shouldForceFresh = !!forceFresh || !quiet;
+    _activeSyncFresh = shouldForceFresh;
+
+    var preFlush = (shouldForceFresh && _bgPendingCount > 0)
+      ? _bgWriteQueue.catch(function () {})
+      : Promise.resolve();
+
+    var p = preFlush.then(function () {
+      var clientVer = shouldForceFresh ? '' : (state.lastSyncVer || '');
+      return callRawGas('apiRpc', _authToken, 'apiSyncIfChanged', [clientVer, shouldForceFresh]);
+    }).then(function (res) {
+      _activeSyncPromise = null;
+      _activeSyncFresh = false;
+      state.lastSyncCheckAt = Date.now();
+
       if (res && res.ok && res.data) {
-        Store.setSnapshot(res.data);
-        invalidateViewCache();
-        saveCachedBootstrap({
-          user: state.user,
-          configured: state.configured,
-          dbStatus: state.dbStatus,
-          today: res.data.today || state.today,
-          currentMonth: res.data.currentMonth || state.currentMonth,
-          settings: res.data.settings || state.settings,
-          enums: state.enums,
-          snapshot: res.data
-        });
-        if (!quiet) toast('Synced latest records from Google Sheets.', 'success');
-        if (state.page === 'dashboard') loadDashboard();
-        else if (state.page === 'ai') {
-          if (state.aiMessages && state.aiMessages.length === 1 && state.aiMessages[0].query === 'overview') {
-            state.aiMessages[0].reply = ClinicAI.answer('overview');
-          }
-          renderAiAssistant();
+        var payload = res.data;
+        if (payload.syncVer) state.lastSyncVer = payload.syncVer;
+        if (payload.changed && payload.snapshot) {
+          applyIncomingSnapshot_(payload.snapshot, skipRender);
+        } else if (shouldForceFresh && Store.hasSnapshot() && !skipRender) {
+          refreshActivePageView();
         }
-        else if (state.page === 'patients') loadPatients();
-        else if (state.page === 'attendance') loadAttendance();
-        else if (state.page === 'eod') loadEndOfDay();
-        else if (state.page === 'followups') loadFollowups();
-        else if (state.page === 'payments') loadPayments();
-        else if (state.page === 'reports') loadReports();
-        else if (state.page === 'profile' && state.selectedPatientId) openProfile(state.selectedPatientId);
-        return res.data;
+        if (!quiet) {
+          setSyncBtnState('done');
+          toast('Synced latest Google Sheet records.', 'success');
+        } else if (_bgPendingCount === 0) {
+          var sBtn = document.getElementById('syncBtn');
+          if (sBtn) {
+            var syncT = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            sBtn.title = 'Live synced at ' + syncT;
+          }
+        }
+        return Store.getSnapshot();
       } else if (res && res.error && res.error.indexOf('AUTH_REQUIRED') !== -1) {
+        if (!quiet) setSyncBtnState('error');
         saveAuthToken('');
         showLockScreen('Session expired. Please enter clinic password.');
         throw new Error(res.error);
       } else {
         var errStr = (res && res.error) ? res.error : 'Unable to sync clinic data.';
-        if (!quiet) toast('Sync failed: ' + errStr, 'error');
+        if (!quiet) {
+          setSyncBtnState('error', errStr);
+          toast('Sync failed: ' + errStr, 'error');
+        }
         throw new Error(errStr);
       }
     }, function (err) {
-      if (btn) {
-        btn.disabled = false;
-        var icErr = btn.querySelector('svg');
-        if (icErr) icErr.classList.remove('spin-icon');
-      }
+      _activeSyncPromise = null;
+      _activeSyncFresh = false;
       if (!quiet) {
+        setSyncBtnState('error', err && err.message ? err.message : 'Sync failed');
         toast((err && err.message) ? err.message : 'Sync failed. Check internet and tap Refresh again.', 'error');
       }
       throw err;
     });
+
+    _activeSyncPromise = p;
+    return p;
   }
 
   function refreshSection(sectionName, btnEl) {
@@ -617,26 +704,26 @@ var App = (function () {
       btnEl.innerHTML = '<i data-lucide="refresh-cw" class="spin-icon"></i> Syncing...';
       UI.refreshIcons();
     }
-    syncNow(true, true).then(function () {
+    syncNow(false, true, true).then(function () {
       state.justRefreshedSection = sectionName;
-      toast('Synced latest Google Sheet data.', 'success');
       if (sectionName === 'dashboard') loadDashboard();
       else if (sectionName === 'attendance') loadAttendance();
       else if (sectionName === 'eod') loadEndOfDay();
+      else refreshActivePageView();
       setTimeout(function () {
         if (state.justRefreshedSection === sectionName) {
           state.justRefreshedSection = '';
           if (state.page === 'dashboard' && sectionName === 'dashboard') loadDashboard();
           else if (state.page === 'attendance' && sectionName === 'attendance') loadAttendance();
+          else if (state.page === 'eod' && sectionName === 'eod') loadEndOfDay();
         }
-      }, 900);
-    }, function (err) {
+      }, 1000);
+    }, function () {
       if (btnEl) {
         btnEl.disabled = false;
         btnEl.innerHTML = '<i data-lucide="refresh-cw"></i> Refresh';
         UI.refreshIcons();
       }
-      toast((err && err.message) ? err.message : 'Refresh failed. Please check internet connection.', 'error');
     });
   }
 
@@ -679,9 +766,15 @@ var App = (function () {
     state.eodDate = state.eodDate || data.today;
     state.configured = data.configured;
     state.dbStatus = data.dbStatus;
+    var prevSyncVer = state.lastSyncVer || '';
     if (data.snapshot) {
       Store.setSnapshot(data.snapshot);
+      if (data.snapshot.syncVer) state.lastSyncVer = data.snapshot.syncVer;
+      else if (data.syncVer) state.lastSyncVer = data.syncVer;
+    } else if (fromLocalCache && data.syncVer) {
+      state.lastSyncVer = data.syncVer;
     }
+    var serverVer = data.syncVer || (data.snapshot && data.snapshot.syncVer) || '';
 
     document.getElementById('brandClinicName').textContent = state.settings.clinic_name || 'Vindhy Clinic';
     document.getElementById('brandClinicTagline').textContent = state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER';
@@ -702,13 +795,21 @@ var App = (function () {
     }
 
     if (!fromLocalCache && !data.fastDeferred) {
+      data.syncVer = state.lastSyncVer || serverVer;
       saveCachedBootstrap(data);
     }
     if (data.fastDeferred && !fromLocalCache) {
-      syncNow(true);
+      if (!Store.hasSnapshot() || !serverVer || serverVer !== prevSyncVer) {
+        syncNow(true, false);
+      } else {
+        state.lastSyncVer = serverVer;
+      }
     }
     if (_syncTimer) clearInterval(_syncTimer);
-    _syncTimer = setInterval(function () { syncNow(true); }, 60000);
+    _syncTimer = setInterval(function () {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      syncNow(true, false).catch(function () {});
+    }, 10000);
     UI.refreshIcons();
   }
 
@@ -780,8 +881,25 @@ var App = (function () {
     if (getLocalBuildMeta()) {
       setTimeout(function () { checkForAppUpdates(false); }, 1500);
       setInterval(function () { checkForAppUpdates(false); }, 120000);
-      document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) checkForAppUpdates(false);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        if (getLocalBuildMeta()) checkForAppUpdates(false);
+        if (_isUnlocked && state.configured && Date.now() - (state.lastSyncCheckAt || 0) > 2500) {
+          syncNow(true, false).catch(function () {});
+        }
+      }
+    });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', function () {
+        if (_isUnlocked && state.configured && Date.now() - (state.lastSyncCheckAt || 0) > 3000) {
+          syncNow(true, false).catch(function () {});
+        }
+      });
+      window.addEventListener('online', function () {
+        if (_isUnlocked && state.configured) {
+          syncNow(true, false).catch(function () {});
+        }
       });
     }
     document.addEventListener('keydown', function (e) {

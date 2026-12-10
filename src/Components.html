@@ -194,6 +194,8 @@ var Store = (function () {
       var k = keys[i];
       if (Array.isArray(partial[k])) _snap[k] = partial[k];
     }
+    if (partial.settings) _snap.settings = partial.settings;
+    if (partial.syncVer) _snap.syncVer = partial.syncVer;
     if (partial.syncedAt) _snap.syncedAt = partial.syncedAt;
     setSnapshot(_snap);
   }

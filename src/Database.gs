@@ -323,11 +323,17 @@ var Database = (function () {
         continue;
       }
 
-      var lastRow = sheet.getLastRow();
-      var lastCol = sheet.getLastColumn();
-      var existingHeaders = lastCol > 0
-        ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); })
-        : [];
+      var lastRow = _sheetCache[name] ? (_sheetCache[name].length + 1) : sheet.getLastRow();
+      var existingHeaders;
+      if (_headerCache[name]) {
+        existingHeaders = _headerCache[name];
+      } else {
+        var lastCol = sheet.getLastColumn();
+        existingHeaders = lastCol > 0
+          ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h || '').trim(); })
+          : [];
+        if (existingHeaders.length) _headerCache[name] = existingHeaders;
+      }
       var missingCols = expectedHeaders.filter(function (h) {
         return existingHeaders.indexOf(h) === -1;
       });
@@ -379,25 +385,27 @@ var Database = (function () {
     return sheet;
   }
 
-  function normalizeCellValue_(header, rawVal) {
-    if (rawVal === null || rawVal === undefined) return '';
+  function normalizeCellValue_(header, rawVal, tz) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+    if (typeof rawVal === 'number' || typeof rawVal === 'boolean') return rawVal;
+    if (typeof rawVal === 'string') {
+      return Validation.unsanitizeFromSheet(rawVal);
+    }
     if (Object.prototype.toString.call(rawVal) === '[object Date]' && !isNaN(rawVal.getTime())) {
+      var activeTz = tz || Validation.getTimeZone();
       if (rawVal.getFullYear() === 1899) {
-        return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'HH:mm');
+        return Utilities.formatDate(rawVal, activeTz, 'HH:mm');
       }
       if (/Time|Created_At|Updated_At|Timestamp/i.test(header)) {
         if (/Arrival_Time/i.test(header)) {
-          return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'HH:mm:ss');
+          return Utilities.formatDate(rawVal, activeTz, 'HH:mm:ss');
         }
-        return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+        return Utilities.formatDate(rawVal, activeTz, 'yyyy-MM-dd HH:mm:ss');
       }
       if (/Billing_Period/i.test(header)) {
-        return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'yyyy-MM');
+        return Utilities.formatDate(rawVal, activeTz, 'yyyy-MM');
       }
-      return Utilities.formatDate(rawVal, Validation.getTimeZone(), 'yyyy-MM-dd');
-    }
-    if (typeof rawVal === 'string') {
-      return Validation.unsanitizeFromSheet(rawVal);
+      return Utilities.formatDate(rawVal, activeTz, 'yyyy-MM-dd');
     }
     return rawVal;
   }
@@ -413,12 +421,16 @@ var Database = (function () {
     var sheet = getSheetOrThrow_(sheetName);
     var values = sheet.getDataRange().getValues();
     if (!values || values.length <= 1) {
+      if (values && values.length === 1) {
+        _headerCache[sheetName] = values[0].map(function (h) { return String(h || '').trim(); });
+      }
       _sheetCache[sheetName] = [];
       return [];
     }
 
     var headers = values[0].map(function (h) { return String(h || '').trim(); });
     _headerCache[sheetName] = headers;
+    var tz = Validation.getTimeZone();
     var rows = [];
 
     for (var r = 1; r < values.length; r++) {
@@ -428,7 +440,7 @@ var Database = (function () {
       for (var c = 0; c < headers.length; c++) {
         var key = headers[c];
         if (!key) continue;
-        var val = normalizeCellValue_(key, rowArr[c]);
+        var val = normalizeCellValue_(key, rowArr[c], tz);
         if (val !== '' && val !== null && val !== undefined) {
           hasAny = true;
         }
@@ -440,6 +452,16 @@ var Database = (function () {
     }
     _sheetCache[sheetName] = rows;
     return rows.slice();
+  }
+
+  function readSheetsBatch(sheetNames) {
+    getSpreadsheet();
+    var names = Array.isArray(sheetNames) ? sheetNames : [];
+    var out = {};
+    for (var i = 0; i < names.length; i++) {
+      out[names[i]] = readSheetObjects(names[i]);
+    }
+    return out;
   }
 
   function getSheetHeaders_(sheet, sheetName) {
@@ -662,6 +684,7 @@ var Database = (function () {
     setupDatabase: setupDatabase,
     validateDatabase: validateDatabase,
     readSheetObjects: readSheetObjects,
+    readSheetsBatch: readSheetsBatch,
     appendRowObject: appendRowObject,
     appendRowsObjects: appendRowsObjects,
     updateRowById: updateRowById,
