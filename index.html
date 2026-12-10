@@ -3559,6 +3559,11 @@ var Store = (function () {
     var board = getDailyAttendanceBoard(date);
     var chgP = 0, newDuesP = 0, totalClinicDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
     var dayCharges = [], duesCharges = [], dayTx = [];
+    var attMap = {};
+    for (var ai = 0; ai < _snap.attendance.length; ai++) {
+      var attRow = _snap.attendance[ai];
+      if (attRow.Attendance_ID) attMap[attRow.Attendance_ID] = attRow;
+    }
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
@@ -3569,10 +3574,13 @@ var Store = (function () {
         dayCharges.push(ch);
         if (toPaise(ch.Remaining_Due) > 0) {
           var ptC = _byPt.ptMap[ch.Patient_ID] || {};
+          var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
+          var chTime = (relAtt && relAtt.Arrival_Time) || String((relAtt && relAtt.Created_At) || ch.Created_At || '').split(' ')[1] || '';
           duesCharges.push({
             Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
             Patient_Name: ptC.Patient_Name || ch.Patient_ID, Phone_Number: ptC.Phone_Number || '',
-            Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
+            Charge_Date: ch.Charge_Date, Charge_Time: chTime, Created_At: ch.Created_At || '',
+            Description: ch.Description || ch.Charge_Type,
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
             Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
           });
@@ -3857,6 +3865,65 @@ var Store = (function () {
     };
   }
 
+  function getPendingDuesDetails(dateStr) {
+    if (!_snap) return null;
+    var refDate = dateStr || '';
+    var attMap = {};
+    for (var ai = 0; ai < _snap.attendance.length; ai++) {
+      var a = _snap.attendance[ai];
+      if (a.Attendance_ID) attMap[a.Attendance_ID] = a;
+    }
+    var items = [];
+    var totalDuesP = 0, selectedDateDuesP = 0, ptSet = {};
+    for (var ci = 0; ci < _snap.charges.length; ci++) {
+      var ch = _snap.charges[ci];
+      if (ch.Charge_Status === 'Cancelled') continue;
+      var remP = Math.max(0, toPaise(ch.Net_Amount) - toPaise(ch.Amount_Paid));
+      if (remP <= 0) remP = toPaise(ch.Remaining_Due);
+      if (remP <= 0) continue;
+      var pt = _byPt.ptMap[ch.Patient_ID] || {};
+      var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
+      var chTime = (relAtt && relAtt.Arrival_Time) ||
+        String((relAtt && relAtt.Created_At) || '').split(' ')[1] ||
+        String(ch.Created_At || '').split(' ')[1] || '';
+      var isSel = Boolean(refDate && ch.Charge_Date === refDate);
+      totalDuesP += remP;
+      if (isSel) selectedDateDuesP += remP;
+      ptSet[ch.Patient_ID] = true;
+      items.push({
+        Charge_ID: ch.Charge_ID,
+        Patient_ID: ch.Patient_ID,
+        Patient_Name: pt.Patient_Name || ch.Patient_ID,
+        Phone_Number: pt.Phone_Number || '',
+        Fee_Type: pt.Fee_Type || '',
+        Charge_Date: ch.Charge_Date || '',
+        Charge_Time: chTime,
+        Created_At: ch.Created_At || (relAtt && relAtt.Created_At) || '',
+        Charge_Type: ch.Charge_Type || '',
+        Description: ch.Description || ch.Charge_Type || 'Clinic Charge',
+        Net_Amount: roundMoney(ch.Net_Amount),
+        Amount_Paid: roundMoney(ch.Amount_Paid),
+        Remaining_Due: fromPaise(remP),
+        Charge_Status: ch.Charge_Status || 'Pending',
+        isSelectedDate: isSel
+      });
+    }
+    items.sort(function (a, b) {
+      if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date > b.Charge_Date ? -1 : 1;
+      if (a.Charge_Time !== b.Charge_Time) return a.Charge_Time > b.Charge_Time ? -1 : 1;
+      return String(a.Charge_ID) > String(b.Charge_ID) ? -1 : 1;
+    });
+    return {
+      selectedDate: refDate,
+      totalOutstandingDues: fromPaise(totalDuesP),
+      selectedDateDues: fromPaise(selectedDateDuesP),
+      earlierDues: fromPaise(Math.max(0, totalDuesP - selectedDateDuesP)),
+      patientCount: Object.keys(ptSet).length,
+      chargeCount: items.length,
+      items: items
+    };
+  }
+
   return {
     setSnapshot: setSnapshot,
     mergePartialSnapshot: mergePartialSnapshot,
@@ -3878,7 +3945,8 @@ var Store = (function () {
     getDashboardSummary: getDashboardSummary,
     getDailyReport: getDailyReport,
     getMonthlyReport: getMonthlyReport,
-    getEndOfDaySummary: getEndOfDaySummary
+    getEndOfDaySummary: getEndOfDaySummary,
+    getPendingDuesDetails: getPendingDuesDetails
   };
 })();
 
@@ -6433,7 +6501,11 @@ var App = (function () {
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
         '<div class="kpi-card accent-teal"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
-        '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Dues</div><div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div><div class="kpi-sub">' + d.activePatients + ' active • ' + d.totalRegisteredPatients + ' total patients</div></div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
+          '<div class="kpi-label"><span>Outstanding Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
+          '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
+          '<div class="kpi-sub">' + d.activePatients + ' active • ' + d.totalRegisteredPatients + ' total patients</div>' +
+        '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
 
@@ -8506,7 +8578,11 @@ var App = (function () {
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Collected Today</div><div class="kpi-value">' + UI.money(t.todayCollected) + '</div><div class="kpi-sub">Payments + Advance deposits</div></div>' +
         '<div class="kpi-card accent-teal"><div class="kpi-label">Monthly Earning (' + UI.esc(UI.month(ms.month)) + ')</div><div class="kpi-value">' + UI.money(ms.totalEarning) + '</div><div class="kpi-sub">Net: ' + UI.money(ms.netEarning) + ' • ' + ms.txCount + ' txns</div></div>' +
-        '<div class="kpi-card accent-danger"><div class="kpi-label">Total Outstanding Dues</div><div class="kpi-value">' + UI.money(t.totalOutstandingDues) + '</div><div class="kpi-sub">' + t.patientsWithDuesCount + ' patient(s) with dues</div></div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal()" title="Tap to view patients with pending dues, date &amp; time">' +
+          '<div class="kpi-label"><span>Total Outstanding Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
+          '<div class="kpi-value">' + UI.money(t.totalOutstandingDues) + '</div>' +
+          '<div class="kpi-sub">' + t.patientsWithDuesCount + ' patient(s) with dues</div>' +
+        '</div>' +
         '<div class="kpi-card"><div class="kpi-label">Available Advances</div><div class="kpi-value">' + UI.money(t.totalAvailableAdvances) + '</div><div class="kpi-sub">Unconsumed advance balance</div></div>' +
       '</div>' +
 
@@ -8832,7 +8908,117 @@ var App = (function () {
 
   function shareMonthlySummaryReport(channel) { shareFilteredPaymentsReport(channel, 'month'); }
 
-  function openRecordPaymentModal(preselectedPatientId, preselectedType) {
+  function renderPendingDuesModalContent(details, scope) {
+    var allItems = (details && details.items) || [];
+    var selDate = (details && details.selectedDate) || '';
+    var showScope = scope || 'all';
+    var filtered = allItems.filter(function (it) {
+      if (showScope === 'date' && selDate) return it.Charge_Date === selDate;
+      if (showScope === 'earlier' && selDate) return it.Charge_Date !== selDate;
+      return true;
+    });
+    var dateCount = selDate ? allItems.filter(function (it) { return it.Charge_Date === selDate; }).length : 0;
+    var earlierCount = selDate ? (allItems.length - dateCount) : 0;
+
+    var filterBar = selDate
+      ? '<div class="tabs" style="margin-bottom:12px;">' +
+          '<button type="button" class="tab-btn ' + (showScope === 'all' ? 'active' : '') + '" onclick="App.filterPendingDuesModal(\'all\')">All Unpaid (' + allItems.length + ')</button>' +
+          '<button type="button" class="tab-btn ' + (showScope === 'date' ? 'active' : '') + '" onclick="App.filterPendingDuesModal(\'date\')">On ' + UI.esc(UI.date(selDate)) + ' (' + dateCount + ')</button>' +
+          '<button type="button" class="tab-btn ' + (showScope === 'earlier' ? 'active' : '') + '" onclick="App.filterPendingDuesModal(\'earlier\')">Earlier Dates (' + earlierCount + ')</button>' +
+        '</div>'
+      : '';
+
+    var listHtml = filtered.length === 0
+      ? '<div class="empty-state" style="padding:20px 12px;">No pending dues in this filter.</div>'
+      : filtered.map(function (it) {
+          var telHref = it.Phone_Number ? 'tel:' + String(it.Phone_Number).replace(/[^\d+]/g, '') : '';
+          var dateBadge = (selDate && it.Charge_Date === selDate)
+            ? '<span class="badge badge-danger">Selected Day</span> '
+            : '';
+          var timeLabel = it.Charge_Time ? UI.esc(it.Charge_Time) : 'Time not recorded';
+          return '<div style="border:1px solid #F4C7C7;border-left:4px solid var(--danger);background:#FEF9F9;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
+            '<div style="flex:1 1 240px;min-width:0;">' +
+              '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+                '<a href="javascript:void(0)" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(it.Patient_ID) + '\')" style="font-weight:700;font-size:15px;color:var(--navy);text-decoration:none;">' + UI.esc(it.Patient_Name) + '</a>' +
+                '<span class="badge badge-neutral">' + UI.esc(it.Patient_ID) + '</span>' +
+                UI.statusBadge(it.Charge_Status || 'Pending') +
+                dateBadge +
+              '</div>' +
+              '<div style="margin-top:4px;font-size:12.5px;color:var(--navy);font-weight:600;">' +
+                'Date: ' + UI.esc(UI.date(it.Charge_Date || '—')) + ' &nbsp;•&nbsp; Time: <span class="mono">' + timeLabel + '</span>' +
+                (it.Phone_Number ? ' &nbsp;•&nbsp; ' + UI.esc(it.Phone_Number) : '') +
+              '</div>' +
+              '<div class="help-text" style="margin-top:3px;">' +
+                UI.esc(it.Description || it.Charge_Type || 'Session Fee') +
+                ' • Fee: ' + UI.money(it.Net_Amount) +
+                ' • Paid: ' + UI.money(it.Amount_Paid) +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
+              '<div style="font-size:18px;font-weight:800;color:var(--danger);" class="mono">' + UI.money(it.Remaining_Due) + ' Due</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+                '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal(); App.openRecordPaymentModal(\'' + UI.esc(it.Patient_ID) + '\', \'Payment\', \'' + UI.esc(it.Charge_ID) + '\')">Collect / Pay</button>' +
+                (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;">Call</a>' : '') +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(it.Patient_ID) + '\')">Profile</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+    return '<div class="stat-row-box" style="margin-bottom:12px;">' +
+        '<div class="stat-mini status-box-due"><div class="lbl">Total Clinic Pending</div><div class="val mono" style="color:var(--danger);">' + UI.money(details.totalOutstandingDues) + '</div></div>' +
+        (selDate ? '<div class="stat-mini status-box-pending"><div class="lbl">Dues on ' + UI.esc(UI.date(selDate)) + '</div><div class="val mono">' + UI.money(details.selectedDateDues) + '</div></div>' : '') +
+        (selDate ? '<div class="stat-mini"><div class="lbl">Earlier Pending Dues</div><div class="val mono">' + UI.money(details.earlierDues) + '</div></div>' : '') +
+        '<div class="stat-mini"><div class="lbl">Unpaid Patients / Items</div><div class="val">' + details.patientCount + ' / ' + details.chargeCount + '</div></div>' +
+      '</div>' +
+      filterBar +
+      '<div style="max-height:58vh;overflow-y:auto;padding-right:2px;">' + listHtml + '</div>';
+  }
+
+  function openPendingDuesModal(dateStr, filterScope) {
+    state.pendingDuesModalDate = dateStr || '';
+    state.pendingDuesModalScope = filterScope || 'all';
+    if (Store.hasSnapshot()) {
+      var details = Store.getPendingDuesDetails(state.pendingDuesModalDate);
+      var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
+        '<button type="button" class="btn btn-teal" onclick="App.closeModal(); App.navigate(\'payments\'); App.switchPaymentsTab(\'dues\');">Open Payments → Dues Tab</button>';
+      openModal('Clinic Pending Dues — Unpaid Patients', renderPendingDuesModalContent(details, state.pendingDuesModalScope), footer, true);
+      return;
+    }
+    callApi('apiGetPaymentsOverview', {}).then(function (data) {
+      var fallbackDetails = {
+        selectedDate: '',
+        totalOutstandingDues: (data.totals && data.totals.totalOutstandingDues) || 0,
+        selectedDateDues: 0,
+        earlierDues: 0,
+        patientCount: (data.duesList || []).length,
+        chargeCount: (data.duesList || []).length,
+        items: (data.duesList || []).map(function (d) {
+          return {
+            Charge_ID: '',
+            Patient_ID: d.patientId,
+            Patient_Name: d.patientName,
+            Phone_Number: d.phoneNumber || '',
+            Charge_Date: d.oldestDueDate || '',
+            Charge_Time: '',
+            Description: (d.unpaidCount || 1) + ' unpaid charge(s)',
+            Net_Amount: d.outstandingDues,
+            Amount_Paid: 0,
+            Remaining_Due: d.outstandingDues,
+            Charge_Status: 'Pending'
+          };
+        })
+      };
+      var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>';
+      openModal('Clinic Pending Dues — Unpaid Patients', renderPendingDuesModalContent(fallbackDetails, 'all'), footer, true);
+    });
+  }
+
+  function filterPendingDuesModal(scope) {
+    openPendingDuesModal(state.pendingDuesModalDate || '', scope || 'all');
+  }
+
+  function openRecordPaymentModal(preselectedPatientId, preselectedType, preselectedChargeId) {
     var idempKey = UI.generateIdempotencyKey('PAY');
     var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
       return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
@@ -8868,7 +9054,7 @@ var App = (function () {
     var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
       '<button class="btn btn-teal" onclick="App.submitRecordPayment()">Save Transaction</button>';
     openModal('Record Payment / Advance / Refund', body, footer, true);
-    if (preselectedPatientId) loadPayModalPatientInfo(preselectedPatientId);
+    if (preselectedPatientId) loadPayModalPatientInfo(preselectedPatientId, preselectedChargeId);
   }
 
   function searchPayModalPatient(q) {
@@ -8891,7 +9077,7 @@ var App = (function () {
     loadPayModalPatientInfo(pid);
   }
 
-  function loadPayModalPatientInfo(pid) {
+  function loadPayModalPatientInfo(pid, preselectedChargeId) {
     var clean = (pid || '').trim();
     if (!clean) return;
     var localProf = Store.getPatientProfile(clean);
@@ -8906,6 +9092,13 @@ var App = (function () {
         fin.unpaidCharges.map(function (c) {
           return '<option value="' + UI.esc(c.Charge_ID) + '">' + UI.esc(UI.date(c.Charge_Date)) + ' — ' + UI.esc(c.Description) + ' (Due ' + UI.money(c.Remaining_Due) + ')</option>';
         }).join('');
+      if (preselectedChargeId) {
+        sel.value = preselectedChargeId;
+        var matchedCh = fin.unpaidCharges.filter(function (c) { return c.Charge_ID === preselectedChargeId; })[0];
+        if (matchedCh && Number(matchedCh.Remaining_Due || 0) > 0) {
+          document.getElementById('payAmount').value = matchedCh.Remaining_Due;
+        }
+      }
       if (fin.outstandingDues > 0 && !document.getElementById('payAmount').value) {
         document.getElementById('payAmount').value = fin.outstandingDues;
       }
@@ -9267,7 +9460,11 @@ var App = (function () {
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected Today</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Avg/Visit: ' + UI.money(f.avgPerVisit || 0) + ' • Charges: ' + UI.money(f.totalChargesGenerated) + '</div></div>' +
         '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + '</div></div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Tomorrow Follow-ups</div><div class="kpi-value">' + (c.tomorrowFollowups || 0) + ' Scheduled</div><div class="kpi-sub">Active Clinic Patients: ' + (c.activePatients || 0) + '</div></div>' +
-        '<div class="kpi-card accent-danger"><div class="kpi-label">Clinic Pending Dues</div><div class="kpi-value">' + UI.money(f.totalClinicOutstandingDues !== undefined ? f.totalClinicOutstandingDues : f.newDues) + '</div><div class="kpi-sub">New Dues Today: ' + UI.money(f.newDues) + ' • Refunds: ' + UI.money(f.refundsIssued || 0) + '</div></div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(r.date) + '\')" title="Tap to view who has not paid, with date &amp; time">' +
+          '<div class="kpi-label"><span>Clinic Pending Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
+          '<div class="kpi-value">' + UI.money(f.totalClinicOutstandingDues !== undefined ? f.totalClinicOutstandingDues : f.newDues) + '</div>' +
+          '<div class="kpi-sub">New Dues Today: ' + UI.money(f.newDues) + ' • Refunds: ' + UI.money(f.refundsIssued || 0) + '</div>' +
+        '</div>' +
       '</div>' +
 
 
@@ -10604,6 +10801,8 @@ var App = (function () {
     shareFilteredPaymentsReport: shareFilteredPaymentsReport,
     shareMonthlySummaryReport: shareMonthlySummaryReport,
     setQuickDate: setQuickDate,
+    openPendingDuesModal: openPendingDuesModal,
+    filterPendingDuesModal: filterPendingDuesModal,
     openRecordPaymentModal: openRecordPaymentModal,
     searchPayModalPatient: searchPayModalPatient,
     selectPayModalPatient: selectPayModalPatient,
@@ -10647,7 +10846,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhsu18o","builtAt":"2026-12-10T16:56:22.728Z","parentCommit":"4948cc64b9455f95fa3d2547c3cf845c4e186ef9","parentShort":"4948cc6"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxhtcg43","builtAt":"2026-12-10T17:10:41.811Z","parentCommit":"a89cdf28a69af7ef81a53291b6086b4ed5e3ff58","parentShort":"a89cdf2"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

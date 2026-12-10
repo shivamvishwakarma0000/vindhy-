@@ -1272,6 +1272,11 @@ var Store = (function () {
     var board = getDailyAttendanceBoard(date);
     var chgP = 0, newDuesP = 0, totalClinicDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
     var dayCharges = [], duesCharges = [], dayTx = [];
+    var attMap = {};
+    for (var ai = 0; ai < _snap.attendance.length; ai++) {
+      var attRow = _snap.attendance[ai];
+      if (attRow.Attendance_ID) attMap[attRow.Attendance_ID] = attRow;
+    }
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
@@ -1282,10 +1287,13 @@ var Store = (function () {
         dayCharges.push(ch);
         if (toPaise(ch.Remaining_Due) > 0) {
           var ptC = _byPt.ptMap[ch.Patient_ID] || {};
+          var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
+          var chTime = (relAtt && relAtt.Arrival_Time) || String((relAtt && relAtt.Created_At) || ch.Created_At || '').split(' ')[1] || '';
           duesCharges.push({
             Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
             Patient_Name: ptC.Patient_Name || ch.Patient_ID, Phone_Number: ptC.Phone_Number || '',
-            Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
+            Charge_Date: ch.Charge_Date, Charge_Time: chTime, Created_At: ch.Created_At || '',
+            Description: ch.Description || ch.Charge_Type,
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
             Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
           });
@@ -1570,6 +1578,65 @@ var Store = (function () {
     };
   }
 
+  function getPendingDuesDetails(dateStr) {
+    if (!_snap) return null;
+    var refDate = dateStr || '';
+    var attMap = {};
+    for (var ai = 0; ai < _snap.attendance.length; ai++) {
+      var a = _snap.attendance[ai];
+      if (a.Attendance_ID) attMap[a.Attendance_ID] = a;
+    }
+    var items = [];
+    var totalDuesP = 0, selectedDateDuesP = 0, ptSet = {};
+    for (var ci = 0; ci < _snap.charges.length; ci++) {
+      var ch = _snap.charges[ci];
+      if (ch.Charge_Status === 'Cancelled') continue;
+      var remP = Math.max(0, toPaise(ch.Net_Amount) - toPaise(ch.Amount_Paid));
+      if (remP <= 0) remP = toPaise(ch.Remaining_Due);
+      if (remP <= 0) continue;
+      var pt = _byPt.ptMap[ch.Patient_ID] || {};
+      var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
+      var chTime = (relAtt && relAtt.Arrival_Time) ||
+        String((relAtt && relAtt.Created_At) || '').split(' ')[1] ||
+        String(ch.Created_At || '').split(' ')[1] || '';
+      var isSel = Boolean(refDate && ch.Charge_Date === refDate);
+      totalDuesP += remP;
+      if (isSel) selectedDateDuesP += remP;
+      ptSet[ch.Patient_ID] = true;
+      items.push({
+        Charge_ID: ch.Charge_ID,
+        Patient_ID: ch.Patient_ID,
+        Patient_Name: pt.Patient_Name || ch.Patient_ID,
+        Phone_Number: pt.Phone_Number || '',
+        Fee_Type: pt.Fee_Type || '',
+        Charge_Date: ch.Charge_Date || '',
+        Charge_Time: chTime,
+        Created_At: ch.Created_At || (relAtt && relAtt.Created_At) || '',
+        Charge_Type: ch.Charge_Type || '',
+        Description: ch.Description || ch.Charge_Type || 'Clinic Charge',
+        Net_Amount: roundMoney(ch.Net_Amount),
+        Amount_Paid: roundMoney(ch.Amount_Paid),
+        Remaining_Due: fromPaise(remP),
+        Charge_Status: ch.Charge_Status || 'Pending',
+        isSelectedDate: isSel
+      });
+    }
+    items.sort(function (a, b) {
+      if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date > b.Charge_Date ? -1 : 1;
+      if (a.Charge_Time !== b.Charge_Time) return a.Charge_Time > b.Charge_Time ? -1 : 1;
+      return String(a.Charge_ID) > String(b.Charge_ID) ? -1 : 1;
+    });
+    return {
+      selectedDate: refDate,
+      totalOutstandingDues: fromPaise(totalDuesP),
+      selectedDateDues: fromPaise(selectedDateDuesP),
+      earlierDues: fromPaise(Math.max(0, totalDuesP - selectedDateDuesP)),
+      patientCount: Object.keys(ptSet).length,
+      chargeCount: items.length,
+      items: items
+    };
+  }
+
   return {
     setSnapshot: setSnapshot,
     mergePartialSnapshot: mergePartialSnapshot,
@@ -1591,7 +1658,8 @@ var Store = (function () {
     getDashboardSummary: getDashboardSummary,
     getDailyReport: getDailyReport,
     getMonthlyReport: getMonthlyReport,
-    getEndOfDaySummary: getEndOfDaySummary
+    getEndOfDaySummary: getEndOfDaySummary,
+    getPendingDuesDetails: getPendingDuesDetails
   };
 })();
 

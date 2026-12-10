@@ -869,3 +869,49 @@ test('Daily attendance & report deduplicate same-day Present rows, block pending
   assert.equal(repAfter.counts.present, 1);
   assert.equal(repAfter.financials.totalCollected, 200);
 });
+
+test('Store.getPendingDuesDetails lists unpaid patients with exact Charge_Date & Charge_Time and KPI boxes open modal', () => {
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  compRaw = compRaw.replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const sandbox = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+
+  sandbox.Store.setSnapshot({
+    today: '2026-12-10',
+    currentMonth: '2026-12',
+    settings: { default_session_fee: '200', patient_id_prefix: 'VPH' },
+    patients: [
+      { Patient_ID: 'VPH0001', Patient_Name: 'Ramesh', Phone_Number: '9990001111', Fee_Type: 'Per-session', Agreed_Fee: 200, Patient_Status: 'Active' },
+      { Patient_ID: 'VPH0002', Patient_Name: 'Suresh', Phone_Number: '9990002222', Fee_Type: 'Per-session', Agreed_Fee: 400, Patient_Status: 'Active' }
+    ],
+    appointments: [],
+    attendance: [
+      { Attendance_ID: 'ATT00001', Patient_ID: 'VPH0001', Visit_Date: '2026-12-10', Arrival_Time: '18:15:30', Attendance_Status: 'Present', Created_At: '2026-12-10 18:15:30' }
+    ],
+    charges: [
+      { Charge_ID: 'CHG00001', Patient_ID: 'VPH0001', Charge_Date: '2026-12-10', Charge_Type: 'Per-session', Related_Attendance_ID: 'ATT00001', Description: 'Session #1', Net_Amount: 200, Amount_Paid: 0, Remaining_Due: 200, Charge_Status: 'Unpaid', Created_At: '2026-12-10 18:15:30' },
+      { Charge_ID: 'CHG00002', Patient_ID: 'VPH0002', Charge_Date: '2026-12-08', Charge_Type: 'Custom', Related_Attendance_ID: '', Description: 'Home visit', Net_Amount: 400, Amount_Paid: 0, Remaining_Due: 400, Charge_Status: 'Unpaid', Created_At: '2026-12-08 11:20:05' }
+    ],
+    payments: [], allocations: [], packages: [], treatmentRecords: []
+  });
+
+  const dues = sandbox.Store.getPendingDuesDetails('2026-12-10');
+  assert.equal(dues.totalOutstandingDues, 600);
+  assert.equal(dues.selectedDateDues, 200);
+  assert.equal(dues.earlierDues, 400);
+  assert.equal(dues.patientCount, 2);
+  assert.equal(dues.items.length, 2);
+  assert.equal(dues.items[0].Patient_Name, 'Ramesh');
+  assert.equal(dues.items[0].Charge_Date, '2026-12-10');
+  assert.equal(dues.items[0].Charge_Time, '18:15:30');
+  assert.equal(dues.items[0].Remaining_Due, 200);
+  assert.equal(dues.items[1].Patient_Name, 'Suresh');
+  assert.equal(dues.items[1].Charge_Date, '2026-12-08');
+  assert.equal(dues.items[1].Charge_Time, '11:20:05');
+
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.match(jsSrc, /onclick="App\.openPendingDuesModal\(/);
+  assert.match(jsSrc, /Clinic Pending Dues/);
+});
