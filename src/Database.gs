@@ -139,6 +139,77 @@ var Database = (function () {
     ];
   }
 
+  function getHomeVisitSheetNames() {
+    return [
+      CONFIG.SHEETS.HV_PATIENTS,
+      CONFIG.SHEETS.HV_LOGS,
+      CONFIG.SHEETS.HV_PAYMENTS
+    ];
+  }
+
+  function ensureHomeVisitSheets(forceVerify) {
+    var ss = getSpreadsheet();
+    var id = getSpreadsheetId();
+    if (!forceVerify && id) {
+      try {
+        if (CacheService.getScriptCache().get('HV_SHEETS_OK_' + id) === '1') {
+          return { verified: true, created: [] };
+        }
+      } catch (e) {}
+    }
+    var hvNames = getHomeVisitSheetNames();
+    var created = [];
+    for (var i = 0; i < hvNames.length; i++) {
+      var name = hvNames[i];
+      var headers = CONFIG.HEADERS[name];
+      var sheet = ss.getSheetByName(name);
+      if (!sheet) {
+        sheet = ss.insertSheet(name);
+        sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+        formatHeaderRow_(sheet, headers);
+        created.push(name);
+        _sheetHandleMap = null;
+      } else {
+        var lastCol = sheet.getLastColumn();
+        var lastRow = sheet.getLastRow();
+        if (lastRow === 0 || lastCol === 0) {
+          sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+          formatHeaderRow_(sheet, headers);
+        } else {
+          var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+            return String(h || '').trim();
+          });
+          var missing = [];
+          for (var j = 0; j < headers.length; j++) {
+            if (existingHeaders.indexOf(headers[j]) === -1) {
+              missing.push(headers[j]);
+            }
+          }
+          if (missing.length > 0) {
+            sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
+            formatHeaderRow_(sheet, existingHeaders.concat(missing));
+          }
+        }
+      }
+    }
+    if (id) {
+      try {
+        CacheService.getScriptCache().put('HV_SHEETS_OK_' + id, '1', 1800);
+      } catch (e) {}
+    }
+    return { verified: true, created: created };
+  }
+
+  function readSheetObjectsOptional(sheetName) {
+    if (_sheetCache[sheetName]) {
+      return _sheetCache[sheetName].slice();
+    }
+    var ss = getSpreadsheet();
+    var sheet = (_sheetHandleMap && _sheetHandleMap[sheetName]) || ss.getSheetByName(sheetName);
+    if (!sheet) return [];
+    return readSheetObjects(sheetName);
+  }
+
   function checkPermissions() {
     var id = getSpreadsheetId();
     if (!id) {
@@ -263,12 +334,13 @@ var Database = (function () {
       }
       var sheetsResult = createMissingSheets();
       var headersResult = initializeHeaders();
+      var hvResult = ensureHomeVisitSheets(true);
       var settingsResult = createDefaultSettings();
       var validation = validateDatabase(true);
 
       if (typeof Security !== 'undefined') {
         Security.logAudit('Database', perm.spreadsheetId, 'SETUP_DATABASE', 'Database setup verified safely.', null, {
-          createdTabs: sheetsResult.created,
+          createdTabs: sheetsResult.created.concat(hvResult.created || []),
           addedSettings: settingsResult.added
         });
       }
@@ -683,6 +755,9 @@ var Database = (function () {
     createDefaultSettings: createDefaultSettings,
     setupDatabase: setupDatabase,
     validateDatabase: validateDatabase,
+    getHomeVisitSheetNames: getHomeVisitSheetNames,
+    ensureHomeVisitSheets: ensureHomeVisitSheets,
+    readSheetObjectsOptional: readSheetObjectsOptional,
     readSheetObjects: readSheetObjects,
     readSheetsBatch: readSheetsBatch,
     appendRowObject: appendRowObject,

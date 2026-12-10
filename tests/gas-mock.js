@@ -308,6 +308,7 @@ function createGasTestEnv(options = {}) {
     'Appointments.gs',
     'Attendance.gs',
     'Reports.gs',
+    'HomeVisit.gs',
     'Backup.gs',
     'Code.gs'
   ];

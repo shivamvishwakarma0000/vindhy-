@@ -68,11 +68,11 @@ var UI = (function () {
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
-    if (s === 'Present' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
-    else if (s === 'New' || s === 'Registered' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
-    else if (s === 'Existing') cls = 'badge-navy';
+    if (s === 'Present' || s === 'Visited' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
+    else if (s === 'Absent' || s === 'Missed - Patient Refused' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Pending' || s === 'Missed - Doctor Unavailable' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s.indexOf('Postpaid') === 0 || s.indexOf('1M Advance Pending') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    else if (s === 'New' || s === 'Registered' || s === 'Monthly Advance' || s === 'Postpaid After Month' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
+    else if (s === 'Existing' || s === 'Per-Day') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
 
@@ -175,6 +175,10 @@ var Store = (function () {
   function setSnapshot(snap) {
     _snap = snap || null;
     if (!_snap) { _byPt = null; return; }
+    if (!_snap.homeVisit) _snap.homeVisit = { patients: [], logs: [], payments: [] };
+    if (!Array.isArray(_snap.homeVisit.patients)) _snap.homeVisit.patients = [];
+    if (!Array.isArray(_snap.homeVisit.logs)) _snap.homeVisit.logs = [];
+    if (!Array.isArray(_snap.homeVisit.payments)) _snap.homeVisit.payments = [];
     var ptMap = {};
     for (var i = 0; i < _snap.patients.length; i++) {
       ptMap[_snap.patients[i].Patient_ID] = _snap.patients[i];
@@ -199,6 +203,7 @@ var Store = (function () {
       if (Array.isArray(partial[k])) _snap[k] = partial[k];
     }
     if (partial.settings) _snap.settings = partial.settings;
+    if (partial.homeVisit) _snap.homeVisit = partial.homeVisit;
     if (partial.syncVer) _snap.syncVer = partial.syncVer;
     if (partial.syncedAt) _snap.syncedAt = partial.syncedAt;
     setSnapshot(_snap);
@@ -2219,6 +2224,382 @@ var ClinicAI = (function () {
   return {
     answer: answer,
     analyzePatient: analyzePatient,
+    buildPromptContext: buildPromptContext
+  };
+})();
+
+/**
+ * Completely isolated Home Visit Store & AI Assistant.
+ * Never reads or mixes regular Clinic Patients, Attendance, Charges, or Payments.
+ */
+var HomeVisitStore = (function () {
+  var _fallbackData = null;
+
+  function toP(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    var n = typeof v === 'number' ? v : Number(String(v).replace(/[,₹\s]/g, ''));
+    return isFinite(n) ? Math.round((n + Number.EPSILON) * 100) : 0;
+  }
+  function fromP(p) { return Number((Number(p || 0) / 100).toFixed(2)); }
+
+  function setFallbackData(data) {
+    _fallbackData = data || null;
+  }
+
+  function getState() {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : _fallbackData;
+    hv = hv || {};
+    var today = (snap && snap.today) || (_fallbackData && _fallbackData.date) || new Date().toISOString().slice(0, 10);
+    return {
+      today: today,
+      currentMonth: today.slice(0, 7),
+      patients: Array.isArray(hv.patients) ? hv.patients : [],
+      logs: Array.isArray(hv.logs) ? hv.logs : [],
+      payments: Array.isArray(hv.payments) ? hv.payments : []
+    };
+  }
+
+  function normPhone(p) {
+    var d = String(p || '').replace(/\D/g, '');
+    if (d.length > 10 && (d.indexOf('91') === 0 || d.indexOf('0') === 0)) return d.slice(-10);
+    return d;
+  }
+
+  function getCycleStatus(pt, refDate) {
+    var plan = pt.Plan_Type || 'Per-Day';
+    var ref = refDate || getState().today;
+    var start = pt.Plan_Start_Date || '';
+    var end = pt.Plan_End_Date || '';
+    if (plan === 'Monthly Advance') {
+      if (pt.Billing_Basis === 'Per-Visit') {
+        var bal = Number(pt.Advance_Balance || 0);
+        return {
+          label: bal > 0 ? ('1M Advance Bal: ' + UI.money(bal)) : 'Advance Empty — Collect',
+          active: bal > 0
+        };
+      }
+      var isAct = Boolean(start && end && ref >= start && ref <= end);
+      return {
+        label: isAct
+          ? ('1M Advance Active (' + UI.date(start) + ' → ' + UI.date(end) + ')')
+          : (end && ref > end ? '1M Cycle Expired — Renew' : '1M Advance Pending'),
+        active: isAct
+      };
+    }
+    if (plan === 'Postpaid After Month') {
+      var basisLbl = pt.Billing_Basis === 'Monthly Fixed' ? 'Fixed/Month' : 'Per-Visit Monthly';
+      return {
+        label: start && end
+          ? ('Pay After 1M (' + basisLbl + ': ' + UI.date(start) + ' → ' + UI.date(end) + ')')
+          : ('Pay After 1M (' + basisLbl + ')'),
+        active: true
+      };
+    }
+    return { label: 'Per-Day (' + UI.money(pt.Agreed_Fee || 0) + '/visit)', active: true };
+  }
+
+  function searchPatients(query, filter, dateStr) {
+    var ov = getOverview(dateStr);
+    var q = String(query || '').trim().toLowerCase();
+    var qDigits = q.replace(/\D/g, '');
+    var flt = filter || 'All';
+
+    return ov.rows.filter(function (r) {
+      var st = r.todayStatus;
+      if (flt === 'Active' && r.Status !== 'Active') return false;
+      if (flt === 'Visited' && st !== 'Visited') return false;
+      if (flt === 'MissedPatient' && st !== 'Missed - Patient Refused') return false;
+      if (flt === 'MissedDoctor' && st !== 'Missed - Doctor Unavailable') return false;
+      if (flt === 'Pending' && st !== 'Pending') return false;
+      if (flt === 'Due' && toP(r.Pending_Due) <= 0) return false;
+      if (flt === 'Advance' && r.Plan_Type !== 'Monthly Advance') return false;
+      if (flt === 'Postpaid' && r.Plan_Type !== 'Postpaid After Month') return false;
+
+      if (!q) return true;
+      var hay = [
+        r.HV_Patient_ID, r.Patient_Name, r.Phone_Number, r.Alternate_Phone,
+        r.Address, r.Landmark_Or_Map, r.Preferred_Time_Slot, r.Primary_Reason,
+        r.Plan_Type, r.Notes
+      ].join(' ').toLowerCase();
+      if (hay.indexOf(q) !== -1) return true;
+      if (qDigits && qDigits.length >= 3) {
+        if (normPhone(r.Phone_Number).indexOf(qDigits) !== -1 || normPhone(r.Alternate_Phone).indexOf(qDigits) !== -1) return true;
+      }
+      return false;
+    });
+  }
+
+  function getOverview(dateStr) {
+    var st = getState();
+    var targetDate = dateStr || st.today;
+    var targetMonth = targetDate.slice(0, 7);
+    var dayLogByPt = {};
+    var ptLogsMap = {};
+
+    for (var i = 0; i < st.logs.length; i++) {
+      var l = st.logs[i];
+      if (!ptLogsMap[l.HV_Patient_ID]) ptLogsMap[l.HV_Patient_ID] = [];
+      ptLogsMap[l.HV_Patient_ID].push(l);
+      if (l.Visit_Date === targetDate) {
+        var prev = dayLogByPt[l.HV_Patient_ID];
+        if (!prev || l.Visit_Status === 'Visited' || prev.Visit_Status === 'Pending') {
+          dayLogByPt[l.HV_Patient_ID] = l;
+        }
+      }
+    }
+
+    var todayCollectedP = 0, monthCollectedP = 0, totalPendingP = 0, postpaidDueP = 0;
+    var modeTodayP = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+    var modeMonthP = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+    var ptMap = {};
+
+    for (var p = 0; p < st.patients.length; p++) {
+      ptMap[st.patients[p].HV_Patient_ID] = st.patients[p];
+    }
+
+    var recentPayments = [];
+    for (var pi = 0; pi < st.payments.length; pi++) {
+      var py = st.payments[pi];
+      if (py.Status === 'Voided') continue;
+      var amtP = toP(py.Amount);
+      var signAmtP = py.Payment_Type === 'Refund' ? -amtP : amtP;
+      var mKey = modeTodayP.hasOwnProperty(py.Payment_Mode) ? py.Payment_Mode : 'Other';
+      if (py.Payment_Date === targetDate) {
+        todayCollectedP += signAmtP;
+        if (py.Payment_Type !== 'Refund') modeTodayP[mKey] += amtP;
+      }
+      if (String(py.Payment_Date || '').slice(0, 7) === targetMonth) {
+        monthCollectedP += signAmtP;
+        if (py.Payment_Type !== 'Refund') modeMonthP[mKey] += amtP;
+      }
+      var ptPay = ptMap[py.HV_Patient_ID] || {};
+      recentPayments.push(Object.assign({}, py, { Patient_Name: ptPay.Patient_Name || py.HV_Patient_ID }));
+    }
+    recentPayments.sort(function (a, b) {
+      if (a.Payment_Date !== b.Payment_Date) return a.Payment_Date > b.Payment_Date ? -1 : 1;
+      if ((a.Payment_Time || '') !== (b.Payment_Time || '')) return (a.Payment_Time || '') > (b.Payment_Time || '') ? -1 : 1;
+      return String(a.HV_Payment_ID) > String(b.HV_Payment_ID) ? -1 : 1;
+    });
+
+    var visitedCount = 0, missedPatientCount = 0, missedDoctorCount = 0, pendingCount = 0, activeCount = 0;
+    var unpaidList = [], missedList = [], rows = [];
+
+    for (var idx = 0; idx < st.patients.length; idx++) {
+      var pt = st.patients[idx];
+      if (pt.Status === 'Active') activeCount++;
+      var log = dayLogByPt[pt.HV_Patient_ID] || null;
+      var todayStatus = log ? log.Visit_Status : 'Pending';
+
+      if (pt.Status === 'Active' || log) {
+        if (todayStatus === 'Visited') visitedCount++;
+        else if (todayStatus === 'Missed - Patient Refused') missedPatientCount++;
+        else if (todayStatus === 'Missed - Doctor Unavailable') missedDoctorCount++;
+        else if (pt.Status === 'Active') pendingCount++;
+      }
+
+      if (log && (todayStatus === 'Missed - Patient Refused' || todayStatus === 'Missed - Doctor Unavailable')) {
+        missedList.push({
+          HV_Patient_ID: pt.HV_Patient_ID,
+          Patient_Name: pt.Patient_Name,
+          Phone_Number: pt.Phone_Number,
+          Visit_Date: log.Visit_Date,
+          Visit_Time: log.Visit_Time || '',
+          Visit_Status: todayStatus,
+          Missed_By: log.Missed_By,
+          Missed_Reason: log.Missed_Reason
+        });
+      }
+
+      var dueP = toP(pt.Pending_Due);
+      totalPendingP += dueP;
+      if (pt.Plan_Type === 'Postpaid After Month') postpaidDueP += dueP;
+      if (dueP > 0) {
+        var lastUnpaidLog = (ptLogsMap[pt.HV_Patient_ID] || []).filter(function (x) {
+          return x.Visit_Status === 'Visited' && toP(x.Session_Fee) > toP(x.Paid_Amount);
+        }).slice(-1)[0] || null;
+        unpaidList.push({
+          HV_Patient_ID: pt.HV_Patient_ID,
+          Patient_Name: pt.Patient_Name,
+          Phone_Number: pt.Phone_Number,
+          Address: pt.Address,
+          Plan_Type: pt.Plan_Type,
+          Billing_Basis: pt.Billing_Basis,
+          Pending_Due: fromP(dueP),
+          Total_Visits: Number(pt.Total_Visits || 0),
+          Last_Unpaid_Date: lastUnpaidLog ? lastUnpaidLog.Visit_Date : (pt.Plan_Start_Date || ''),
+          Last_Unpaid_Time: lastUnpaidLog ? (lastUnpaidLog.Visit_Time || '') : ''
+        });
+      }
+
+      var cyc = getCycleStatus(pt, targetDate);
+      rows.push(Object.assign({}, pt, {
+        todayLog: log,
+        todayStatus: todayStatus,
+        cycleInfo: cyc,
+        allLogsCount: (ptLogsMap[pt.HV_Patient_ID] || []).length
+      }));
+    }
+
+    rows.sort(function (a, b) {
+      var rank = function (s) {
+        if (s === 'Pending') return 0;
+        if (s === 'Visited') return 1;
+        if (s === 'Missed - Patient Refused') return 2;
+        if (s === 'Missed - Doctor Unavailable') return 3;
+        return 4;
+      };
+      var ra = rank(a.todayStatus), rb = rank(b.todayStatus);
+      if (ra !== rb) return ra - rb;
+      return String(a.Patient_Name || '').localeCompare(String(b.Patient_Name || ''));
+    });
+
+    unpaidList.sort(function (a, b) { return b.Pending_Due - a.Pending_Due; });
+
+    return {
+      date: targetDate,
+      month: targetMonth,
+      counts: {
+        totalPatients: st.patients.length,
+        activePatients: activeCount,
+        visitedToday: visitedCount,
+        missedPatientToday: missedPatientCount,
+        missedDoctorToday: missedDoctorCount,
+        pendingToday: pendingCount
+      },
+      financials: {
+        todayCollected: fromP(todayCollectedP),
+        monthCollected: fromP(monthCollectedP),
+        totalPendingDues: fromP(totalPendingP),
+        postpaidAccruedDues: fromP(postpaidDueP),
+        modeToday: {
+          Cash: fromP(modeTodayP.Cash), UPI: fromP(modeTodayP.UPI),
+          Card: fromP(modeTodayP.Card), 'Bank Transfer': fromP(modeTodayP['Bank Transfer']), Other: fromP(modeTodayP.Other)
+        },
+        modeMonth: {
+          Cash: fromP(modeMonthP.Cash), UPI: fromP(modeMonthP.UPI),
+          Card: fromP(modeMonthP.Card), 'Bank Transfer': fromP(modeMonthP['Bank Transfer']), Other: fromP(modeMonthP.Other)
+        }
+      },
+      rows: rows,
+      unpaidList: unpaidList,
+      missedList: missedList,
+      recentPayments: recentPayments.slice(0, 60)
+    };
+  }
+
+  function getPatientProfile(hvPatientId) {
+    var st = getState();
+    var pt = st.patients.filter(function (p) { return p.HV_Patient_ID === hvPatientId; })[0];
+    if (!pt) return null;
+    var logs = st.logs.filter(function (l) { return l.HV_Patient_ID === hvPatientId; }).slice().sort(function (a, b) {
+      if (a.Visit_Date !== b.Visit_Date) return a.Visit_Date > b.Visit_Date ? -1 : 1;
+      return String(a.HV_Visit_ID) > String(b.HV_Visit_ID) ? -1 : 1;
+    });
+    var payments = st.payments.filter(function (p) { return p.HV_Patient_ID === hvPatientId; }).slice().sort(function (a, b) {
+      if (a.Payment_Date !== b.Payment_Date) return a.Payment_Date > b.Payment_Date ? -1 : 1;
+      return String(a.HV_Payment_ID) > String(b.HV_Payment_ID) ? -1 : 1;
+    });
+    return {
+      patient: pt,
+      cycleInfo: getCycleStatus(pt, st.today),
+      logs: logs,
+      payments: payments,
+      visitedCount: logs.filter(function (l) { return l.Visit_Status === 'Visited'; }).length,
+      missedPatientCount: logs.filter(function (l) { return l.Visit_Status === 'Missed - Patient Refused'; }).length,
+      missedDoctorCount: logs.filter(function (l) { return l.Visit_Status === 'Missed - Doctor Unavailable'; }).length
+    };
+  }
+
+  return {
+    setFallbackData: setFallbackData,
+    getState: getState,
+    getCycleStatus: getCycleStatus,
+    searchPatients: searchPatients,
+    getOverview: getOverview,
+    getPatientProfile: getPatientProfile
+  };
+})();
+
+var HomeVisitAI = (function () {
+  function answer(query, dateStr) {
+    var q = String(query || '').trim();
+    var ov = HomeVisitStore.getOverview(dateStr);
+    var st = HomeVisitStore.getState();
+    var ql = q.toLowerCase();
+
+    if (!q || /^(summary|today|overview|status|route|aaj)$/i.test(q)) {
+      return {
+        type: 'overview',
+        title: 'Home Visit Summary (' + UI.date(ov.date) + ')',
+        ov: ov
+      };
+    }
+
+    if (/(missed|cancel|refus|absent|doctor|nahi|kyon|reason)/i.test(ql)) {
+      var recentMissed = st.logs.filter(function (l) {
+        return l.Visit_Status === 'Missed - Patient Refused' || l.Visit_Status === 'Missed - Doctor Unavailable';
+      }).slice().sort(function (a, b) {
+        return a.Visit_Date > b.Visit_Date ? -1 : 1;
+      }).slice(0, 15).map(function (l) {
+        var pt = st.patients.filter(function (x) { return x.HV_Patient_ID === l.HV_Patient_ID; })[0] || {};
+        return Object.assign({}, l, { Patient_Name: pt.Patient_Name || l.HV_Patient_ID, Phone_Number: pt.Phone_Number || '' });
+      });
+      return {
+        type: 'missed',
+        title: 'Missed / Refused Home Visits (' + recentMissed.length + ')',
+        missedToday: ov.missedList,
+        recentMissed: recentMissed,
+        ov: ov
+      };
+    }
+
+    if (/(due|unpaid|pending|postpaid|month|advance|earning|upi|cash|pay|money|collection|rupee)/i.test(ql)) {
+      return {
+        type: 'financial',
+        title: 'Home Visit Earnings, Advances & Dues',
+        ov: ov
+      };
+    }
+
+    // Match isolated Home Visit patients ONLY (never clinic patients)
+    var cleanQ = q.replace(/\b(call|dial|whatsapp|message|show|open|detail|status|history|payment|visit|home|patient|ka|ki|ke|ko|batao)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    var matches = HomeVisitStore.searchPatients(cleanQ || q, 'All', ov.date);
+    if (matches.length > 0) {
+      return {
+        type: 'patients',
+        title: 'Home Visit Matches (' + matches.length + ')',
+        matches: matches.slice(0, 8),
+        isCallIntent: /\b(call|dial|ring)\b/i.test(q),
+        isWaIntent: /\b(whatsapp|what\s*app|msg|message)\b/i.test(q)
+      };
+    }
+
+    return {
+      type: 'overview',
+      title: 'Home Visit AI Overview (' + UI.date(ov.date) + ')',
+      note: 'No exact Home Visit patient named "' + q + '" found (searched only Home Visit records — Clinic patients are kept separate). Showing overall Home Visit summary:',
+      ov: ov
+    };
+  }
+
+  function buildPromptContext(query, dateStr) {
+    var ov = HomeVisitStore.getOverview(dateStr);
+    var st = HomeVisitStore.getState();
+    return {
+      portal: 'HOME_VISIT_ISOLATED_PORTAL_ONLY',
+      note: 'Answer strictly from Home Visit records below. Do NOT mention clinic-only patients.',
+      date: ov.date,
+      counts: ov.counts,
+      financials: ov.financials,
+      homeVisitPatients: st.patients.slice(0, 100),
+      recentHomeVisitLogs: st.logs.slice(-120),
+      recentHomeVisitPayments: st.payments.slice(-80)
+    };
+  }
+
+  return {
+    answer: answer,
     buildPromptContext: buildPromptContext
   };
 })();

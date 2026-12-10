@@ -2013,4 +2013,121 @@
     background: #F2FBF9;
     box-shadow: 0 0 0 2px rgba(22, 140, 137, 0.22);
   }
+
+  /* Highlighted Home Visit Sidebar Button & Portal Styles */
+  .nav-item.nav-item-homevisit {
+    margin: 6px 0;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(22, 140, 137, 0.28));
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    color: #FEF3C7;
+    font-weight: 700;
+    justify-content: flex-start;
+  }
+  .nav-item.nav-item-homevisit:hover {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.34), rgba(22, 140, 137, 0.42));
+    color: #FFFFFF;
+  }
+  .nav-item.nav-item-homevisit.active {
+    background: linear-gradient(135deg, #D97706, #0F766E);
+    border-color: #FDE68A;
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.35);
+  }
+  .hv-pill-badge {
+    margin-left: auto;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #F59E0B;
+    color: #142B45;
+  }
+  .hv-portal-hero {
+    background: linear-gradient(135deg, #142B45 0%, #0F5257 60%, #168C89 100%);
+    color: #FFFFFF;
+    border-radius: var(--radius-lg);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: var(--shadow-sm);
+  }
+  .hv-isolation-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(254, 243, 199, 0.16);
+    border: 1px solid rgba(253, 230, 138, 0.45);
+    color: #FDE68A;
+  }
+  .hv-search-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #FFFFFF;
+    border: 1.5px solid #B7ECE7;
+    border-radius: 12px;
+    padding: 6px 8px 6px 12px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-sm);
+  }
+  .hv-search-bar input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: none;
+    outline: none;
+    font-size: 14.5px;
+    background: transparent;
+    color: var(--navy);
+  }
+  .hv-patient-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .hv-patient-card.hv-status-visited { border-left: 4px solid var(--success); background: #F8FEFA; }
+  .hv-patient-card.hv-status-patient-missed { border-left: 4px solid var(--danger); background: #FEF8F8; }
+  .hv-patient-card.hv-status-doctor-missed { border-left: 4px solid #D97706; background: #FFFDF5; }
+  .hv-patient-card.hv-status-pending { border-left: 4px solid var(--teal); }
+  .hv-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+  }
+  .hv-missed-reason-chip {
+    border: 1px solid var(--border);
+    background: #F8FAFC;
+    color: var(--navy);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .hv-missed-reason-chip.selected {
+    background: #FEE2E2;
+    border-color: #EF4444;
+    color: #991B1B;
+  }
+  @media (max-width: 768px) {
+    .hv-search-bar input { font-size: 16px; }
+    .hv-action-row .btn { flex: 1 1 auto; min-height: 36px; justify-content: center; }
+  }
 </style>

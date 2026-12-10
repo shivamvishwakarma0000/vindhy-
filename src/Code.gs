@@ -118,7 +118,8 @@ function hashSnapshotCore_(snap) {
     snap.payments,
     snap.allocations,
     snap.packages,
-    snap.treatmentRecords
+    snap.treatmentRecords,
+    snap.homeVisit
   ]);
   var h = 2166136261;
   for (var i = 0; i < core.length; i++) {
@@ -205,7 +206,12 @@ function buildClinicSnapshot_(forceFresh) {
     payments: stripRowMeta_(batchData[CONFIG.SHEETS.PAYMENTS] || [], ctx, false),
     allocations: stripRowMeta_(batchData[CONFIG.SHEETS.ALLOCATIONS] || [], ctx, false),
     packages: stripRowMeta_(batchData[CONFIG.SHEETS.PACKAGES] || [], ctx, false),
-    treatmentRecords: stripRowMeta_(batchData[CONFIG.SHEETS.TREATMENT_RECORDS] || [], ctx, true)
+    treatmentRecords: stripRowMeta_(batchData[CONFIG.SHEETS.TREATMENT_RECORDS] || [], ctx, true),
+    homeVisit: {
+      patients: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_PATIENTS), ctx, true),
+      logs: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_LOGS), ctx, true),
+      payments: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_PAYMENTS), ctx, false)
+    }
   };
 
   try {
@@ -245,6 +251,13 @@ function buildPartialSnapshot_(sheetKeys) {
     else if (k === 'allocations') out.allocations = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS), ctx, false);
     else if (k === 'packages') out.packages = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.PACKAGES), ctx, false);
     else if (k === 'treatmentRecords') out.treatmentRecords = stripRowMeta_(Database.readSheetObjects(CONFIG.SHEETS.TREATMENT_RECORDS), ctx, true);
+    else if (k === 'homeVisit') {
+      out.homeVisit = {
+        patients: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_PATIENTS), ctx, true),
+        logs: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_LOGS), ctx, true),
+        payments: stripRowMeta_(Database.readSheetObjectsOptional(CONFIG.SHEETS.HV_PAYMENTS), ctx, false)
+      };
+    }
   }
   return out;
 }
@@ -388,7 +401,13 @@ function apiRpc(token, fnName, args) {
     apiConfigureScheduledBackup: apiConfigureScheduledBackup,
     apiExportAllCsv: apiExportAllCsv,
     apiGetAuditLogs: apiGetAuditLogs,
-    apiAskGeminiAi: apiAskGeminiAi
+    apiAskGeminiAi: apiAskGeminiAi,
+    apiGetHomeVisitData: apiGetHomeVisitData,
+    apiRegisterHvPatient: apiRegisterHvPatient,
+    apiUpdateHvPatient: apiUpdateHvPatient,
+    apiDeleteHvPatient: apiDeleteHvPatient,
+    apiMarkHvVisit: apiMarkHvVisit,
+    apiRecordHvPayment: apiRecordHvPayment
   };
 
   var WRITE_SHEET_MAP = {
@@ -415,7 +434,12 @@ function apiRpc(token, fnName, args) {
     apiUpdateSessionPackage: ['packages'],
     apiSaveSettings: 'SETTINGS',
     apiRunManualBackup: [],
-    apiConfigureScheduledBackup: []
+    apiConfigureScheduledBackup: [],
+    apiRegisterHvPatient: ['homeVisit'],
+    apiUpdateHvPatient: ['homeVisit'],
+    apiDeleteHvPatient: ['homeVisit'],
+    apiMarkHvVisit: ['homeVisit'],
+    apiRecordHvPayment: ['homeVisit']
   };
 
   if (Security.isPasswordRequired() && !Security.validateSessionToken(token)) {
@@ -687,6 +711,42 @@ function apiUpdateSessionPackage(packageId, payload) {
 function apiGetDailyReport(dateStr) {
   return executeApi_('reports.read', function () {
     return ReportsService.getDailyReport(dateStr);
+  });
+}
+
+function apiGetHomeVisitData(dateStr) {
+  return executeApi_('patient.read', function () {
+    return HomeVisitService.getHomeVisitDashboard(dateStr);
+  });
+}
+
+function apiRegisterHvPatient(payload) {
+  return executeApi_('patient.write', function () {
+    return HomeVisitService.registerPatient(payload);
+  });
+}
+
+function apiUpdateHvPatient(hvPatientId, payload) {
+  return executeApi_('patient.write', function () {
+    return HomeVisitService.updatePatient(hvPatientId, payload);
+  });
+}
+
+function apiDeleteHvPatient(hvPatientId) {
+  return executeApi_('patient.delete', function () {
+    return HomeVisitService.deletePatient(hvPatientId);
+  });
+}
+
+function apiMarkHvVisit(payload) {
+  return executeApi_('attendance.mark', function () {
+    return HomeVisitService.markVisit(payload);
+  });
+}
+
+function apiRecordHvPayment(payload) {
+  return executeApi_('payment.record', function () {
+    return HomeVisitService.recordPayment(payload);
   });
 }
 

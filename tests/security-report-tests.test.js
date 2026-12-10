@@ -915,3 +915,142 @@ test('Store.getPendingDuesDetails lists unpaid patients with exact Charge_Date &
   assert.match(jsSrc, /onclick="App\.openPendingDuesModal\(/);
   assert.match(jsSrc, /Clinic Pending Dues/);
 });
+
+test('Isolated Home Visit portal separates sheets/search from Clinic, tracks Missed reasons, Per-Day, 1M Advance, and Postpaid After Month', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+
+  // 1. Register a regular Clinic patient (must NEVER leak into Home Visit search or counts)
+  const clinicPt = env.apiRegisterPatient({
+    patientName: 'ClinicOnly Sunita',
+    phoneNumber: '9811100001',
+    age: 35,
+    primaryReason: 'Knee',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: today
+  }).data.patient;
+
+  // 2. Register 3 Home Visit patients (Per-Day, Monthly Advance, Postpaid After Month)
+  const hvPerDay = env.apiRegisterHvPatient({
+    patientName: 'HV_Ramesh_PerDay',
+    phoneNumber: '9822200001',
+    address: 'Sector 4 House 12',
+    preferredTimeSlot: '9:00 AM',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300,
+    planStartDate: today
+  }).data.patient;
+  assert.equal(hvPerDay.HV_Patient_ID, 'HV0001');
+
+  const hvAdvance = env.apiRegisterHvPatient({
+    patientName: 'HV_Kavita_Advance',
+    phoneNumber: '9822200002',
+    address: 'Civil Lines',
+    planType: 'Monthly Advance',
+    billingBasis: 'Monthly Fixed',
+    agreedFee: 6000,
+    planCycleDays: 30,
+    planStartDate: today,
+    collectAdvanceNow: true,
+    advanceAmount: 6000,
+    paymentMode: 'UPI',
+    idempotencyKey: 'HV_ADV_1'
+  }).data.patient;
+  assert.equal(hvAdvance.Total_Paid, 6000);
+  assert.equal(hvAdvance.Pending_Due, 0);
+
+  const hvPostpaid = env.apiRegisterHvPatient({
+    patientName: 'HV_Mohan_Postpaid',
+    phoneNumber: '9822200003',
+    address: 'Shastri Nagar',
+    planType: 'Postpaid After Month',
+    billingBasis: 'Per-Visit',
+    agreedFee: 350,
+    planStartDate: today
+  }).data.patient;
+
+  // 3. Mark Per-Day Visited Unpaid -> ₹300 due, then Visited next day Paid Cash -> still ₹300 due
+  const v1 = env.apiMarkHvVisit({
+    hvPatientId: hvPerDay.HV_Patient_ID,
+    visitDate: today,
+    visitStatus: 'Visited',
+    paymentAction: 'due'
+  }).data;
+  assert.equal(v1.patient.Pending_Due, 300);
+  assert.equal(v1.patient.Total_Visits, 1);
+
+  // 4. Mark Monthly Advance Visited -> Covered by 1M Advance, ₹0 due added
+  const v2 = env.apiMarkHvVisit({
+    hvPatientId: hvAdvance.HV_Patient_ID,
+    visitDate: today,
+    visitStatus: 'Visited'
+  }).data;
+  assert.equal(v2.visit.Payment_Status, 'Paid (1M Advance)');
+  assert.equal(v2.patient.Pending_Due, 0);
+
+  // 5. Mark Postpaid Visited twice on separate days -> accrues ₹700, then settle after month
+  env.apiMarkHvVisit({ hvPatientId: hvPostpaid.HV_Patient_ID, visitDate: today, visitStatus: 'Visited' });
+  const prevDay = env.Validation.addDaysIST(today, -1);
+  const v3b = env.apiMarkHvVisit({ hvPatientId: hvPostpaid.HV_Patient_ID, visitDate: prevDay, visitStatus: 'Visited' }).data;
+  assert.equal(v3b.patient.Pending_Due, 700);
+  assert.equal(v3b.patient.Accrued_Postpaid_Due, 700);
+
+  const settled = env.apiRecordHvPayment({
+    hvPatientId: hvPostpaid.HV_Patient_ID,
+    paymentType: 'Postpaid Settlement',
+    paymentMode: 'UPI',
+    amount: 700,
+    paymentDate: today,
+    idempotencyKey: 'HV_SETTLE_1'
+  }).data;
+  assert.equal(settled.patient.Pending_Due, 0);
+  assert.equal(settled.patient.Total_Paid, 700);
+
+  // 6. Missed reasons: Patient Refused & Doctor Unavailable (₹0 charge)
+  const mPat = env.apiMarkHvVisit({
+    hvPatientId: hvPerDay.HV_Patient_ID,
+    visitDate: env.Validation.addDaysIST(today, -2),
+    visitStatus: 'Missed - Patient Refused',
+    missedReason: 'Patient out of station'
+  }).data;
+  assert.equal(mPat.visit.Missed_By, 'Patient');
+  assert.equal(mPat.visit.Session_Fee, 0);
+
+  const mDoc = env.apiMarkHvVisit({
+    hvPatientId: hvAdvance.HV_Patient_ID,
+    visitDate: env.Validation.addDaysIST(today, -2),
+    visitStatus: 'Missed - Doctor Unavailable',
+    missedReason: 'Doctor busy at clinic'
+  }).data;
+  assert.equal(mDoc.visit.Missed_By, 'Doctor');
+  assert.equal(mDoc.visit.Session_Fee, 0);
+
+  // 7. Strict isolation verification: Clinic search never returns HV patients; HV store never returns Clinic patients
+  const clinicSearch = env.apiSearchPatients('HV_Ramesh', { page: 1, pageSize: 20 }).data;
+  assert.equal(clinicSearch.items.length, 0);
+  const clinicDash = env.apiGetDashboard(today).data;
+  assert.equal(clinicDash.totalRegisteredPatients, 1);
+  assert.equal(clinicDash.todayPaymentCollection, 0); // ₹6,000 + ₹700 HV stays isolated from Clinic ₹0!
+
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const sandbox = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+  sandbox.Store.setSnapshot(snap);
+
+  assert.equal(sandbox.Store.searchPatients('HV_Ramesh', { page: 1, pageSize: 20 }).items.length, 0);
+  assert.equal(sandbox.HomeVisitStore.searchPatients(clinicPt.Patient_Name, 'All', today).length, 0);
+  assert.equal(sandbox.HomeVisitStore.searchPatients('Sector 4', 'All', today).length, 1);
+  assert.equal(sandbox.HomeVisitAI.answer(clinicPt.Patient_Name, today).type, 'overview');
+  assert.equal(sandbox.HomeVisitAI.answer('missed', today).recentMissed.length, 2);
+
+  // 8. Delete HV patient never touches Clinic patient
+  env.apiDeleteHvPatient(hvPerDay.HV_Patient_ID);
+  assert.equal(env.apiSearchPatients('ClinicOnly', { page: 1, pageSize: 20 }).data.items.length, 1);
+  assert.equal(env.HomeVisitService.getHomeVisitDashboard(today).patients.length, 2);
+});

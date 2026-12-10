@@ -33,7 +33,10 @@ var CONFIG = {
     TREATMENT_RECORDS: 'Treatment_Records',
     SETTINGS: 'Settings',
     ALLOCATIONS: 'Payment_Allocations',
-    AUDIT_LOGS: 'Audit_Logs'
+    AUDIT_LOGS: 'Audit_Logs',
+    HV_PATIENTS: 'Home_Visit_Patients',
+    HV_LOGS: 'Home_Visit_Logs',
+    HV_PAYMENTS: 'Home_Visit_Payments'
   },
 
   HEADERS: {
@@ -174,6 +177,70 @@ var CONFIG = {
       'Details',
       'Previous_Value',
       'New_Value'
+    ],
+    Home_Visit_Patients: [
+      'HV_Patient_ID',
+      'Patient_Name',
+      'Phone_Number',
+      'Alternate_Phone',
+      'Age',
+      'Gender',
+      'Address',
+      'Landmark_Or_Map',
+      'Preferred_Time_Slot',
+      'Primary_Reason',
+      'Plan_Type',
+      'Billing_Basis',
+      'Agreed_Fee',
+      'Plan_Cycle_Days',
+      'Plan_Start_Date',
+      'Plan_End_Date',
+      'Advance_Balance',
+      'Accrued_Postpaid_Due',
+      'Total_Visits',
+      'Total_Paid',
+      'Pending_Due',
+      'Status',
+      'Notes',
+      'Created_At',
+      'Updated_At'
+    ],
+    Home_Visit_Logs: [
+      'HV_Visit_ID',
+      'HV_Patient_ID',
+      'Visit_Date',
+      'Visit_Time',
+      'Visit_Status',
+      'Missed_By',
+      'Missed_Reason',
+      'Plan_Type',
+      'Session_Fee',
+      'Payment_Status',
+      'Paid_Amount',
+      'Payment_Mode',
+      'Billing_Cycle_Key',
+      'Treatment_Notes',
+      'Next_Visit_Date',
+      'Recorded_By',
+      'Created_At',
+      'Updated_At'
+    ],
+    Home_Visit_Payments: [
+      'HV_Payment_ID',
+      'HV_Patient_ID',
+      'HV_Visit_ID',
+      'Payment_Date',
+      'Payment_Time',
+      'Payment_Type',
+      'Billing_Mode',
+      'Payment_Mode',
+      'Amount',
+      'Cycle_Period',
+      'Notes',
+      'Recorded_By',
+      'Status',
+      'Idempotency_Key',
+      'Created_At'
     ]
   },
 
@@ -188,6 +255,10 @@ var CONFIG = {
     CHARGE_TYPES: ['Per-session', 'Monthly', 'Package', 'Other agreed fee'],
     CHARGE_STATUS: ['Paid', 'Partially Paid', 'Due', 'Cancelled'],
     PACKAGE_STATUS: ['Active', 'Completed', 'Expired', 'Cancelled'],
-    UNPAID_REASONS: ['Payment not done (Due)', 'Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other']
+    UNPAID_REASONS: ['Payment not done (Due)', 'Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other'],
+    HV_PLAN_TYPES: ['Per-Day', 'Monthly Advance', 'Postpaid After Month'],
+    HV_BILLING_BASIS: ['Per-Visit', 'Monthly Fixed'],
+    HV_VISIT_STATUS: ['Visited', 'Missed - Patient Refused', 'Missed - Doctor Unavailable', 'Pending'],
+    HV_PAYMENT_TYPES: ['Per-Day Payment', 'Monthly Advance', 'Postpaid Settlement', 'Refund']
   }
 };
