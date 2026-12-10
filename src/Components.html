@@ -290,6 +290,9 @@ var Store = (function () {
         break;
       }
     }
+    if (existingAtt && existingAtt.Attendance_Status === status) {
+      return false;
+    }
     var prevPresentCount = ((_byPt.attendance[payload.patientId]) || []).filter(function (x) { return x.Attendance_Status === 'Present'; }).length;
     var visitType = pt.First_Visit_Date ? 'Existing' : 'New';
     var sessionNum = status === 'Present' ? (prevPresentCount + (existingAtt && existingAtt.Attendance_Status === 'Present' ? 0 : 1)) : '';
@@ -375,6 +378,7 @@ var Store = (function () {
           Transaction_ID: 'PAY_TMP_' + Date.now(),
           Patient_ID: payload.patientId,
           Transaction_Date: vDate,
+          Created_At: vDate + ' ' + (arrTime || '09:00:00'),
           Transaction_Type: 'Payment',
           Amount: Number(payload.paymentAmount),
           Payment_Mode: payload.paymentMode || 'Cash',

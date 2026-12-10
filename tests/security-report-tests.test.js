@@ -683,3 +683,61 @@ test('Multi-page Clinic PDF generator creates valid PDF 1.4 with Page 1 summary 
   assert.ok(pdfStr.includes('Page 1 of ' + built.pageCount));
   assert.ok(pdfStr.includes('Page 2 of ' + built.pageCount));
 });
+
+test('Marking an already-Present patient on an older backdated date works cleanly without false duplicate block', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+  const oldDate = '2026-11-20';
+  const p = env.apiRegisterPatient({
+    patientName: 'Backdate Profile Patient',
+    phoneNumber: '9876598765',
+    age: 35,
+    primaryReason: 'Knee pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: oldDate
+  }).data.patient.Patient_ID;
+
+  // Marked Present today
+  const rToday = env.apiMarkAttendance({
+    patientId: p,
+    visitDate: today,
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'BD_1'
+  });
+  assert.equal(rToday.ok, true);
+  assert.ok(!rToday.data.duplicatePrevented);
+
+  // Marking Today a second time is guarded cleanly
+  const rDup = env.apiMarkAttendance({
+    patientId: p,
+    visitDate: today,
+    status: 'Present',
+    isWalkIn: true,
+    idempotencyKey: 'BD_DUP'
+  });
+  assert.equal(rDup.ok, true);
+  assert.equal(rDup.data.duplicatePrevented, true);
+
+  // Marking an older date (2026-11-20) from Profile as Due works cleanly without blocking
+  const rOld = env.apiMarkAttendance({
+    patientId: p,
+    visitDate: oldDate,
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'unpaid',
+    unpaidReason: 'Payment not done (Due)',
+    idempotencyKey: 'BD_OLD'
+  });
+  assert.equal(rOld.ok, true);
+  assert.ok(!rOld.data.duplicatePrevented);
+  assert.equal(rOld.data.attendance.Visit_Date, oldDate);
+
+  const prof = env.apiGetPatientProfile(p).data;
+  assert.equal(prof.sessionStats.completedSessions, 2);
+  assert.equal(prof.financialSummary.outstandingDues, 200);
+});

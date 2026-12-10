@@ -2729,8 +2729,16 @@ var App = (function () {
         billingBox +
         '<input type="hidden" id="presIdempKey" value="' + UI.esc(idempKey) + '">' +
         '<input type="hidden" id="presEstChargeAmt" value="' + UI.esc(duePreviewAmt) + '">' +
+        '<input type="hidden" id="presPatientId" value="' + UI.esc(patientId) + '">' +
+        '<input type="hidden" id="presOrigDate" value="' + UI.esc(targetDate) + '">' +
+        '<div class="form-grid" style="margin-bottom:10px;">' +
+          '<div class="form-group full"><label>Visit Date * (Change to any old or today date)</label>' +
+            '<input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.updatePresentDuePreview()" oninput="App.updatePresentDuePreview()">' +
+            '<div id="presDateStatusBanner" style="margin-top:6px;"></div>' +
+          '</div>' +
+        '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group full"><label>Did the patient pay today?</label>' +
+          '<div class="form-group full"><label>Did the patient pay on selected visit date?</label>' +
             '<div style="display:flex;gap:10px;padding:6px 0;flex-wrap:wrap;">' +
               '<label style="font-weight:500;display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;"><input type="radio" name="presPaidChoice" value="yes" ' + (defaultChoice === 'yes' ? 'checked' : '') + ' onchange="App.togglePresentPaySection()"> YES — Record payment</label>' +
               '<label style="font-weight:600;color:#991B1B;display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #FCA5A5;border-radius:8px;background:#FEF2F2;cursor:pointer;"><input type="radio" name="presPaidChoice" value="due" onchange="App.togglePresentPaySection()"> NOT PAID — Payment Not Done (Due)</label>' +
@@ -2756,7 +2764,6 @@ var App = (function () {
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group"><label>Visit Date * (defaults to Present / Selected Date)</label><input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.updatePresentDuePreview()"></div>' +
           '<div class="form-group"><label>Next Follow-up Date (optional)</label><input id="presNextFollowup" type="date" class="input">' + renderDateQuickChips('presNextFollowup', true) + '</div>' +
           '<div class="form-group"><label>Treatment Provided</label><input id="presTreatment" class="input" placeholder="e.g., IFT, Ultrasound, Manual therapy"></div>' +
           '<div class="form-group"><label>Exercise Notes</label><input id="presExercise" class="input" placeholder="Home / clinic exercises"></div>' +
@@ -2767,7 +2774,24 @@ var App = (function () {
         '<button id="btnConfirmPresent" class="btn btn-success" onclick="App.submitMarkPresent(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(visitDate || state.today) + '\', ' + (!!isWalkIn) + ')">Confirm &amp; Mark Present</button>';
 
       openModal('Mark Attendance — PRESENT', body, footer, true);
+      updatePresentDuePreview();
     });
+  }
+
+  function getVisitDateLookup_(patientId, dateVal) {
+    var prof = Store.hasSnapshot() ? Store.getPatientProfile(resolveAliasedId(patientId)) : state.activeProfileData;
+    if (!prof || !dateVal) return { att: null, unpaidDue: 0, paidOnDate: false };
+    var atts = (prof.attendanceHistory || []).filter(function (a) { return a.Visit_Date === dateVal; });
+    var att = atts.find(function (a) { return a.Attendance_Status === 'Present'; }) ||
+      atts.find(function (a) { return a.Attendance_Status === 'Absent'; }) ||
+      atts[0] || null;
+    var chgs = (prof.charges || []).filter(function (c) { return c.Charge_Date === dateVal && c.Charge_Status !== 'Cancelled'; });
+    var unpaidDue = 0;
+    for (var i = 0; i < chgs.length; i++) {
+      unpaidDue += Number(chgs[i].Remaining_Due || 0);
+    }
+    var hasPaidCharge = chgs.some(function (c) { return Number(c.Remaining_Due || 0) === 0; });
+    return { att: att, unpaidDue: Number(unpaidDue.toFixed(2)), paidOnDate: hasPaidCharge };
   }
 
   function updatePresentDuePreview() {
@@ -2777,12 +2801,49 @@ var App = (function () {
     var previewBox = document.getElementById('presDueDatePreview');
     var dateTextEl = document.getElementById('presDueDateText');
     var visitDateEl = document.getElementById('presVisitDate');
-    if (dateTextEl && visitDateEl && visitDateEl.value) {
-      dateTextEl.textContent = UI.date(visitDateEl.value);
+    var dateVal = (visitDateEl && visitDateEl.value) ? visitDateEl.value.trim() : '';
+    if (dateTextEl && dateVal) {
+      dateTextEl.textContent = UI.date(dateVal);
     }
     var isDueSelected = choice === 'due' || (choice !== 'yes' && reasonEl && reasonEl.value !== '');
     if (previewBox) {
       previewBox.style.display = isDueSelected ? 'block' : 'none';
+    }
+
+    var statusBanner = document.getElementById('presDateStatusBanner');
+    var patientIdEl = document.getElementById('presPatientId');
+    var confirmBtn = document.getElementById('btnConfirmPresent');
+    if (statusBanner && patientIdEl && dateVal) {
+      var ptId = patientIdEl.value;
+      var info = getVisitDateLookup_(ptId, dateVal);
+      if (info.unpaidDue > 0) {
+        statusBanner.innerHTML =
+          '<div style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;border-radius:8px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#991B1B;">' +
+            '<div><strong>Due on ' + UI.esc(UI.date(dateVal)) + ':</strong> <span class="mono" style="font-weight:700;">' + UI.money(info.unpaidDue) + ' Unpaid</span>' +
+              (info.att ? ' (' + UI.esc(info.att.Attendance_Status) + ')' : '') + '</div>' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal();App.openRecordPaymentModal(\'' + UI.esc(ptId) + '\')">Collect Due (' + UI.money(info.unpaidDue) + ')</button>' +
+          '</div>';
+      } else if (info.att && info.att.Attendance_Status === 'Present') {
+        statusBanner.innerHTML =
+          '<div style="background:#FEF6E7;border:1px solid #F4D59A;border-left:4px solid #D99527;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7C4F08;">' +
+            '<strong>Already Marked Present on ' + UI.esc(UI.date(dateVal)) + '</strong>' + (info.att.Arrival_Time ? ' at ' + UI.esc(info.att.Arrival_Time) : '') + '. Change Visit Date above to an older/unmarked date to mark another day.' +
+          '</div>';
+      } else if (info.att && info.att.Attendance_Status === 'Absent') {
+        statusBanner.innerHTML =
+          '<div style="background:#FFFBEB;border:1px solid #FCD34D;border-left:4px solid #B45309;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#92400E;">' +
+            'Marked Absent on ' + UI.esc(UI.date(dateVal)) + ' — confirming will rewrite it to <strong>Present</strong>.' +
+          '</div>';
+      } else {
+        statusBanner.innerHTML =
+          '<div style="background:#ECFDF5;border:1px solid #86EFAC;border-left:4px solid #16865B;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#166534;">' +
+            '✓ <strong>' + UI.esc(UI.date(dateVal)) + '</strong> is unmarked — ready to mark <strong>Present</strong> (or select Not Paid for Due).' +
+          '</div>';
+      }
+      if (confirmBtn && !state.activeModalSubmitLock) {
+        confirmBtn.innerHTML = (info.att && info.att.Attendance_Status === 'Present' && info.unpaidDue > 0)
+          ? 'Already Present (Use Collect Due Above)'
+          : 'Confirm &amp; Mark Present';
+      }
     }
   }
 
@@ -2817,14 +2878,42 @@ var App = (function () {
     var unpaidCustom = document.getElementById('presUnpaidCustom').value.trim();
 
     var chosenVisitDate = (document.getElementById('presVisitDate') && document.getElementById('presVisitDate').value) ? document.getElementById('presVisitDate').value.trim() : visitDate;
+    var origDateEl = document.getElementById('presOrigDate');
+    var origDateVal = origDateEl ? origDateEl.value : visitDate;
+    var dateWasChanged = !!(chosenVisitDate && origDateVal && chosenVisitDate !== origDateVal);
+    var effAppId = dateWasChanged ? '' : appointmentId;
+    var effAttId = dateWasChanged ? '' : attendanceId;
+    var effWalkIn = dateWasChanged ? true : !!isWalkIn;
+    var effUpdatePending = !!effAppId || !!effAttId;
+    if (Store.hasSnapshot()) {
+      var dateLookup = getVisitDateLookup_(patientId, chosenVisitDate);
+      if (dateLookup.att && dateLookup.att.Attendance_Status === 'Present') {
+        state.activeModalSubmitLock = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.classList.remove('btn-confirm-pulse');
+          btn.innerHTML = 'Confirm &amp; Mark Present';
+        }
+        toast(dateLookup.unpaidDue > 0
+          ? ('Already Present on ' + UI.date(chosenVisitDate) + ' — tap "Collect Due" above to pay ₹' + dateLookup.unpaidDue + '.')
+          : ('Already marked Present on ' + UI.date(chosenVisitDate) + '. Pick an older unmarked date to mark another day.'), 'warning');
+        return;
+      }
+      if (dateWasChanged && dateLookup.att && dateLookup.att.Attendance_Status === 'Absent' && dateLookup.att.Attendance_ID) {
+        effAttId = dateLookup.att.Attendance_ID;
+        effAppId = dateLookup.att.Appointment_ID || '';
+        effUpdatePending = true;
+      }
+    }
+
     var payload = {
       patientId: resolveAliasedId(patientId),
-      appointmentId: appointmentId,
-      attendanceId: attendanceId,
+      appointmentId: effAppId,
+      attendanceId: effAttId,
       visitDate: chosenVisitDate,
       status: 'Present',
-      isWalkIn: !!isWalkIn,
-      isUpdatingPending: !!appointmentId || !!attendanceId,
+      isWalkIn: effWalkIn,
+      isUpdatingPending: effUpdatePending,
       nextFollowupDate: document.getElementById('presNextFollowup').value.trim(),
       treatmentProvided: document.getElementById('presTreatment').value.trim(),
       exerciseNotes: document.getElementById('presExercise').value.trim(),
