@@ -594,6 +594,29 @@ var Store = (function () {
     var page = Math.max(1, parseInt((opts && opts.page) || 1, 10));
     var pageSize = Math.min(200, Math.max(8, parseInt((opts && opts.pageSize) || 30, 10)));
 
+    var todayStr = _snap.today || '';
+    var attByPtToday = {};
+    var presentCountByPt = {};
+    var lastVisitByPt = {};
+    for (var ai = 0; ai < _snap.attendance.length; ai++) {
+      var att = _snap.attendance[ai];
+      var apid = att.Patient_ID;
+      if (att.Attendance_Status === 'Present') {
+        presentCountByPt[apid] = (presentCountByPt[apid] || 0) + 1;
+        if (!lastVisitByPt[apid] || att.Visit_Date > lastVisitByPt[apid]) {
+          lastVisitByPt[apid] = att.Visit_Date;
+        }
+      }
+      if (att.Visit_Date === todayStr) {
+        var cur = attByPtToday[apid];
+        if (!cur || att.Attendance_Status === 'Present' || (att.Attendance_Status === 'Absent' && cur.Attendance_Status !== 'Present')) {
+          attByPtToday[apid] = att;
+        }
+      }
+    }
+
+    var todayAttFilter = (opts && opts.todayAttendance) || 'All';
+    var counts = { all: 0, present: 0, absent: 0, unmarked: 0 };
     var filtered = [];
     for (var i = 0; i < _snap.patients.length; i++) {
       var pt = _snap.patients[i];
@@ -611,30 +634,56 @@ var Store = (function () {
         );
         if (!nameMatch && !idMatch && !phoneMatch && !dMatch) continue;
       }
+      var todayRec = attByPtToday[pt.Patient_ID] || null;
+      var todayStatus = todayRec ? (todayRec.Attendance_Status || '') : '';
+      counts.all++;
+      if (todayStatus === 'Present') counts.present++;
+      else if (todayStatus === 'Absent') counts.absent++;
+      else counts.unmarked++;
+
+      if (todayAttFilter === 'Present' && todayStatus !== 'Present') continue;
+      if (todayAttFilter === 'Absent' && todayStatus !== 'Absent') continue;
+      if (todayAttFilter === 'Unmarked' && (todayStatus === 'Present' || todayStatus === 'Absent')) continue;
+
       var fin = computeFinancialSummary(pt.Patient_ID);
-      var attList = _byPt.attendance[pt.Patient_ID] || [];
-      var completed = 0;
-      for (var k = 0; k < attList.length; k++) if (attList[k].Attendance_Status === 'Present') completed++;
       var copy = {};
       for (var key in pt) if (pt.hasOwnProperty(key)) copy[key] = pt[key];
-      copy.Completed_Sessions = completed;
+      copy.Completed_Sessions = presentCountByPt[pt.Patient_ID] || 0;
       copy.Outstanding_Dues = fin.outstandingDues;
       copy.Available_Advance = fin.availableAdvance;
       copy.Is_New_Patient = !pt.First_Visit_Date;
+      copy.Today_Attendance = todayStatus;
+      copy.Today_Attendance_ID = todayRec ? (todayRec.Attendance_ID || '') : '';
+      copy.Today_Appointment_ID = todayRec ? (todayRec.Appointment_ID || '') : '';
+      copy.Today_Arrival_Time = todayRec ? (todayRec.Arrival_Time || '') : '';
+      copy.Last_Visit_Date = lastVisitByPt[pt.Patient_ID] || pt.First_Visit_Date || '';
       filtered.push(copy);
     }
 
+    // Sort: 1) query prefix matches, 2) Active patients, 3) marked Present today, 4) frequent visits (Completed_Sessions), 5) latest visit date & ID
     filtered.sort(function (a, b) {
       if (q) {
         var as = String(a.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
         var bs = String(b.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
         if (as !== bs) return as - bs;
       }
+      var aAct = a.Patient_Status === 'Active' ? 0 : 1;
+      var bAct = b.Patient_Status === 'Active' ? 0 : 1;
+      if (aAct !== bAct) return aAct - bAct;
+      var aPresToday = a.Today_Attendance === 'Present' ? 1 : 0;
+      var bPresToday = b.Today_Attendance === 'Present' ? 1 : 0;
+      if (aPresToday !== bPresToday) return bPresToday - aPresToday;
+      var aSess = Number(a.Completed_Sessions || 0);
+      var bSess = Number(b.Completed_Sessions || 0);
+      if (aSess !== bSess) return bSess - aSess;
+      if ((a.Last_Visit_Date || '') !== (b.Last_Visit_Date || '')) {
+        return (b.Last_Visit_Date || '') > (a.Last_Visit_Date || '') ? 1 : -1;
+      }
       return String(b.Patient_ID) > String(a.Patient_ID) ? 1 : -1;
     });
 
     var start = (page - 1) * pageSize;
-    return { total: filtered.length, page: page, pageSize: pageSize, items: filtered.slice(start, start + pageSize) };
+    return { total: filtered.length, counts: counts, page: page, pageSize: pageSize, items: filtered.slice(start, start + pageSize) };
   }
 
   function checkDuplicatePatient(phone, altPhone, name) {
@@ -1205,6 +1254,7 @@ var Store = (function () {
       var enriched = {
         Patient_ID: row.Patient_ID, Patient_Name: row.Patient_Name, Phone_Number: row.Phone_Number || fullPt.Phone_Number || '',
         Patient_Status: fullPt.Patient_Status || 'Active', Primary_Reason: fullPt.Primary_Reason || '',
+        Attendance_ID: row.Attendance_ID || '', Appointment_ID: row.Appointment_ID || '',
         Attendance_Status: row.Attendance_Status, Visit_Type: row.Visit_Type, Session_Number: row.Session_Number || '',
         Arrival_Time: row.Arrival_Time || '', Session_Notes: row.Session_Notes || '',
         Payment_Badge: row.Payment_Badge || '', Outstanding_Dues: row.Outstanding_Dues || 0,

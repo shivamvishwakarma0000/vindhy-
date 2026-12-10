@@ -275,6 +275,10 @@ var AttendanceService = (function () {
 
       for (var i = 0; i < allAttendance.length; i++) {
         var a = allAttendance[i];
+        if (payload.attendanceId && a.Attendance_ID === payload.attendanceId) {
+          existingAtt = a;
+          break;
+        }
         if (appointmentId && a.Appointment_ID === appointmentId) {
           existingAtt = a;
           break;
@@ -284,6 +288,8 @@ var AttendanceService = (function () {
           break;
         }
       }
+
+      var wasRewrittenFromAbsent = !!(existingAtt && existingAtt.Attendance_Status === 'Absent' && status === 'Present');
 
       // Prevent accidental duplicate attendance on the same day when multi-session is disabled
       if (existingAtt && !payload.attendanceId && existingAtt.Attendance_Status === status) {
@@ -365,6 +371,11 @@ var AttendanceService = (function () {
 
       // Recalculate patient's First_Visit_Date, Visit_Type ('New' vs 'Existing'), and Session_Number
       var visitMetrics = PatientsService.recalculatePatientVisitMetrics(patientId);
+      if (wasRewrittenFromAbsent) {
+        Security.logAudit('Attendance', attRecord.Attendance_ID, 'REWRITE_ABSENT_TO_PRESENT',
+          'Rewrote Absent to Present for ' + pt.Patient_Name + ' on ' + visitDate,
+          { Attendance_Status: 'Absent' }, { Attendance_Status: 'Present' });
+      }
       // Reload updated attendance row
       var updatedAttRows = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE).filter(function (x) {
         return x.Attendance_ID === attRecord.Attendance_ID;
@@ -726,6 +737,8 @@ var AttendanceService = (function () {
         Phone_Number: row.Phone_Number || fullPt.Phone_Number || '',
         Patient_Status: fullPt.Patient_Status || 'Active',
         Primary_Reason: fullPt.Primary_Reason || '',
+        Attendance_ID: row.Attendance_ID || '',
+        Appointment_ID: row.Appointment_ID || '',
         Attendance_Status: row.Attendance_Status,
         Visit_Type: row.Visit_Type,
         Session_Number: row.Session_Number || '',

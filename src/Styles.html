@@ -1879,4 +1879,72 @@
       width: 100%;
     }
   }
+
+  /* Compact Today Attendance Mini Chips & Status Badges */
+  .mini-chip-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-bottom: 10px;
+    padding: 2px 0;
+  }
+  .mini-chip-bar::-webkit-scrollbar { display: none; }
+  .mini-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #D5DEE8;
+    background: #F8FAFC;
+    color: var(--navy);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.14s ease;
+  }
+  .mini-filter-chip.active {
+    background: var(--navy);
+    color: #fff;
+    border-color: var(--navy);
+  }
+  .mini-filter-chip.chip-green.active {
+    background: #16865B;
+    border-color: #16865B;
+  }
+  .mini-filter-chip.chip-red.active {
+    background: #DC2626;
+    border-color: #DC2626;
+  }
+  .badge-marked-present {
+    background: #DCFCE7;
+    color: #166534;
+    border: 1px solid #86EFAC;
+    font-weight: 700;
+  }
+  .badge-marked-absent {
+    background: #FEE2E2;
+    color: #991B1B;
+    border: 1px solid #FCA5A5;
+    font-weight: 700;
+  }
+  .btn-marked-today {
+    background: #DCFCE7;
+    color: #166534;
+    border: 1px solid #86EFAC;
+    font-weight: 700;
+  }
+  .btn-marked-today:hover { background: #BBF7D0; }
+  .btn-rewrite-present {
+    background: #FFFBEB;
+    color: #B45309;
+    border: 1px solid #FCD34D;
+    font-weight: 700;
+  }
+  .btn-rewrite-present:hover { background: #FEF3C7; }
 </style>

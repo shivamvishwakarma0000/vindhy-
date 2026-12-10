@@ -37,6 +37,7 @@ var App = (function () {
     patientsQuery: '',
     patientsStatus: 'All',
     patientsFeeType: 'All',
+    patientsTodayAtt: 'All',
     patientsPage: 1,
     activeModalSubmitLock: false,
     activeProfileData: null
@@ -1452,16 +1453,18 @@ var App = (function () {
       renderPatientsList(Store.searchPatients(state.patientsQuery, {
         status: state.patientsStatus,
         feeType: state.patientsFeeType,
+        todayAttendance: state.patientsTodayAtt || 'All',
         page: state.patientsPage,
         pageSize: 30
       }));
       return;
     }
-    var key = 'patients_' + state.patientsQuery + '_' + state.patientsStatus + '_' + state.patientsFeeType + '_' + state.patientsPage;
+    var key = 'patients_' + state.patientsQuery + '_' + state.patientsStatus + '_' + state.patientsFeeType + '_' + (state.patientsTodayAtt || 'All') + '_' + state.patientsPage;
     if (_viewCache[key]) renderPatientsList(_viewCache[key]);
     callApi('apiSearchPatients', state.patientsQuery, {
       status: state.patientsStatus,
       feeType: state.patientsFeeType,
+      todayAttendance: state.patientsTodayAtt || 'All',
       page: state.patientsPage,
       pageSize: 30
     }).then(function (res) {
@@ -1470,10 +1473,53 @@ var App = (function () {
     });
   }
 
+  function setPatientsTodayFilter(val) {
+    state.patientsTodayAtt = val || 'All';
+    state.patientsPage = 1;
+    loadPatients();
+  }
+
+  function onMarkedPresentButtonClick(patientId, patientName, appointmentId, attendanceId, timeStr) {
+    var multiAllowed = state.settings && state.settings.allow_multiple_sessions_per_day === 'true';
+    if (multiAllowed) {
+      openPresentModal(patientId, '', '', state.today, true);
+      return;
+    }
+    var body =
+      '<div class="alert alert-success"><strong>' + UI.esc(patientName) + '</strong> is already marked <strong>PRESENT</strong> today' +
+      (timeStr ? ' at <span class="mono">' + UI.esc(timeStr) + '</span>' : '') + '.</div>' +
+      '<div class="help-text">To view receipt, follow-up, or correct this visit, open the Patient Profile or Daily Attendance.</div>';
+    var footer =
+      '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
+      '<button type="button" class="btn btn-teal" onclick="App.closeModal();App.openProfile(\'' + UI.esc(patientId) + '\')">Open Profile</button>';
+    openModal('Already Marked Present Today', body, footer, false);
+  }
+
+  function confirmRewriteAbsentToPresent(patientId, patientName, appointmentId, attendanceId, dateStr) {
+    var targetDate = dateStr || state.today;
+    var body =
+      '<div class="alert alert-warning"><strong>' + UI.esc(patientName || patientId) + '</strong> was marked <strong>ABSENT</strong> on <strong>' + UI.esc(UI.date(targetDate)) + '</strong> (e.g., from 8 PM closing or earlier mark).</div>' +
+      '<div style="font-size:13.5px;color:var(--navy);line-height:1.5;">Confirm if you want to rewrite this <strong>Absent</strong> entry to <strong>Present</strong>. Next, you can record today\'s payment or mark payment due.</div>';
+    var footer =
+      '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button type="button" class="btn btn-present-solid" onclick="App.closeModal();App.openPresentModal(\'' + UI.esc(patientId) + '\', \'' + UI.esc(appointmentId || '') + '\', \'' + UI.esc(attendanceId || '') + '\', \'' + UI.esc(targetDate) + '\', false)">Confirm &amp; Mark Present</button>';
+    openModal('Rewrite Absent → Present?', body, footer, false);
+  }
+
   function renderPatientsList(res) {
     updateChrome('patients', 'Patients Directory');
     var rowsHtml = '';
     var cardsHtml = '';
+    var counts = (res && res.counts) ? res.counts : { all: res.total || 0, present: 0, absent: 0, unmarked: 0 };
+    var activeTodayFilter = state.patientsTodayAtt || 'All';
+
+    var miniFilterHtml =
+      '<div class="mini-chip-bar" role="group" aria-label="Today attendance filter">' +
+        '<button type="button" class="mini-filter-chip ' + (activeTodayFilter === 'All' ? 'active' : '') + '" onclick="App.setPatientsTodayFilter(\'All\')">All (' + (counts.all || 0) + ')</button>' +
+        '<button type="button" class="mini-filter-chip chip-green ' + (activeTodayFilter === 'Present' ? 'active' : '') + '" onclick="App.setPatientsTodayFilter(\'Present\')">✓ Present (' + (counts.present || 0) + ')</button>' +
+        '<button type="button" class="mini-filter-chip chip-red ' + (activeTodayFilter === 'Absent' ? 'active' : '') + '" onclick="App.setPatientsTodayFilter(\'Absent\')">✗ Absent (' + (counts.absent || 0) + ')</button>' +
+        '<button type="button" class="mini-filter-chip ' + (activeTodayFilter === 'Unmarked' ? 'active' : '') + '" onclick="App.setPatientsTodayFilter(\'Unmarked\')">Unmarked (' + (counts.unmarked || 0) + ')</button>' +
+      '</div>';
 
     if (!res.items || res.items.length === 0) {
       var empty = UI.emptyState('users', 'No patients found', 'Try clearing filters or register a new patient.',
@@ -1482,15 +1528,26 @@ var App = (function () {
       cardsHtml = empty;
     } else {
       rowsHtml = '<div class="table-wrap desktop-table-only"><table><thead><tr>' +
-        '<th>Patient ID</th><th>Registered</th><th>Name &amp; Phone</th><th>Classification</th><th>Fee Arrangement</th><th>Sessions</th><th>Dues / Advance</th><th>Status</th><th>Actions</th>' +
+        '<th>Patient ID</th><th>Registered</th><th>Name &amp; Phone</th><th>Today</th><th>Classification</th><th>Fee Arrangement</th><th>Sessions</th><th>Dues / Advance</th><th>Status</th><th>Actions</th>' +
         '</tr></thead><tbody>' +
         res.items.map(function (pt) {
-          var rowCls = Number(pt.Outstanding_Dues) > 0 ? 'row-status-absent' : (pt.Patient_Status === 'Active' ? 'row-status-present' : '');
+          var rowCls = Number(pt.Outstanding_Dues) > 0 ? 'row-status-absent' : (pt.Today_Attendance === 'Present' || pt.Patient_Status === 'Active' ? 'row-status-present' : '');
+          var todayBadgeHtml = pt.Today_Attendance === 'Present'
+            ? '<span class="badge badge-marked-present">✓ Present Today</span>' + (pt.Today_Arrival_Time ? '<div class="help-text mono">' + UI.esc(pt.Today_Arrival_Time) + '</div>' : '')
+            : (pt.Today_Attendance === 'Absent'
+              ? '<span class="badge badge-marked-absent">✗ Absent Today</span>'
+              : '<span class="help-text">—</span>');
+          var presentBtnHtml = pt.Today_Attendance === 'Present'
+            ? '<button class="btn btn-marked-today btn-sm" onclick="App.onMarkedPresentButtonClick(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(pt.Today_Appointment_ID || '') + '\', \'' + UI.esc(pt.Today_Attendance_ID || '') + '\', \'' + UI.esc(pt.Today_Arrival_Time || '') + '\')">✓ Marked</button>'
+            : (pt.Today_Attendance === 'Absent'
+              ? '<button class="btn btn-rewrite-present btn-sm" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(pt.Today_Appointment_ID || '') + '\', \'' + UI.esc(pt.Today_Attendance_ID || '') + '\', \'' + UI.esc(state.today) + '\')">Absent → Present</button>'
+              : '<button class="btn btn-present-solid btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>');
           return '<tr class="' + rowCls + '">' +
             '<td><span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></td>' +
             '<td class="mono"><span class="badge-reg-date">' + UI.esc(UI.date(pt.Registration_Date) || '—') + '</span></td>' +
             '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="font-weight:700;font-size:14.5px;color:var(--navy);text-decoration:none;">' + UI.esc(pt.Patient_Name) + '</a>' +
             '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
+            '<td>' + todayBadgeHtml + '</td>' +
             '<td>' + UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') + '</td>' +
             '<td><div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div></td>' +
             '<td class="mono"><span class="badge badge-sessions">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span></td>' +
@@ -1503,7 +1560,7 @@ var App = (function () {
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-soft-navy btn-sm" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-soft-blue btn-sm" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
-              '<button class="btn btn-present-solid btn-sm" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
+              presentBtnHtml +
               (pt.Patient_Status === 'Dropped' ? '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Revoke Dropped</button>' : '') +
               (pt.Patient_Status === 'Dropped' && state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">Delete Patient</button>' : '') +
             '</div></td>' +
@@ -1513,7 +1570,17 @@ var App = (function () {
 
       cardsHtml = '<div class="mobile-cards">' +
         res.items.map(function (pt) {
-          var boxCls = Number(pt.Outstanding_Dues) > 0 ? 'status-box-due' : (pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
+          var boxCls = Number(pt.Outstanding_Dues) > 0 ? 'status-box-due' : (pt.Today_Attendance === 'Present' || pt.Patient_Status === 'Active' ? 'status-box-active' : (pt.Patient_Status === 'Paused' ? 'status-box-paused' : 'status-box-teal'));
+          var cardTodayChip = pt.Today_Attendance === 'Present'
+            ? '<span class="badge badge-marked-present">✓ Marked Today' + (pt.Today_Arrival_Time ? ' • ' + UI.esc(pt.Today_Arrival_Time.slice(0, 5)) : '') + '</span>'
+            : (pt.Today_Attendance === 'Absent'
+              ? '<span class="badge badge-marked-absent">✗ Absent Today</span>'
+              : '');
+          var cardAction3 = pt.Today_Attendance === 'Present'
+            ? '<button class="btn btn-marked-today" onclick="App.onMarkedPresentButtonClick(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(pt.Today_Appointment_ID || '') + '\', \'' + UI.esc(pt.Today_Attendance_ID || '') + '\', \'' + UI.esc(pt.Today_Arrival_Time || '') + '\')">✓ Present</button>'
+            : (pt.Today_Attendance === 'Absent'
+              ? '<button class="btn btn-rewrite-present" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\', \'' + UI.esc(pt.Today_Appointment_ID || '') + '\', \'' + UI.esc(pt.Today_Attendance_ID || '') + '\', \'' + UI.esc(state.today) + '\')">→ Present</button>'
+              : '<button class="btn btn-present-solid" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>');
           return '<div class="mobile-card pt-card-compact ' + boxCls + '">' +
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">' +
               '<strong class="pt-card-name" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')" style="cursor:pointer;">' + UI.esc(pt.Patient_Name) + '</strong>' +
@@ -1526,6 +1593,7 @@ var App = (function () {
               '<span>•</span><strong style="color:var(--navy);">' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</strong>' +
             '</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              cardTodayChip +
               UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') +
               '<span class="badge badge-sessions">Sessions: ' + pt.Completed_Sessions + (pt.Total_Planned_Sessions ? '/' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span>' +
               (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : '<span class="badge badge-success">No Dues</span>') +
@@ -1534,7 +1602,7 @@ var App = (function () {
             '<div class="pt-card-actions">' +
               '<button class="btn btn-soft-navy" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">Profile</button>' +
               '<button class="btn btn-soft-blue" onclick="App.openEditPatientModal(\'' + UI.esc(pt.Patient_ID) + '\')">Edit</button>' +
-              '<button class="btn btn-present-solid" onclick="App.openPresentModal(\'' + UI.esc(pt.Patient_ID) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true)">Present</button>' +
+              cardAction3 +
             '</div>' +
             (pt.Patient_Status === 'Dropped'
               ? '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -1556,6 +1624,7 @@ var App = (function () {
           '<button class="btn btn-teal btn-sm" onclick="App.navigate(\'register\')"><i data-lucide="user-plus"></i> Register Patient</button>' +
         '</div>' +
         '<div class="card-body">' +
+          miniFilterHtml +
           '<div class="toolbar">' +
             '<div class="toolbar-group" style="flex:1;">' +
               '<input id="ptFilterQuery" class="input" style="max-width:280px;" placeholder="Filter by name, phone, or ID..." value="' + UI.esc(state.patientsQuery) + '" onkeydown="if(event.key===\'Enter\')App.applyPatientFilters()">' +
@@ -2315,8 +2384,11 @@ var App = (function () {
                 ? '<button class="btn btn-success-outline btn-sm" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">PRESENT</button>' +
                   '<button class="btn btn-danger-outline btn-sm" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">ABSENT</button>' +
                   '<button class="btn btn-secondary btn-sm" onclick="App.markPendingQuick(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">PENDING</button>'
-                : '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' +
-                  (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : '')
+                : (r.Attendance_Status === 'Absent'
+                  ? '<button class="btn btn-present-solid btn-sm" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">Mark Present</button>' +
+                    '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>'
+                  : '<button class="btn btn-secondary btn-sm" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' +
+                    (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : ''))
               ) +
             '</div></td>' +
           '</tr>';
@@ -2341,8 +2413,11 @@ var App = (function () {
               (r.Attendance_Status === 'Pending'
                 ? '<button class="btn btn-success-outline btn-sm" style="flex:1;" onclick="App.openPresentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\', false)">PRESENT</button>' +
                   '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openAbsentModal(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">ABSENT</button>'
-                : '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct Status</button>' +
-                  (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : '')) +
+                : (r.Attendance_Status === 'Absent'
+                  ? '<button class="btn btn-present-solid btn-sm" style="flex:1;" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(r.Patient_ID) + '\', \'' + UI.esc(r.Patient_Name) + '\', \'' + UI.esc(r.Appointment_ID) + '\', \'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(board.date) + '\')">Mark Present</button>' +
+                    '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>'
+                  : '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct Status</button>' +
+                    (r.Attendance_Status === 'Present' && r.Outstanding_Dues > 0 ? '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openRecordPaymentModal(\'' + UI.esc(r.Patient_ID) + '\')">Pay Due</button>' : ''))) +
             '</div>' +
           '</div>';
         }).join('') +
@@ -4443,6 +4518,7 @@ var App = (function () {
             '<td><div>' + UI.esc(p.Visit_Type || '—') + (p.Session_Number ? ' (#' + p.Session_Number + ')' : '') + '</div><div class="help-text">' + UI.esc(p.Payment_Badge || '') + '</div></td>' +
             '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Profile</button>' +
+              (p.Attendance_Status === 'Absent' ? '<button class="btn btn-present-solid btn-sm" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\', \'' + UI.esc(p.Appointment_ID || '') + '\', \'' + UI.esc(p.Attendance_ID || '') + '\', \'' + UI.esc(eod.date) + '\')">Absent → Present</button>' : '') +
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Complete</button>' : '') +
               (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped</button>' : '') +
               (p.Patient_Status === 'Completed' ? '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>' : '') +
@@ -4469,6 +4545,7 @@ var App = (function () {
             '</div>' +
             '<div class="fu-actions-grid">' +
               '<button class="btn btn-secondary btn-sm" onclick="App.openProfile(\'' + UI.esc(p.Patient_ID) + '\')">Open Profile</button>' +
+              (p.Attendance_Status === 'Absent' ? '<button class="btn btn-present-solid btn-sm" onclick="App.confirmRewriteAbsentToPresent(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\', \'' + UI.esc(p.Appointment_ID || '') + '\', \'' + UI.esc(p.Attendance_ID || '') + '\', \'' + UI.esc(eod.date) + '\')">Mark Present</button>' : '') +
               (p.Patient_Status !== 'Completed' ? '<button class="btn btn-success-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Completed\')">Mark Complete</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Active\')">Re-activate</button>') +
               (p.Patient_Status !== 'Dropped' ? '<button class="btn btn-danger-outline btn-sm" onclick="App.updatePatientOutcome(\'' + UI.esc(p.Patient_ID) + '\', \'Dropped\')">Dropped Early</button>' : '<button class="btn btn-secondary btn-sm" onclick="App.revokeDroppedPatient(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Revoke Dropped</button>' + (state.user && state.user.isAdmin ? '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePatientModal(\'' + UI.esc(p.Patient_ID) + '\', \'' + UI.esc(p.Patient_Name) + '\')">Delete Patient</button>' : '')) +
             '</div>' +
@@ -5034,6 +5111,9 @@ var App = (function () {
     onDashboardDateChange: onDashboardDateChange,
     loadPatients: loadPatients,
     applyPatientFilters: applyPatientFilters,
+    setPatientsTodayFilter: setPatientsTodayFilter,
+    onMarkedPresentButtonClick: onMarkedPresentButtonClick,
+    confirmRewriteAbsentToPresent: confirmRewriteAbsentToPresent,
     changePatientsPage: changePatientsPage,
     checkRegisterDuplicate: checkRegisterDuplicate,
     submitRegisterPatient: submitRegisterPatient,

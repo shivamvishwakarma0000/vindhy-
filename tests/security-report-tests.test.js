@@ -442,8 +442,65 @@ test('Store optimistic Register Patient & Mark Present helpers work instantaneou
   assert.equal(sandbox.UI.month('2026-12'), '12/2026');
   sandbox.Store.applyOptimisticPayment({ patientId: 'VPH0002', amount: 250, paymentMode: 'UPI', transactionType: 'Payment', transactionDate: '2026-12-09' });
   assert.equal(sandbox.Store.getPatientProfile('VPH0002').financialSummary.outstandingDues, 0);
+
+  // Verify Today_Attendance badges, compact Present/Absent filter & frequent Active patient sorting on top
+  const sAll = sandbox.Store.searchPatients('', { todayAttendance: 'All' });
+  assert.equal(sAll.items[0].Patient_ID, 'VPH0002');
+  assert.equal(sAll.items[0].Today_Attendance, 'Present');
+  assert.equal(sAll.counts.present, 1);
+  const sPres = sandbox.Store.searchPatients('', { todayAttendance: 'Present' });
+  assert.equal(sPres.items.length, 1);
+  const sAbs = sandbox.Store.searchPatients('', { todayAttendance: 'Absent' });
+  assert.equal(sAbs.items.length, 0);
+
   sandbox.Store.applyOptimisticPatientPatch('VPH0002', { patientStatus: 'Completed' });
   assert.equal(sandbox.Store.getPatientProfile('VPH0002').patient.Patient_Status, 'Completed');
   sandbox.Store.applyOptimisticAppointmentChange('schedule', { patientId: 'VPH0002', followupDate: '2026-12-12', notes: 'Followup note' });
   assert.equal(sandbox.Store.getPatientProfile('VPH0002').patient.Next_Followup_Date, '2026-12-12');
+});
+
+test('Rewriting Absent (including after 8 PM Close Day) to Present succeeds cleanly', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+  const reg = env.apiRegisterPatient({
+    patientName: 'Auto Closed Patient',
+    phoneNumber: '9876540011',
+    age: 40,
+    primaryReason: 'Neck pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: today,
+    nextFollowupDate: today
+  });
+  const pid = reg.data.patient.Patient_ID;
+
+  // Simulate 8 PM auto-close marking Pending -> Absent
+  const closeRes = env.apiCloseDay(today, 'mark_absent', [], '8 PM auto-close');
+  assert.equal(closeRes.ok, true);
+  assert.equal(closeRes.data.updatedCount, 1);
+
+  const boardAfterClose = env.apiGetDailyAttendance(today).data;
+  const rowAbs = boardAfterClose.rows.find(r => r.Patient_ID === pid);
+  assert.equal(rowAbs.Attendance_Status, 'Absent');
+
+  // Rewrite Absent -> Present (passing attendanceId + appointmentId, with multi-session disabled)
+  const rewriteRes = env.apiMarkAttendance({
+    patientId: pid,
+    appointmentId: rowAbs.Appointment_ID,
+    attendanceId: rowAbs.Attendance_ID,
+    visitDate: today,
+    status: 'Present',
+    isUpdatingPending: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'REWRITE_1'
+  });
+  assert.equal(rewriteRes.ok, true);
+  assert.equal(rewriteRes.data.attendance.Attendance_Status, 'Present');
+
+  const searchAfter = env.apiSearchPatients('', { todayAttendance: 'Present' }).data;
+  assert.equal(searchAfter.items.length, 1);
+  assert.equal(searchAfter.items[0].Patient_ID, pid);
+  assert.equal(searchAfter.items[0].Today_Attendance, 'Present');
 });

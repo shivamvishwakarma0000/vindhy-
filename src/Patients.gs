@@ -345,7 +345,8 @@ var PatientsService = (function () {
     var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
     var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
 
-    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, completedCountByPt = {};
+    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, completedCountByPt = {}, attByPtToday = {}, lastVisitByPt = {};
+    var todayStr = Validation.todayIST();
     for (var i = 0; i < charges.length; i++) {
       var c = charges[i];
       if (!chargesByPt[c.Patient_ID]) chargesByPt[c.Patient_ID] = [];
@@ -362,12 +363,24 @@ var PatientsService = (function () {
       allocsByPt[a.Patient_ID].push(a);
     }
     for (var m = 0; m < attendance.length; m++) {
-      if (attendance[m].Attendance_Status === 'Present') {
-        var pid = attendance[m].Patient_ID;
+      var att = attendance[m];
+      var pid = att.Patient_ID;
+      if (att.Attendance_Status === 'Present') {
         completedCountByPt[pid] = (completedCountByPt[pid] || 0) + 1;
+        if (!lastVisitByPt[pid] || att.Visit_Date > lastVisitByPt[pid]) {
+          lastVisitByPt[pid] = att.Visit_Date;
+        }
+      }
+      if (att.Visit_Date === todayStr) {
+        var cur = attByPtToday[pid];
+        if (!cur || att.Attendance_Status === 'Present' || (att.Attendance_Status === 'Absent' && cur.Attendance_Status !== 'Present')) {
+          attByPtToday[pid] = att;
+        }
       }
     }
 
+    var todayAttFilter = opts.todayAttendance || 'All';
+    var counts = { all: 0, present: 0, absent: 0, unmarked: 0 };
     var filtered = [];
     for (var idx = 0; idx < patients.length; idx++) {
       var pt = patients[idx];
@@ -387,6 +400,17 @@ var PatientsService = (function () {
         if (!nameMatch && !idMatch && !phoneMatch && !digitsMatch) continue;
       }
 
+      var todayRec = attByPtToday[pt.Patient_ID] || null;
+      var todayStatus = todayRec ? (todayRec.Attendance_Status || '') : '';
+      counts.all++;
+      if (todayStatus === 'Present') counts.present++;
+      else if (todayStatus === 'Absent') counts.absent++;
+      else counts.unmarked++;
+
+      if (todayAttFilter === 'Present' && todayStatus !== 'Present') continue;
+      if (todayAttFilter === 'Absent' && todayStatus !== 'Absent') continue;
+      if (todayAttFilter === 'Unmarked' && (todayStatus === 'Present' || todayStatus === 'Absent')) continue;
+
       var fin = PaymentsService.computePatientFinancialSummary(pt.Patient_ID, {
         charges: chargesByPt[pt.Patient_ID] || [],
         payments: paymentsByPt[pt.Patient_ID] || [],
@@ -398,15 +422,32 @@ var PatientsService = (function () {
       safePt.Outstanding_Dues = fin.outstandingDues;
       safePt.Available_Advance = fin.availableAdvance;
       safePt.Is_New_Patient = !pt.First_Visit_Date;
+      safePt.Today_Attendance = todayStatus;
+      safePt.Today_Attendance_ID = todayRec ? (todayRec.Attendance_ID || '') : '';
+      safePt.Today_Appointment_ID = todayRec ? (todayRec.Appointment_ID || '') : '';
+      safePt.Today_Arrival_Time = todayRec ? (todayRec.Arrival_Time || '') : '';
+      safePt.Last_Visit_Date = lastVisitByPt[pt.Patient_ID] || pt.First_Visit_Date || '';
       filtered.push(safePt);
     }
 
-    // Sort newest Patient_ID first when browsing without query, or alphabetical relevance when searching
+    // Sort: 1) query prefix, 2) Active patients, 3) Present today, 4) Frequent sessions DESC, 5) Latest visit & ID
     filtered.sort(function (a, b) {
       if (q) {
         var aStarts = String(a.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
         var bStarts = String(b.Patient_Name || '').toLowerCase().indexOf(q) === 0 ? 0 : 1;
         if (aStarts !== bStarts) return aStarts - bStarts;
+      }
+      var aAct = a.Patient_Status === 'Active' ? 0 : 1;
+      var bAct = b.Patient_Status === 'Active' ? 0 : 1;
+      if (aAct !== bAct) return aAct - bAct;
+      var aPresToday = a.Today_Attendance === 'Present' ? 1 : 0;
+      var bPresToday = b.Today_Attendance === 'Present' ? 1 : 0;
+      if (aPresToday !== bPresToday) return bPresToday - aPresToday;
+      var aSess = Number(a.Completed_Sessions || 0);
+      var bSess = Number(b.Completed_Sessions || 0);
+      if (aSess !== bSess) return bSess - aSess;
+      if ((a.Last_Visit_Date || '') !== (b.Last_Visit_Date || '')) {
+        return (b.Last_Visit_Date || '') > (a.Last_Visit_Date || '') ? 1 : -1;
       }
       return String(b.Patient_ID) > String(a.Patient_ID) ? 1 : -1;
     });
@@ -417,6 +458,7 @@ var PatientsService = (function () {
 
     return {
       total: total,
+      counts: counts,
       page: page,
       pageSize: pageSize,
       items: items
