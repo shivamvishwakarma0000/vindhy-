@@ -4337,10 +4337,10 @@ var App = (function () {
       '</div>' +
 
       '<div class="kpi-grid">' +
-        '<div class="kpi-card"><div class="kpi-label">Scheduled / Walk-ins</div><div class="kpi-value">' + c.totalScheduled + ' / ' + c.walkIns + '</div></div>' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Present / Absent / Pending</div><div class="kpi-value">' + c.present + ' / ' + c.absent + ' / ' + c.pending + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">New / Existing Patients</div><div class="kpi-value">' + c.newPatients + ' / ' + c.existingPatients + '</div></div>' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Charges: ' + UI.money(f.totalChargesGenerated) + ' • New Dues: ' + UI.money(f.newDues) + '</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected Today</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Avg/Visit: ' + UI.money(f.avgPerVisit || 0) + ' • Charges: ' + UI.money(f.totalChargesGenerated) + '</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + '</div></div>' +
+        '<div class="kpi-card accent-warning"><div class="kpi-label">Tomorrow Follow-ups</div><div class="kpi-value">' + (c.tomorrowFollowups || 0) + ' Scheduled</div><div class="kpi-sub">Active Clinic Patients: ' + (c.activePatients || 0) + '</div></div>' +
+        '<div class="kpi-card accent-danger"><div class="kpi-label">Clinic Pending Dues</div><div class="kpi-value">' + UI.money(f.totalClinicOutstandingDues !== undefined ? f.totalClinicOutstandingDues : f.newDues) + '</div><div class="kpi-sub">New Dues Today: ' + UI.money(f.newDues) + ' • Refunds: ' + UI.money(f.refundsIssued || 0) + '</div></div>' +
       '</div>' +
 
 
@@ -4403,17 +4403,18 @@ var App = (function () {
       totalModeTx: totalModeTx,
       modes: modes,
       kpis: [
-        { label: 'TOTAL COLLECTED TODAY', value: 'Rs. ' + Number(f.totalCollected || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDepositsCollected || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'TOTAL COLLECTED TODAY', value: 'Rs. ' + Number(f.totalCollected || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDepositsCollected || 0).toLocaleString('en-IN') + ' | Avg/Visit: Rs. ' + Number(f.avgPerVisit || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
         { label: 'TODAY ATTENDANCE', value: (c.present || 0) + ' / ' + (c.totalScheduled || 0) + ' Present', sub: 'New: ' + (c.newPatients || 0) + ' | Existing: ' + (c.existingPatients || 0) + ' | Absent: ' + (c.absent || 0) + ' | Pending: ' + (c.pending || 0), accent: [0.086, 0.525, 0.357] },
-        { label: 'CHARGES GENERATED TODAY', value: 'Rs. ' + Number(f.totalChargesGenerated || 0).toLocaleString('en-IN'), sub: 'New Dues Today: Rs. ' + Number(f.newDues || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
-        { label: 'WALK-INS & REFUNDS', value: String(c.walkIns || 0) + ' Walk-in(s)', sub: 'Refunds Issued Today: Rs. ' + Number(f.refundsIssued || 0).toLocaleString('en-IN'), accent: [0.122, 0.361, 0.659] }
+        { label: 'TOMORROW FOLLOW-UPS', value: String(c.tomorrowFollowups || 0) + ' Scheduled', sub: 'Active Clinic Patients: ' + String(c.activePatients || 0) + ' | Pre-booked Next Day', accent: [0.122, 0.361, 0.659] },
+        { label: 'CLINIC PENDING DUES', value: 'Rs. ' + Number(f.totalClinicOutstandingDues !== undefined ? f.totalClinicOutstandingDues : (f.newDues || 0)).toLocaleString('en-IN'), sub: 'Today New Dues: Rs. ' + Number(f.newDues || 0).toLocaleString('en-IN') + ' | Refunds: Rs. ' + Number(f.refundsIssued || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] }
       ],
       highlights: [
         { label: 'Report Date', value: UI.date(r.date) },
-        { label: 'Total Scheduled / Present / Absent / Pending', value: (c.totalScheduled || 0) + ' / ' + (c.present || 0) + ' / ' + (c.absent || 0) + ' / ' + (c.pending || 0) },
-        { label: 'Total Collection (Direct Payments + Advance Deposits)', value: 'Rs. ' + Number(f.totalCollected || 0).toLocaleString('en-IN') },
+        { label: 'Total Patients Present / Absent / Pending', value: (c.present || 0) + ' / ' + (c.absent || 0) + ' / ' + (c.pending || 0) },
+        { label: 'Average Collection per Present Patient', value: 'Rs. ' + Number(f.avgPerVisit || 0).toLocaleString('en-IN') },
+        { label: 'Tomorrow Scheduled Follow-ups / Active Clinic Patients', value: String(c.tomorrowFollowups || 0) + ' / ' + String(c.activePatients || 0) },
         { label: 'Net Collection After Refunds', value: 'Rs. ' + Number((f.totalCollected || 0) - (f.refundsIssued || 0)).toLocaleString('en-IN') },
-        { label: 'Unpaid / New Dues Created Today', value: 'Rs. ' + Number(f.newDues || 0).toLocaleString('en-IN') }
+        { label: 'Total Clinic Outstanding Dues', value: 'Rs. ' + Number(f.totalClinicOutstandingDues !== undefined ? f.totalClinicOutstandingDues : (f.newDues || 0)).toLocaleString('en-IN') }
       ],
       duesRows: r.duesCharges || [],
       visits: r.attendanceLog || [].concat(r.presentPatients || [], r.absentPatients || [], r.pendingPatients || []),

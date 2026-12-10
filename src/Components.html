@@ -1196,11 +1196,13 @@ var Store = (function () {
     if (!_snap) return null;
     var date = dateStr || _snap.today;
     var board = getDailyAttendanceBoard(date);
-    var chgP = 0, newDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
+    var chgP = 0, newDuesP = 0, totalClinicDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
     var dayCharges = [], duesCharges = [], dayTx = [];
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
-      if (ch.Charge_Status !== 'Cancelled' && ch.Charge_Date === date) {
+      if (ch.Charge_Status === 'Cancelled') continue;
+      totalClinicDuesP += toPaise(ch.Remaining_Due);
+      if (ch.Charge_Date === date) {
         chgP += toPaise(ch.Net_Amount);
         newDuesP += toPaise(ch.Remaining_Due);
         dayCharges.push(ch);
@@ -1215,6 +1217,17 @@ var Store = (function () {
           });
         }
       }
+    }
+    var tomorrowStr = addDays(date, 1);
+    var tomorrowFollowups = 0;
+    for (var ap = 0; ap < _snap.appointments.length; ap++) {
+      if (_snap.appointments[ap].Appointment_Date === tomorrowStr && _snap.appointments[ap].Appointment_Status === 'Scheduled') {
+        tomorrowFollowups++;
+      }
+    }
+    var activePts = 0;
+    for (var pi = 0; pi < _snap.patients.length; pi++) {
+      if (_snap.patients[pi].Patient_Status === 'Active') activePts++;
     }
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
@@ -1252,11 +1265,14 @@ var Store = (function () {
       date: date,
       counts: {
         totalScheduled: board.summary.totalScheduled, present: board.summary.present, absent: board.summary.absent,
-        pending: board.summary.pending, walkIns: board.summary.walkIns, newPatients: board.summary.newPatientsPresent, existingPatients: board.summary.existingPatientsPresent
+        pending: board.summary.pending, walkIns: board.summary.walkIns, newPatients: board.summary.newPatientsPresent, existingPatients: board.summary.existingPatientsPresent,
+        tomorrowFollowups: tomorrowFollowups, activePatients: activePts
       },
       financials: {
         totalCollected: fromPaise(directP + advP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
         refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP),
+        totalClinicOutstandingDues: fromPaise(totalClinicDuesP),
+        avgPerVisit: board.summary.present > 0 ? roundMoney(fromPaise(directP + advP) / board.summary.present) : 0,
         paymentModesBreakdown: modes, modeCounts: modeCounts
       },
       presentPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Present'; }),
@@ -2307,12 +2323,13 @@ var PDFReport = (function () {
     var modes = model.modes || [];
     var totalCollected = Number(model.totalCollected || 0);
     var modeRows = modes.map(function (m) {
-      var pct = totalCollected > 0 ? Math.round((Number(m.amount || 0) / totalCollected) * 100) : 0;
+      var rawPct = totalCollected > 0 ? (Number(m.amount || 0) / totalCollected) * 100 : 0;
+      var pctRound = Math.round(rawPct * 10) / 10;
       return {
         mode: m.mode,
         txCount: m.txCount !== undefined ? String(m.txCount) : '-',
         amount: rsMoney(m.amount || 0),
-        share: pct + '%'
+        share: (pctRound % 1 === 0 ? String(pctRound) : pctRound.toFixed(1)) + '%'
       };
     });
     modeRows.push({

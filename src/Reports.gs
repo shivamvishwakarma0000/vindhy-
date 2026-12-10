@@ -114,13 +114,31 @@ var ReportsService = (function () {
 
     var chargesGeneratedPaise = 0;
     var newDuesPaise = 0;
+    var totalClinicDuesPaise = 0;
     var dayCharges = [];
     for (var c = 0; c < charges.length; c++) {
       var ch = charges[c];
-      if (ch.Charge_Status === 'Cancelled' || ch.Charge_Date !== date) continue;
+      if (ch.Charge_Status === 'Cancelled') continue;
+      totalClinicDuesPaise += Validation.toPaise(ch.Remaining_Due);
+      if (ch.Charge_Date !== date) continue;
       chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
       newDuesPaise += Validation.toPaise(ch.Remaining_Due);
       dayCharges.push(ch);
+    }
+
+    var tomorrowStr = Validation.addDaysIST(date, 1);
+    var appointments = Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS);
+    var tomorrowFollowupsCount = 0;
+    for (var ap = 0; ap < appointments.length; ap++) {
+      if (appointments[ap].Appointment_Date === tomorrowStr && appointments[ap].Appointment_Status === 'Scheduled') {
+        tomorrowFollowupsCount++;
+      }
+    }
+    var activePatientsCount = 0;
+    for (var pKey in patientsMap) {
+      if (patientsMap.hasOwnProperty(pKey) && patientsMap[pKey].Patient_Status === 'Active') {
+        activePatientsCount++;
+      }
     }
 
     var directCollectedPaise = 0;
@@ -179,7 +197,9 @@ var ReportsService = (function () {
         pending: board.summary.pending,
         walkIns: board.summary.walkIns,
         newPatients: board.summary.newPatientsPresent,
-        existingPatients: board.summary.existingPatientsPresent
+        existingPatients: board.summary.existingPatientsPresent,
+        tomorrowFollowups: tomorrowFollowupsCount,
+        activePatients: activePatientsCount
       },
       financials: {
         totalCollected: Validation.fromPaise(directCollectedPaise + advanceDepositsPaise),
@@ -188,6 +208,8 @@ var ReportsService = (function () {
         refundsIssued: Validation.fromPaise(refundsPaise),
         totalChargesGenerated: Validation.fromPaise(chargesGeneratedPaise),
         newDues: Validation.fromPaise(newDuesPaise),
+        totalClinicOutstandingDues: Validation.fromPaise(totalClinicDuesPaise),
+        avgPerVisit: board.summary.present > 0 ? Validation.roundMoney(Validation.fromPaise(directCollectedPaise + advanceDepositsPaise) / board.summary.present) : 0,
         paymentModesBreakdown: modeBreakdown
       },
       presentPatients: presentPatients,
