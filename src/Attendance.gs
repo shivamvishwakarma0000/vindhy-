@@ -179,24 +179,35 @@ var AttendanceService = (function () {
       rows.push(buildRow(stAtt.Patient_ID, null, stAtt));
     }
 
-    // Deduplicate stale Pending appointments when a patient already has a Present/Absent record on `date`
+    // Deduplicate to at most 1 row per patient per day when multiple sessions per day are disabled
+    // Priority: Present (preferring Paid / latest) > Absent > Pending
     var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
     if (!allowMultiple) {
-      var settledPt = {};
-      for (var sr = 0; sr < rows.length; sr++) {
-        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
-          settledPt[rows[sr].Patient_ID] = true;
+      var bestByPt = {};
+      var rowScore = function (row) {
+        var st = row.Attendance_Status === 'Present' ? 300 : (row.Attendance_Status === 'Absent' ? 200 : 100);
+        var ch = row.Today_Charge ? (row.Today_Charge.Charge_Status === 'Paid' ? 50 : 30) : (String(row.Payment_Badge || '').indexOf('Paid') === 0 ? 50 : 0);
+        var tm = row.Arrival_Time ? 10 : 0;
+        var att = row.Attendance_ID ? 5 : 0;
+        return st + ch + tm + att;
+      };
+      for (var dr = 0; dr < rows.length; dr++) {
+        var cand = rows[dr];
+        var prev = bestByPt[cand.Patient_ID];
+        if (!prev || rowScore(cand) > rowScore(prev) || (rowScore(cand) === rowScore(prev) && String(cand.Arrival_Time || '') > String(prev.Arrival_Time || ''))) {
+          bestByPt[cand.Patient_ID] = cand;
         }
       }
-      var seenPendingPt = {};
-      rows = rows.filter(function (row) {
-        if (row.Attendance_Status === 'Pending') {
-          if (settledPt[row.Patient_ID]) return false;
-          if (seenPendingPt[row.Patient_ID]) return false;
-          seenPendingPt[row.Patient_ID] = true;
+      var deduped = [];
+      var emittedPt = {};
+      for (var dq = 0; dq < rows.length; dq++) {
+        var pidD = rows[dq].Patient_ID;
+        if (!emittedPt[pidD] && bestByPt[pidD] === rows[dq]) {
+          emittedPt[pidD] = true;
+          deduped.push(rows[dq]);
         }
-        return true;
-      });
+      }
+      rows = deduped;
     }
 
     // Sort clearly: Pending (action needed) first -> Present (latest arrival first) -> Absent

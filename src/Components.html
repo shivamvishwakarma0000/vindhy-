@@ -863,21 +863,30 @@ var Store = (function () {
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
     if (!allowMultBoard) {
-      var settledPt = {};
-      for (var sr = 0; sr < rows.length; sr++) {
-        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
-          settledPt[rows[sr].Patient_ID] = true;
+      var bestByPt = {};
+      var scoreRow = function (row) {
+        var st = row.Attendance_Status === 'Present' ? 300 : (row.Attendance_Status === 'Absent' ? 200 : 100);
+        var ch = String(row.Payment_Badge || '').indexOf('Paid') === 0 ? 50 : 0;
+        var tm = row.Arrival_Time ? 10 : 0;
+        var att = row.Attendance_ID ? 5 : 0;
+        return st + ch + tm + att;
+      };
+      for (var br = 0; br < rows.length; br++) {
+        var cand = rows[br];
+        var prev = bestByPt[cand.Patient_ID];
+        if (!prev || scoreRow(cand) > scoreRow(prev) || (scoreRow(cand) === scoreRow(prev) && String(cand.Arrival_Time || '') > String(prev.Arrival_Time || ''))) {
+          bestByPt[cand.Patient_ID] = cand;
         }
       }
-      var seenPending = {};
-      rows = rows.filter(function (row) {
-        if (row.Attendance_Status === 'Pending') {
-          if (settledPt[row.Patient_ID]) return false;
-          if (seenPending[row.Patient_ID]) return false;
-          seenPending[row.Patient_ID] = true;
+      var dedupRows = [], emittedPt = {};
+      for (var bq = 0; bq < rows.length; bq++) {
+        var pidB = rows[bq].Patient_ID;
+        if (!emittedPt[pidB] && bestByPt[pidB] === rows[bq]) {
+          emittedPt[pidB] = true;
+          dedupRows.push(rows[bq]);
         }
-        return true;
-      });
+      }
+      rows = dedupRows;
     }
 
     rows.sort(function (a, b) {

@@ -741,3 +741,49 @@ test('Marking an already-Present patient on an older backdated date works cleanl
   assert.equal(prof.sessionStats.completedSessions, 2);
   assert.equal(prof.financialSummary.outstandingDues, 200);
 });
+
+test('Daily attendance & report counts stay consistent (Present === New + Existing) even with duplicate Present rows in Sheet', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+  const p = env.apiRegisterPatient({
+    patientName: 'Dup Present Patient',
+    phoneNumber: '9876511122',
+    age: 29,
+    primaryReason: 'Neck pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: today
+  }).data.patient.Patient_ID;
+
+  // Force two raw Present attendance rows on the same date (simulating pre-fix duplicate in Sheet)
+  env.apiMarkAttendance({
+    patientId: p,
+    visitDate: today,
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'DP_1'
+  });
+  env.Database.appendRowObject('Attendance', {
+    Attendance_ID: 'ATT99901',
+    Patient_ID: p,
+    Appointment_ID: '',
+    Visit_Date: today,
+    Arrival_Time: '14:00:00',
+    Attendance_Status: 'Present',
+    Visit_Type: 'Existing',
+    Session_Number: 2,
+    Session_Notes: 'Duplicate row',
+    Followup_Date: '',
+    Created_At: today + ' 14:00:00',
+    Updated_At: today + ' 14:00:00'
+  });
+  env.Database.invalidateSheetCache();
+
+  const rep = env.apiGetDailyReport(today).data;
+  assert.equal(rep.counts.present, 1);
+  assert.equal(rep.counts.totalScheduled, 1);
+  assert.equal(rep.counts.newPatients + rep.counts.existingPatients, rep.counts.present);
+});
