@@ -742,7 +742,7 @@ test('Marking an already-Present patient on an older backdated date works cleanl
   assert.equal(prof.financialSummary.outstandingDues, 200);
 });
 
-test('Daily attendance & report counts stay consistent (Present === New + Existing) even with duplicate Present rows in Sheet', () => {
+test('Daily attendance & report deduplicate same-day Present rows, block pending-row re-marking, and clean up duplicate Sheet rows', () => {
   const env = createGasTestEnv();
   const today = env.apiGetBootstrapData().data.today;
   const p = env.apiRegisterPatient({
@@ -755,8 +755,8 @@ test('Daily attendance & report counts stay consistent (Present === New + Existi
     registrationDate: today
   }).data.patient.Patient_ID;
 
-  // Force two raw Present attendance rows on the same date (simulating pre-fix duplicate in Sheet)
-  env.apiMarkAttendance({
+  // 1. Mark Present once via walk-in
+  const firstRes = env.apiMarkAttendance({
     patientId: p,
     visitDate: today,
     status: 'Present',
@@ -765,25 +765,107 @@ test('Daily attendance & report counts stay consistent (Present === New + Existi
     paymentAmount: 200,
     paymentMode: 'Cash',
     idempotencyKey: 'DP_1'
+  }).data;
+  assert.equal(Boolean(firstRes.duplicatePrevented), false);
+
+  // 2. Attempting to mark Present again via a Pending Appointment ID must be blocked (strict guard)
+  const pendingApt = env.Database.appendRowObject('Attendance', {
+    Attendance_ID: 'ATT99800',
+    Patient_ID: p,
+    Appointment_ID: 'APT99800',
+    Visit_Date: today,
+    Arrival_Time: '',
+    Attendance_Status: 'Pending',
+    Visit_Type: 'Existing',
+    Session_Number: '',
+    Session_Notes: 'Duplicate scheduled row',
+    Followup_Date: '',
+    Created_At: today + ' 13:00:00',
+    Updated_At: today + ' 13:00:00'
   });
+  env.Database.invalidateSheetCache();
+  const blockedRes = env.apiMarkAttendance({
+    patientId: p,
+    visitDate: today,
+    status: 'Present',
+    appointmentId: pendingApt.Appointment_ID,
+    attendanceId: pendingApt.Attendance_ID,
+    isUpdatingPending: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'DP_BLOCKED'
+  }).data;
+  assert.equal(blockedRes.duplicatePrevented, true);
+
+  // 3. Simulate a pre-fix Sheet with 2 raw Present rows + extra Charge + extra Payment
   env.Database.appendRowObject('Attendance', {
     Attendance_ID: 'ATT99901',
     Patient_ID: p,
-    Appointment_ID: '',
+    Appointment_ID: 'APT99901',
     Visit_Date: today,
-    Arrival_Time: '14:00:00',
+    Arrival_Time: '20:36:13',
     Attendance_Status: 'Present',
     Visit_Type: 'Existing',
     Session_Number: 2,
-    Session_Notes: 'Duplicate row',
+    Session_Notes: 'Pre-fix duplicate row',
     Followup_Date: '',
-    Created_At: today + ' 14:00:00',
-    Updated_At: today + ' 14:00:00'
+    Created_At: today + ' 20:36:13',
+    Updated_At: today + ' 20:36:13'
+  });
+  env.Database.appendRowObject(env.CONFIG.SHEETS.CHARGES, {
+    Charge_ID: 'CHG99901',
+    Patient_ID: p,
+    Charge_Date: today,
+    Charge_Type: 'Per-session',
+    Related_Attendance_ID: 'ATT99901',
+    Billing_Period: today.slice(0, 7),
+    Description: 'Duplicate Session',
+    Gross_Amount: 200,
+    Discount: 0,
+    Net_Amount: 200,
+    Amount_Paid: 200,
+    Remaining_Due: 0,
+    Charge_Status: 'Paid',
+    Created_At: today + ' 20:36:13'
+  });
+  env.Database.appendRowObject(env.CONFIG.SHEETS.PAYMENTS, {
+    Transaction_ID: 'TXN99901',
+    Patient_ID: p,
+    Transaction_Date: today,
+    Transaction_Time: '20:36:13',
+    Transaction_Type: 'Payment',
+    Payment_Mode: 'Cash',
+    Amount: 200,
+    Related_Charge_ID: 'CHG99901',
+    Reference_Number: '',
+    Notes: 'Duplicate payment',
+    Correction_Status: 'Active',
+    Created_At: today + ' 20:36:13'
+  });
+  env.Database.appendRowObject(env.CONFIG.SHEETS.ALLOCATIONS, {
+    Allocation_ID: 'ALC99901',
+    Transaction_ID: 'TXN99901',
+    Charge_ID: 'CHG99901',
+    Patient_ID: p,
+    Allocated_Amount: 200,
+    Created_At: today + ' 20:36:13'
   });
   env.Database.invalidateSheetCache();
 
   const rep = env.apiGetDailyReport(today).data;
-  assert.equal(rep.counts.present, 2);
-  assert.equal(rep.counts.totalScheduled, 2);
-  assert.equal(rep.counts.newPatients + rep.counts.existingPatients, rep.counts.present);
+  assert.equal(rep.counts.present, 1);
+  assert.equal(rep.counts.totalScheduled, 1);
+  assert.equal(rep.counts.newPatients + rep.counts.existingPatients, 1);
+  assert.equal(rep.duplicatePresentAlerts.length, 1);
+  assert.equal(rep.duplicatePresentAlerts[0].count, 2);
+
+  // 4. Run 1-tap Sheet duplicate cleanup and verify totals & counts become exact
+  const cleanRes = env.apiCleanupDuplicateAttendance(today).data;
+  assert.equal(cleanRes.removedAttendanceCount, 1);
+
+  const repAfter = env.apiGetDailyReport(today).data;
+  assert.equal(repAfter.duplicatePresentAlerts.length, 0);
+  assert.equal(repAfter.counts.present, 1);
+  assert.equal(repAfter.financials.totalCollected, 200);
 });

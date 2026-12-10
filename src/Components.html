@@ -863,22 +863,87 @@ var Store = (function () {
     }
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    var duplicatePresentAlerts = [];
     if (!allowMultBoard) {
       var settledPt = {};
+      var presentByPt = {};
       for (var sr = 0; sr < rows.length; sr++) {
-        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
-          settledPt[rows[sr].Patient_ID] = true;
+        var sRow = rows[sr];
+        if (sRow.Attendance_Status === 'Present' || sRow.Attendance_Status === 'Absent') {
+          settledPt[sRow.Patient_ID] = true;
+        }
+        if (sRow.Attendance_Status === 'Present') {
+          if (!presentByPt[sRow.Patient_ID]) presentByPt[sRow.Patient_ID] = [];
+          presentByPt[sRow.Patient_ID].push(sRow);
         }
       }
-      var seenPending = {};
-      rows = rows.filter(function (row) {
-        if (row.Attendance_Status === 'Pending') {
-          if (settledPt[row.Patient_ID]) return false;
-          if (seenPending[row.Patient_ID]) return false;
-          seenPending[row.Patient_ID] = true;
+      var dupKeys = Object.keys(presentByPt);
+      for (var dk = 0; dk < dupKeys.length; dk++) {
+        var dPid = dupKeys[dk];
+        var dList = presentByPt[dPid];
+        if (dList.length > 1) {
+          dList.sort(function (a, b) {
+            return String(a.Arrival_Time || '99:99:99').localeCompare(String(b.Arrival_Time || '99:99:99'));
+          });
+          var extraPaidP = 0;
+          var dTimes = [];
+          for (var dl = 0; dl < dList.length; dl++) {
+            dTimes.push(String(dList[dl].Arrival_Time || '—'));
+            if (dl > 0) {
+              var pb = String(dList[dl].Payment_Badge || '');
+              if (pb.indexOf('Paid') !== -1) {
+                var ch = dList[dl].Charge_ID && _snap.chargeById ? _snap.chargeById[dList[dl].Charge_ID] : null;
+                extraPaidP += ch ? toPaise(ch.Amount_Paid || ch.Net_Amount || 0) : toPaise(dList[dl].Session_Fee || 0);
+              }
+            }
+          }
+          duplicatePresentAlerts.push({
+            patientId: dPid,
+            patientName: dList[0].Patient_Name || dPid,
+            count: dList.length,
+            times: dTimes,
+            extraPaidAmount: fromPaise(extraPaidP)
+          });
         }
-        return true;
-      });
+      }
+      var bestByPt = {};
+      var rowScore = function (r) {
+        if (r.Attendance_Status === 'Present') {
+          var isPaid = String(r.Payment_Badge || '').indexOf('Paid') !== -1 ? 10 : 0;
+          return 300 + isPaid;
+        }
+        if (r.Attendance_Status === 'Absent') return 200;
+        return 100;
+      };
+      for (var bp = 0; bp < rows.length; bp++) {
+        var curR = rows[bp];
+        var pidKey = curR.Patient_ID;
+        if (!pidKey) continue;
+        if (curR.Attendance_Status === 'Pending' && settledPt[pidKey]) continue;
+        var prevBest = bestByPt[pidKey];
+        if (!prevBest) {
+          bestByPt[pidKey] = curR;
+        } else {
+          var curSc = rowScore(curR);
+          var prevSc = rowScore(prevBest);
+          if (curSc > prevSc || (curSc === prevSc && curR.Attendance_Status === 'Present' && String(curR.Arrival_Time || '99:99:99') < String(prevBest.Arrival_Time || '99:99:99'))) {
+            bestByPt[pidKey] = curR;
+          }
+        }
+      }
+      var deduped = [];
+      var pushedPt = {};
+      for (var rr = 0; rr < rows.length; rr++) {
+        var origR = rows[rr];
+        var pKey = origR.Patient_ID;
+        if (!pKey) {
+          deduped.push(origR);
+        } else if (bestByPt[pKey] === origR && !pushedPt[pKey]) {
+          deduped.push(origR);
+          pushedPt[pKey] = true;
+        }
+      }
+      rows = deduped;
     }
 
     rows.sort(function (a, b) {
@@ -912,7 +977,8 @@ var Store = (function () {
         newPatientsPresent: newVisitRows, existingPatientsPresent: existingVisitRows,
         uniquePatientsPresent: Object.keys(uniquePresentMap).length
       },
-      rows: rows
+      rows: rows,
+      duplicatePresentAlerts: duplicatePresentAlerts
     };
   }
 
@@ -1195,7 +1261,8 @@ var Store = (function () {
       todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
-      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 30)
+      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 30),
+      duplicatePresentAlerts: board.duplicatePresentAlerts || []
     };
   }
 
@@ -1288,7 +1355,8 @@ var Store = (function () {
       attendanceLog: board.rows.slice(),
       transactions: dayTx,
       charges: dayCharges,
-      duesCharges: duesCharges
+      duesCharges: duesCharges,
+      duplicatePresentAlerts: board.duplicatePresentAlerts || []
     };
   }
 

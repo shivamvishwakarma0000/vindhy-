@@ -364,6 +364,7 @@ function apiRpc(token, fnName, args) {
     apiMarkAttendance: apiMarkAttendance,
     apiCorrectAttendance: apiCorrectAttendance,
     apiCloseDay: apiCloseDay,
+    apiCleanupDuplicateAttendance: apiCleanupDuplicateAttendance,
     apiGetEndOfDaySummary: apiGetEndOfDaySummary,
     apiGetFollowups: apiGetFollowups,
     apiCreateAppointment: apiCreateAppointment,
@@ -400,6 +401,7 @@ function apiRpc(token, fnName, args) {
     apiMarkAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
     apiCorrectAttendance: ['patients', 'appointments', 'attendance', 'charges', 'payments', 'allocations', 'packages'],
     apiCloseDay: ['appointments', 'attendance'],
+    apiCleanupDuplicateAttendance: 'ALL',
     apiCreateAppointment: ['appointments', 'patients'],
     apiRescheduleAppointment: ['appointments', 'patients'],
     apiSchedulePatientFollowup: ['appointments', 'patients'],
@@ -587,6 +589,12 @@ function apiCorrectAttendance(attendanceId, newStatus, reason, extraFields) {
 function apiCloseDay(dateStr, action, appointmentIds, reason) {
   return executeApi_('attendance.close_day', function () {
     return AttendanceService.closeDay(dateStr, action, appointmentIds, reason);
+  });
+}
+
+function apiCleanupDuplicateAttendance(dateStr) {
+  return executeApi_('attendance.correct', function () {
+    return AttendanceService.cleanupDuplicateAttendance(dateStr);
   });
 }
 

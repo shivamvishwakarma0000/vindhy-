@@ -180,25 +180,63 @@ var AttendanceService = (function () {
       rows.push(buildRow(stAtt.Patient_ID, null, stAtt));
     }
 
-    // Suppress orphan Pending appointments when a patient already has a Present/Absent record on `date`
-    // Keep all real Present/Absent attendance rows so session count matches collected payments
+    // Detect any duplicate Present rows per Patient_ID and deduplicate board rows to at most 1 per patient/day
+    // Priority: Present (Paid / earliest real visit) > Absent > Pending
     var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
+    var duplicatePresentAlerts = [];
     if (!allowMultiple) {
-      var settledPt = {};
-      for (var sr = 0; sr < rows.length; sr++) {
-        if (rows[sr].Attendance_Status === 'Present' || rows[sr].Attendance_Status === 'Absent') {
-          settledPt[rows[sr].Patient_ID] = true;
+      var presentByPt = {};
+      for (var dp = 0; dp < rows.length; dp++) {
+        if (rows[dp].Attendance_Status === 'Present') {
+          var pKey = rows[dp].Patient_ID;
+          if (!presentByPt[pKey]) presentByPt[pKey] = [];
+          presentByPt[pKey].push(rows[dp]);
         }
       }
-      var seenPendingPt = {};
-      rows = rows.filter(function (row) {
-        if (row.Attendance_Status === 'Pending') {
-          if (settledPt[row.Patient_ID]) return false;
-          if (seenPendingPt[row.Patient_ID]) return false;
-          seenPendingPt[row.Patient_ID] = true;
+      for (var dpk in presentByPt) {
+        if (presentByPt.hasOwnProperty(dpk) && presentByPt[dpk].length > 1) {
+          var dupGroup = presentByPt[dpk].slice().sort(function (a, b) {
+            return String(a.Arrival_Time || a.Attendance_ID || '') < String(b.Arrival_Time || b.Attendance_ID || '') ? -1 : 1;
+          });
+          var extraPaidP = 0;
+          for (var dk = 1; dk < dupGroup.length; dk++) {
+            extraPaidP += Validation.toPaise(dupGroup[dk].Today_Paid_Amount || 0);
+          }
+          duplicatePresentAlerts.push({
+            patientId: dpk,
+            patientName: dupGroup[0].Patient_Name || dpk,
+            count: dupGroup.length,
+            times: dupGroup.map(function (x) { return x.Arrival_Time || '—'; }),
+            extraPaidAmount: Validation.fromPaise(extraPaidP)
+          });
         }
-        return true;
-      });
+      }
+
+      var bestByPt = {};
+      var rowScore = function (row) {
+        var st = row.Attendance_Status === 'Present' ? 300 : (row.Attendance_Status === 'Absent' ? 200 : 100);
+        var ch = row.Today_Charge ? (row.Today_Charge.Charge_Status === 'Paid' ? 50 : 30) : (String(row.Payment_Badge || '').indexOf('Paid') === 0 ? 50 : 0);
+        var tm = row.Arrival_Time ? 10 : 0;
+        var att = row.Attendance_ID ? 5 : 0;
+        return st + ch + tm + att;
+      };
+      for (var dr = 0; dr < rows.length; dr++) {
+        var cand = rows[dr];
+        var prev = bestByPt[cand.Patient_ID];
+        if (!prev || rowScore(cand) > rowScore(prev) || (rowScore(cand) === rowScore(prev) && String(cand.Arrival_Time || cand.Attendance_ID || '') < String(prev.Arrival_Time || prev.Attendance_ID || ''))) {
+          bestByPt[cand.Patient_ID] = cand;
+        }
+      }
+      var deduped = [];
+      var emittedPt = {};
+      for (var dq = 0; dq < rows.length; dq++) {
+        var pidD = rows[dq].Patient_ID;
+        if (!emittedPt[pidD] && bestByPt[pidD] === rows[dq]) {
+          emittedPt[pidD] = true;
+          deduped.push(rows[dq]);
+        }
+      }
+      rows = deduped;
     }
 
     // Sort clearly: Pending (action needed) first -> Present (latest arrival first) -> Absent
@@ -245,6 +283,7 @@ var AttendanceService = (function () {
         existingPatientsPresent: existingVisitRows,
         uniquePatientsPresent: Object.keys(uniquePresentMap).length
       },
+      duplicatePresentAlerts: duplicatePresentAlerts,
       rows: rows
     };
   }
@@ -344,13 +383,50 @@ var AttendanceService = (function () {
           existingAtt = a;
           break;
         }
-        if (a.Patient_ID === patientId && a.Visit_Date === visitDate && !allowMultiple && !payload.forceNewSession) {
-          existingAtt = a;
-          break;
+      }
+      if (!existingAtt && !allowMultiple && !payload.forceNewSession) {
+        for (var j = 0; j < allAttendance.length; j++) {
+          var b = allAttendance[j];
+          if (b.Patient_ID === patientId && b.Visit_Date === visitDate) {
+            existingAtt = b;
+            break;
+          }
         }
       }
 
       var wasRewrittenFromAbsent = !!(existingAtt && existingAtt.Attendance_Status === 'Absent' && status === 'Present');
+
+      // Strictly prevent a second Present entry for the same patient on the same date when multi-session is disabled
+      if (!allowMultiple && !payload.forceNewSession && status === 'Present') {
+        var existingPresentOnDate = null;
+        for (var ep = 0; ep < allAttendance.length; ep++) {
+          var candAtt = allAttendance[ep];
+          if (candAtt.Patient_ID === patientId && candAtt.Visit_Date === visitDate && candAtt.Attendance_Status === 'Present') {
+            existingPresentOnDate = candAtt;
+            break;
+          }
+        }
+        if (existingPresentOnDate && payload.attendanceId !== existingPresentOnDate.Attendance_ID) {
+          if (appointmentId && appointmentId !== existingPresentOnDate.Appointment_ID) {
+            var hasMatchingApp = allApps && allApps.some(function (ap) { return ap.Appointment_ID === appointmentId; });
+            if (hasMatchingApp) {
+              Database.updateRowById(CONFIG.SHEETS.APPOINTMENTS, 'Appointment_ID', appointmentId, {
+                Appointment_Status: 'Cancelled',
+                Notes: 'Duplicate pending merged with Present visit ' + existingPresentOnDate.Attendance_ID,
+                Updated_At: Validation.nowTimestampIST()
+              });
+            }
+          }
+          if (existingAtt && existingAtt.Attendance_Status === 'Pending' && existingAtt.Attendance_ID !== existingPresentOnDate.Attendance_ID) {
+            Database.deleteRowsByColumn(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', existingAtt.Attendance_ID);
+          }
+          return {
+            duplicatePrevented: true,
+            attendance: existingPresentOnDate,
+            message: pt.Patient_Name + ' is already marked Present on ' + visitDate + '.'
+          };
+        }
+      }
 
       // Prevent accidental duplicate attendance on the same day when multi-session is disabled
       if (existingAtt && !payload.attendanceId && existingAtt.Attendance_Status === status) {
@@ -903,6 +979,115 @@ var AttendanceService = (function () {
     return getEndOfDaySummary(Validation.todayIST(), { autoCloseIfPastCutoff: true });
   }
 
+  /**
+   * Removes accidental duplicate same-day Present attendance entries (along with their
+   * linked duplicate charge, allocation, payment & walk-in appointment) when
+   * allow_multiple_sessions_per_day is disabled, keeping the earliest visit.
+   */
+  function cleanupDuplicateAttendance(dateStr) {
+    return Database.withLock(function () {
+      Security.requirePermission('attendance.correct');
+      var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
+      if (allowMultiple) {
+        throw new Error('Cleanup skipped because "Allow multiple sessions per day" is enabled in Settings.');
+      }
+      var date = Validation.assertValidDate(dateStr || Validation.todayIST(), 'Date');
+      var attendanceAll = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+      var chargesAll = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+      var allocationsAll = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+      var paymentsAll = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+
+      var byPt = {};
+      for (var i = 0; i < attendanceAll.length; i++) {
+        var a = attendanceAll[i];
+        if (a.Visit_Date === date && a.Attendance_Status === 'Present') {
+          if (!byPt[a.Patient_ID]) byPt[a.Patient_ID] = [];
+          byPt[a.Patient_ID].push(a);
+        }
+      }
+
+      var cleanedPatients = [];
+      var removedAttendanceCount = 0;
+      var removedPaymentPaise = 0;
+
+      for (var pid in byPt) {
+        if (!byPt.hasOwnProperty(pid) || byPt[pid].length <= 1) continue;
+        var list = byPt[pid].slice().sort(function (x, y) {
+          if ((x.Arrival_Time || '') !== (y.Arrival_Time || '')) {
+            return (x.Arrival_Time || '') < (y.Arrival_Time || '') ? -1 : 1;
+          }
+          return String(x.Attendance_ID) < String(y.Attendance_ID) ? -1 : 1;
+        });
+        var keepAtt = list[0];
+        var ptRec = PatientsService.getPatientByIdOrThrow(pid);
+        var ptRemovedCount = 0;
+        var ptRemovedPaise = 0;
+
+        for (var k = 1; k < list.length; k++) {
+          var dupAtt = list[k];
+          Database.deleteRowsByColumn(CONFIG.SHEETS.TREATMENT_RECORDS, 'Attendance_ID', dupAtt.Attendance_ID);
+
+          var dupCharges = chargesAll.filter(function (ch) {
+            return ch.Related_Attendance_ID === dupAtt.Attendance_ID;
+          });
+          var txIdsToDelete = {};
+          for (var ci = 0; ci < dupCharges.length; ci++) {
+            var chg = dupCharges[ci];
+            for (var ai = 0; ai < allocationsAll.length; ai++) {
+              if (allocationsAll[ai].Charge_ID === chg.Charge_ID && allocationsAll[ai].Transaction_ID) {
+                txIdsToDelete[allocationsAll[ai].Transaction_ID] = true;
+              }
+            }
+            for (var pi = 0; pi < paymentsAll.length; pi++) {
+              if (paymentsAll[pi].Related_Charge_ID === chg.Charge_ID && paymentsAll[pi].Transaction_ID) {
+                txIdsToDelete[paymentsAll[pi].Transaction_ID] = true;
+              }
+            }
+            Database.deleteRowsByColumn(CONFIG.SHEETS.ALLOCATIONS, 'Charge_ID', chg.Charge_ID);
+            Database.deleteRowsByColumn(CONFIG.SHEETS.CHARGES, 'Charge_ID', chg.Charge_ID);
+          }
+
+          for (var txId in txIdsToDelete) {
+            if (!txIdsToDelete.hasOwnProperty(txId)) continue;
+            var matchedTx = paymentsAll.filter(function (py) { return py.Transaction_ID === txId; })[0];
+            if (matchedTx && matchedTx.Correction_Status !== 'Voided' &&
+                (matchedTx.Transaction_Type === 'Payment' || matchedTx.Transaction_Type === 'Advance Deposit')) {
+              ptRemovedPaise += Validation.toPaise(matchedTx.Amount);
+            }
+            Database.deleteRowsByColumn(CONFIG.SHEETS.ALLOCATIONS, 'Transaction_ID', txId);
+            Database.deleteRowsByColumn(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', txId);
+          }
+
+          if (dupAtt.Appointment_ID && dupAtt.Appointment_ID !== keepAtt.Appointment_ID) {
+            Database.deleteRowsByColumn(CONFIG.SHEETS.APPOINTMENTS, 'Appointment_ID', dupAtt.Appointment_ID);
+          }
+          Database.deleteRowsByColumn(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', dupAtt.Attendance_ID);
+          ptRemovedCount++;
+          removedAttendanceCount++;
+          Security.logAudit('Attendance', dupAtt.Attendance_ID, 'CLEANUP_DUPLICATE_PRESENT',
+            'Removed duplicate Present entry (' + (dupAtt.Arrival_Time || '') + ') for ' + ptRec.Patient_Name + ' on ' + date,
+            dupAtt, { keptAttendanceId: keepAtt.Attendance_ID });
+        }
+
+        PatientsService.recalculatePatientVisitMetrics(pid);
+        removedPaymentPaise += ptRemovedPaise;
+        cleanedPatients.push({
+          patientId: pid,
+          patientName: ptRec.Patient_Name,
+          removedCount: ptRemovedCount,
+          removedAmount: Validation.fromPaise(ptRemovedPaise)
+        });
+      }
+
+      return {
+        date: date,
+        cleanedPatients: cleanedPatients,
+        removedAttendanceCount: removedAttendanceCount,
+        removedPaymentTotal: Validation.fromPaise(removedPaymentPaise)
+      };
+    });
+  }
+
   return {
     getDailyAttendanceBoard: getDailyAttendanceBoard,
     getAttendanceBillingPreview: getAttendanceBillingPreview,
@@ -910,6 +1095,7 @@ var AttendanceService = (function () {
     correctAttendance: correctAttendance,
     closeDay: closeDay,
     getEndOfDaySummary: getEndOfDaySummary,
+    cleanupDuplicateAttendance: cleanupDuplicateAttendance,
     runScheduledAutoCloseDay: runScheduledAutoCloseDay
   };
 })();

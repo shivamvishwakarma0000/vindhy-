@@ -1596,6 +1596,7 @@ var App = (function () {
         '</div>' +
       '</div>' +
 
+      renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
         '<div class="kpi-card accent-teal"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
@@ -2661,6 +2662,7 @@ var App = (function () {
         '</div>' +
       '</div>' +
 
+      renderDuplicateAttendanceAlertHtml(board.duplicatePresentAlerts, board.date) +
       '<div class="stat-row-box">' +
         '<div class="stat-mini att-filter-box' + (activeFilter === 'All' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'All\')"><div class="lbl">Total Today</div><div class="val">' + s.totalScheduled + '</div></div>' +
         '<div class="stat-mini att-filter-box' + (activeFilter === 'Present' ? ' att-stat-active' : '') + '" onclick="App.setAttendanceFilter(\'Present\')"><div class="lbl">Present</div><div class="val" style="color:var(--success);">' + s.present + '</div></div>' +
@@ -4427,6 +4429,7 @@ var App = (function () {
         '</div>' +
       '</div>' +
 
+      renderDuplicateAttendanceAlertHtml(r.duplicatePresentAlerts, r.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected Today</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Avg/Visit: ' + UI.money(f.avgPerVisit || 0) + ' • Charges: ' + UI.money(f.totalChargesGenerated) + '</div></div>' +
         '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + '</div></div>' +
@@ -4440,7 +4443,7 @@ var App = (function () {
           (r.presentPatients.length === 0 ? '<div class="empty-state">No present patients on ' + UI.esc(UI.date(r.date)) + '</div>' :
             '<div class="table-wrap"><table><thead><tr><th>Patient</th><th>New/Existing</th><th>Time</th><th>Payment</th></tr></thead><tbody>' +
             r.presentPatients.map(function (p) {
-              return '<tr><td><strong>' + UI.esc(p.Patient_Name) + '</strong> (' + UI.esc(p.Patient_ID) + ')</td><td>' + UI.statusBadge(p.Visit_Type) + '</td><td class="mono">' + UI.esc(p.Arrival_Time || '—') + '</td><td>' + UI.statusBadge(p.Payment_Badge || 'Clear') + '</td></tr>';
+              return '<tr><td><strong>' + UI.esc(p.Patient_Name) + '</strong> (' + UI.esc(p.Patient_ID) + ')</td><td>' + UI.statusBadge(p.Visit_Type) + '</td><td class="mono" style="white-space:nowrap;">' + UI.esc(p.Arrival_Time || '—') + '</td><td>' + UI.statusBadge(p.Payment_Badge || 'Clear') + '</td></tr>';
             }).join('') + '</tbody></table></div>') +
         '</div></div>' +
 
@@ -4459,7 +4462,7 @@ var App = (function () {
         (dayTxs.length === 0 ? '<div class="empty-state">No transactions recorded on ' + UI.esc(UI.date(r.date)) + '.</div>' :
           '<div class="table-wrap"><table><thead><tr><th>Time</th><th>Txn ID</th><th>Patient</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
           dayTxs.map(function (t) {
-            return '<tr><td class="mono">' + UI.esc(t.Transaction_Time || '—') + '</td><td class="mono">' + UI.esc(t.Transaction_ID) + '</td><td><strong>' + UI.esc(t.Patient_Name) + '</strong> (' + UI.esc(t.Patient_ID) + ')</td><td>' + UI.esc(t.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(t.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(t.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(t.Notes) || '—') + '</td></tr>';
+            return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(t.Transaction_Time || '—') + '</td><td class="mono">' + UI.esc(t.Transaction_ID) + '</td><td><strong>' + UI.esc(t.Patient_Name) + '</strong> (' + UI.esc(t.Patient_ID) + ')</td><td>' + UI.esc(t.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(t.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(t.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(t.Notes) || '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>') +
       '</div></div>';
 
@@ -4522,6 +4525,35 @@ var App = (function () {
       return;
     }
     callApi('apiGetDailyReport', targetDate).then(buildAndDownloadDailyPdf_);
+  }
+
+  function renderDuplicateAttendanceAlertHtml(alerts, dateStr) {
+    if (!alerts || !alerts.length) return '';
+    var items = alerts.map(function (a) {
+      var extraTxt = Number(a.extraPaidAmount || 0) > 0 ? ' • Extra Paid: ' + UI.money(a.extraPaidAmount) : '';
+      var timesTxt = (a.times && a.times.length) ? ' (' + a.times.map(UI.esc).join(', ') + ')' : '';
+      return '<li><strong>' + UI.esc(a.patientName) + '</strong> (' + UI.esc(a.patientId) + ') marked Present ' + a.count + '×' + timesTxt + extraTxt + '</li>';
+    }).join('');
+    return '<div class="alert alert-warning no-print" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">' +
+      '<div style="flex:1;min-width:240px;">' +
+        '<strong>⚠ Duplicate Same-Day Present Entry Found in Google Sheet (' + UI.esc(UI.date(dateStr)) + '):</strong>' +
+        '<div style="font-size:12px;margin-top:4px;">The dashboard/report hides duplicates from patient counts, but extra charge/payment rows remain in the Sheet until cleaned:</div>' +
+        '<ul style="margin:6px 0 0 18px;font-size:12px;">' + items + '</ul>' +
+      '</div>' +
+      '<button class="btn btn-primary btn-sm" onclick="App.cleanupDuplicateAttendanceView(\'' + UI.esc(dateStr) + '\')">Fix Duplicate &amp; Recalculate Total</button>' +
+    '</div>';
+  }
+
+  function cleanupDuplicateAttendanceView(dateStr) {
+    var targetDate = dateStr || state.reportDate || state.attendanceDate || state.today;
+    var msg = 'Remove duplicate Present attendance row(s) on ' + UI.date(targetDate) + '?\n\n' +
+      'This keeps each patient\'s earliest session on that date, deletes any extra duplicate same-day attendance & its linked duplicate charge/payment from your Google Sheet, and recalculates totals.';
+    if (!window.confirm(msg)) return;
+    callApi('apiCleanupDuplicateAttendance', targetDate).then(function (res) {
+      var n = (res && res.removedAttendanceCount) || 0;
+      toast('✓ Removed ' + n + ' duplicate attendance entr' + (n === 1 ? 'y' : 'ies') + ' & recalculated totals.', 'success');
+      if (typeof syncNow === 'function') syncNow(true, true);
+    });
   }
 
   function renderMonthlyReport(m) {
@@ -4590,7 +4622,7 @@ var App = (function () {
         (txLog.length === 0 ? '<div class="empty-state">No transactions in this period.</div>' :
           '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Txn ID</th><th>Patient</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
           txLog.map(function (tx) {
-            return '<tr><td class="mono">' + UI.esc(UI.date(tx.Transaction_Date)) + (tx.Transaction_Time ? ' <span class="help-text">' + UI.esc(tx.Transaction_Time) + '</span>' : '') + '</td><td class="mono">' + UI.esc(tx.Transaction_ID) + '</td><td><strong>' + UI.esc(tx.Patient_Name) + '</strong> (' + UI.esc(tx.Patient_ID) + ')</td><td>' + UI.esc(tx.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(tx.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(tx.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(tx.Notes) || '—') + '</td></tr>';
+            return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(tx.Transaction_Date)) + (tx.Transaction_Time ? ' <span class="help-text">' + UI.esc(tx.Transaction_Time) + '</span>' : '') + '</td><td class="mono">' + UI.esc(tx.Transaction_ID) + '</td><td><strong>' + UI.esc(tx.Patient_Name) + '</strong> (' + UI.esc(tx.Patient_ID) + ')</td><td>' + UI.esc(tx.Transaction_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(tx.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(tx.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(tx.Notes) || '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>') +
       '</div></div>' +
 
@@ -4598,7 +4630,7 @@ var App = (function () {
         (visitsLog.length === 0 ? '<div class="empty-state">No visits in this period.</div>' :
           '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Type</th><th>Session</th><th>Status</th><th>Notes</th></tr></thead><tbody>' +
           visitsLog.map(function (v) {
-            return '<tr><td class="mono">' + UI.esc(UI.date(v.Visit_Date)) + (v.Arrival_Time ? ' <span class="help-text">' + UI.esc(v.Arrival_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(v.Patient_Name) + '</strong> (' + UI.esc(v.Patient_ID) + ')</td><td>' + UI.statusBadge(v.Visit_Type) + '</td><td class="mono">' + (v.Session_Number ? '#' + UI.esc(v.Session_Number) : '—') + '</td><td>' + UI.statusBadge(v.Attendance_Status) + '</td><td class="help-text">' + UI.esc(UI.dateText(v.Session_Notes) || '—') + '</td></tr>';
+            return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(v.Visit_Date)) + (v.Arrival_Time ? ' <span class="help-text">' + UI.esc(v.Arrival_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(v.Patient_Name) + '</strong> (' + UI.esc(v.Patient_ID) + ')</td><td>' + UI.statusBadge(v.Visit_Type) + '</td><td class="mono">' + (v.Session_Number ? '#' + UI.esc(v.Session_Number) : '—') + '</td><td>' + UI.statusBadge(v.Attendance_Status) + '</td><td class="help-text">' + UI.esc(UI.dateText(v.Session_Notes) || '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>') +
       '</div></div>';
 
@@ -5763,6 +5795,7 @@ var App = (function () {
     setReportDate: setReportDate,
     exportDailyCsv: exportDailyCsv,
     exportDailyPdf: exportDailyPdf,
+    cleanupDuplicateAttendanceView: cleanupDuplicateAttendanceView,
     setReportMonth: setReportMonth,
     setReportSingleDay: setReportSingleDay,
     applyReportRange: applyReportRange,

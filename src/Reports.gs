@@ -100,6 +100,7 @@ var ReportsService = (function () {
       upcomingFollowups: upcomingFollowups,
       overdueFollowups: overdueFollowups,
       paymentModesBreakdown: modeBreakdown,
+      duplicatePresentAlerts: board.duplicatePresentAlerts || [],
       todayScheduleRows: board.rows.slice(0, 30)
     };
   }
@@ -215,6 +216,7 @@ var ReportsService = (function () {
       presentPatients: presentPatients,
       absentPatients: absentPatients,
       pendingPatients: pendingPatients,
+      duplicatePresentAlerts: board.duplicatePresentAlerts || [],
       transactions: dayTransactions,
       charges: dayCharges
     };
