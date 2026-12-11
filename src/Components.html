@@ -68,9 +68,9 @@ var UI = (function () {
   function statusBadge(status) {
     var s = String(status || '');
     var cls = 'badge-muted';
-    if (s === 'Present' || s === 'Visited' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
-    else if (s === 'Absent' || s === 'Missed - Patient Refused' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
-    else if (s === 'Pending' || s === 'Missed - Doctor Unavailable' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s.indexOf('Postpaid') === 0 || s.indexOf('1M Advance Pending') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
+    if (s === 'Absent' || s === 'Missed - Patient Refused' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s.indexOf('Unpaid') !== -1 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
+    else if (s === 'Present' || s === 'Visited' || s === 'Paid' || s.indexOf('Paid (') === 0 || (s.indexOf('Paid') !== -1 && s.indexOf('Partially Paid') === -1) || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
+    else if (s === 'Pending' || s === 'Missed - Doctor Unavailable' || s === 'Partially Paid' || s.indexOf('Partially Paid') !== -1 || s.indexOf('Postpaid') !== -1 || s.indexOf('1M Advance Pending') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
     else if (s === 'New' || s === 'Registered' || s === '15-Day Advance' || s === 'Monthly Advance' || s === 'Postpaid After 15 Days' || s === 'Postpaid After Month' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
     else if (s === 'Existing' || s === 'Per-Day') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
@@ -264,8 +264,151 @@ var Store = (function () {
         Notes: 'Scheduled at registration'
       });
     }
+    if (payload.createPackageOnRegister) {
+      applyOptimisticPackageInternal_({
+        patientId: ptId,
+        packageName: payload.packageName || ((Number(payload.packageDays || 30) === 30) ? '30-Day Monthly Physiotherapy Package' : (Number(payload.packageDays || 30) + '-Day Physiotherapy Package')),
+        startDate: payload.packageStartDate || regDate,
+        expiryDate: payload.packageExpiryDate || addDays(payload.packageStartDate || regDate, (Number(payload.packageDays || 30) || 30) - 1),
+        totalSessions: Number(payload.packageSessions || payload.packageDays || 30),
+        packageAmount: Number(payload.packageAmount !== undefined && payload.packageAmount !== '' ? payload.packageAmount : newPt.Agreed_Fee),
+        packageBillingMode: payload.packageBillingMode || payload.paymentTiming || 'Prepaid',
+        amountPaidNow: String(payload.packageBillingMode || payload.paymentTiming || 'Prepaid').toLowerCase() === 'postpaid'
+          ? 0
+          : Number(payload.amountPaidNow !== undefined && payload.amountPaidNow !== '' ? payload.amountPaidNow : (payload.packageAmount !== undefined && payload.packageAmount !== '' ? payload.packageAmount : newPt.Agreed_Fee)),
+        paymentMode: payload.paymentMode || 'Cash',
+        notes: payload.packageNotes || ''
+      });
+    } else if (newPt.Fee_Type === 'Monthly' && payload.paymentTiming && Number(newPt.Agreed_Fee || 0) > 0) {
+      var mPer = String(regDate).slice(0, 7);
+      var mFee = Number(newPt.Agreed_Fee || 0);
+      var isPre = String(payload.paymentTiming).toLowerCase() === 'prepaid';
+      var paidM = isPre ? Math.min(mFee, Number(payload.amountPaidNow !== undefined && payload.amountPaidNow !== '' ? payload.amountPaidNow : mFee)) : 0;
+      var remM = roundMoney(Math.max(0, mFee - paidM));
+      var mChgId = 'CHG_TMP_' + (Date.now() + 2);
+      _snap.charges.push({
+        Charge_ID: mChgId,
+        Patient_ID: ptId,
+        Charge_Date: regDate,
+        Charge_Type: 'Monthly',
+        Billing_Period: mPer,
+        Description: 'Monthly physiotherapy fee (' + mPer + ')',
+        Gross_Amount: mFee,
+        Discount: 0,
+        Net_Amount: mFee,
+        Amount_Paid: paidM,
+        Remaining_Due: remM,
+        Charge_Status: remM === 0 ? 'Paid' : (paidM > 0 ? 'Partially Paid' : 'Unpaid')
+      });
+      if (paidM > 0) {
+        _snap.payments.push({
+          Transaction_ID: 'PAY_TMP_' + (Date.now() + 3),
+          Patient_ID: ptId,
+          Transaction_Date: regDate,
+          Transaction_Type: 'Payment',
+          Amount: paidM,
+          Payment_Mode: payload.paymentMode || 'Cash',
+          Related_Charge_ID: mChgId,
+          Correction_Status: '',
+          Notes: 'Monthly Prepaid (' + mPer + ')'
+        });
+      }
+    }
     setSnapshot(_snap);
     return newPt;
+  }
+
+  function getPackageBillingInfo(pkg) {
+    if (!pkg) return null;
+    var amtP = toPaise(pkg.Package_Amount || 0);
+    var paidP = toPaise(pkg.Amount_Paid || 0);
+    var balP = pkg.Balance_Amount !== undefined && pkg.Balance_Amount !== '' ? Math.max(0, toPaise(pkg.Balance_Amount)) : Math.max(0, amtP - paidP);
+    var notesLower = String(pkg.Notes || '').toLowerCase();
+    var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0 && notesLower.indexOf('prepaid') === -1);
+    var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
+    var paymentStatus = balP <= 0 ? 'Paid' : (paidP > 0 ? 'Partially Paid' : 'Unpaid');
+    var rem = Number(pkg.Sessions_Remaining || 0);
+    var tot = Number(pkg.Total_Sessions || 0);
+    var leftLabel = rem + (tot > 0 ? '/' + tot : '') + ' left';
+    var detailedBadge = 'Package ' + billingMode + ' • ' + paymentStatus +
+      (balP > 0 ? ' ₹' + fromPaise(balP) : '') + ' (' + leftLabel + ')';
+    return {
+      billingMode: billingMode,
+      paymentStatus: paymentStatus,
+      isPaid: balP <= 0,
+      isPostpaid: isPostpaid,
+      balanceDue: fromPaise(balP),
+      detailedBadge: detailedBadge
+    };
+  }
+
+  function applyOptimisticPackageInternal_(payload) {
+    if (!_snap || !payload || !payload.patientId) return null;
+    var dur = parseInt(payload.durationDays || payload.packageDays || 0, 10);
+    var startDate = payload.startDate || _snap.today;
+    var expiryDate = payload.expiryDate || (dur > 0 ? addDays(startDate, dur - 1) : '');
+    var totalSessions = parseInt(payload.totalSessions || (dur > 0 ? dur : 10), 10) || 10;
+    var billingMode = String(payload.packageBillingMode || '').toLowerCase() === 'postpaid' ? 'Postpaid' : 'Prepaid';
+    var amt = Number(payload.packageAmount || 0);
+    var paidNow = billingMode === 'Postpaid' ? 0 : Math.min(amt, Number(payload.amountPaidNow !== undefined && payload.amountPaidNow !== '' ? payload.amountPaidNow : amt));
+    var bal = roundMoney(Math.max(0, amt - paidNow));
+    var pkgId = 'PKG_TMP_' + Date.now();
+    var baseNote = String(payload.notes || '').trim();
+    var tag = '[' + billingMode + ']';
+    var finalNotes = baseNote.toLowerCase().indexOf(tag.toLowerCase()) !== -1 ? baseNote : (tag + (baseNote ? ' ' + baseNote : (billingMode === 'Postpaid' ? ' Pay after cycle (Postpaid)' : ' Paid upfront (Prepaid)')));
+    var pkgObj = {
+      Package_ID: pkgId,
+      Patient_ID: payload.patientId,
+      Package_Name: payload.packageName || (totalSessions === 30 ? '30-Day Monthly Physiotherapy Package' : 'Physiotherapy Session Package'),
+      Start_Date: startDate,
+      Expiry_Date: expiryDate,
+      Total_Sessions: totalSessions,
+      Sessions_Used: 0,
+      Sessions_Remaining: totalSessions,
+      Package_Amount: amt,
+      Amount_Paid: paidNow,
+      Balance_Amount: bal,
+      Package_Status: 'Active',
+      Notes: finalNotes,
+      _optimistic: true
+    };
+    _snap.packages.push(pkgObj);
+    if (amt > 0) {
+      var chgId = 'CHG_TMP_' + (Date.now() + 5);
+      _snap.charges.push({
+        Charge_ID: chgId,
+        Patient_ID: payload.patientId,
+        Charge_Date: startDate,
+        Charge_Type: 'Package',
+        Description: pkgObj.Package_Name + ' (' + totalSessions + ' days/sessions, ' + billingMode + ') [' + pkgId + ']',
+        Gross_Amount: amt,
+        Discount: 0,
+        Net_Amount: amt,
+        Amount_Paid: paidNow,
+        Remaining_Due: bal,
+        Charge_Status: bal === 0 ? 'Paid' : (paidNow > 0 ? 'Partially Paid' : 'Unpaid')
+      });
+      if (paidNow > 0) {
+        _snap.payments.push({
+          Transaction_ID: 'PAY_TMP_' + (Date.now() + 6),
+          Patient_ID: payload.patientId,
+          Transaction_Date: startDate,
+          Transaction_Type: 'Payment',
+          Amount: paidNow,
+          Payment_Mode: payload.paymentMode || 'Cash',
+          Related_Charge_ID: chgId,
+          Correction_Status: '',
+          Notes: 'Package payment (' + billingMode + ') for ' + pkgId
+        });
+      }
+    }
+    return pkgObj;
+  }
+
+  function applyOptimisticPackage(payload) {
+    var created = applyOptimisticPackageInternal_(payload);
+    if (created) setSnapshot(_snap);
+    return created;
   }
 
   function applyOptimisticPresent(payload) {
@@ -356,7 +499,15 @@ var Store = (function () {
           Notes: 'Follow-up scheduled after visit on ' + vDate
         });
       }
-      var hasPkg = (_byPt.packages[payload.patientId] || []).some(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; });
+      var activePkgObj = (_byPt.packages[payload.patientId] || []).find(function (pk) {
+        return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0 && (!pk.Start_Date || pk.Start_Date <= vDate) && (!pk.Expiry_Date || pk.Expiry_Date >= vDate);
+      }) || null;
+      if (activePkgObj && (!existingAtt || existingAtt.Attendance_Status !== 'Present')) {
+        activePkgObj.Sessions_Used = Number(activePkgObj.Sessions_Used || 0) + 1;
+        activePkgObj.Sessions_Remaining = Math.max(0, Number(activePkgObj.Total_Sessions || 0) - activePkgObj.Sessions_Used);
+        if (activePkgObj.Sessions_Remaining === 0) activePkgObj.Package_Status = 'Completed';
+      }
+      var hasPkg = !!activePkgObj;
       if (!hasPkg && pt.Fee_Type === 'Per-session') {
         var fee = Number(pt.Agreed_Fee || 200);
         var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
@@ -674,11 +825,16 @@ var Store = (function () {
       if (todayAttFilter === 'Unmarked' && (todayStatus === 'Present' || todayStatus === 'Absent')) continue;
 
       var fin = computeFinancialSummary(pt.Patient_ID);
+      var ptPkgs = _byPt.packages[pt.Patient_ID] || [];
+      var actPkg = ptPkgs.find(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; }) || null;
+      var pkgInfo = actPkg ? getPackageBillingInfo(actPkg) : null;
       var copy = {};
       for (var key in pt) if (pt.hasOwnProperty(key)) copy[key] = pt[key];
       copy.Completed_Sessions = presentCountByPt[pt.Patient_ID] || 0;
       copy.Outstanding_Dues = fin.outstandingDues;
       copy.Available_Advance = fin.availableAdvance;
+      copy.Active_Package = actPkg;
+      copy.Package_Info = pkgInfo;
       copy.Is_New_Patient = !pt.First_Visit_Date;
       copy.Today_Attendance = todayStatus;
       copy.Today_Attendance_ID = todayRec ? (todayRec.Attendance_ID || '') : '';
@@ -802,7 +958,7 @@ var Store = (function () {
     var activePkg = {};
     for (var pk = 0; pk < _snap.packages.length; pk++) {
       var pkg = _snap.packages[pk];
-      if (pkg.Package_Status === 'Active' && Number(pkg.Sessions_Remaining || 0) > 0 && (!pkg.Expiry_Date || pkg.Expiry_Date >= date)) {
+      if (pkg.Package_Status === 'Active' && Number(pkg.Sessions_Remaining || 0) > 0 && (!pkg.Start_Date || pkg.Start_Date <= date) && (!pkg.Expiry_Date || pkg.Expiry_Date >= date)) {
         activePkg[pkg.Patient_ID] = pkg;
       }
     }
@@ -824,6 +980,7 @@ var Store = (function () {
       var monthlyInfo = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
 
       var badge = status === 'Pending' ? ('Est. ₹' + roundMoney(pt.Agreed_Fee || 0)) : 'Clear';
+      var pkgBadgeInfo = activePkg[patientId] ? getPackageBillingInfo(activePkg[patientId]) : null;
       if (todayCharge) {
         var modeSuffix = '';
         if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
@@ -837,8 +994,13 @@ var Store = (function () {
         }
         badge = todayCharge.Charge_Status + modeSuffix;
       }
-      else if (toPaise(fin.outstandingDues) > 0) badge = 'Due ₹' + fin.outstandingDues;
-      else if (activePkg[patientId]) badge = 'Package (' + activePkg[patientId].Sessions_Remaining + ' left)';
+      else if (pkgBadgeInfo) badge = pkgBadgeInfo.detailedBadge;
+      else if (pt.Fee_Type === 'Monthly' && monthlyInfo && monthlyInfo.hasCharge) {
+        if (toPaise(monthlyInfo.remainingDue) <= 0) badge = 'Monthly Prepaid • Paid';
+        else if (toPaise(monthlyInfo.amountPaid) > 0) badge = 'Monthly • Partially Paid (Due ₹' + monthlyInfo.remainingDue + ')';
+        else badge = 'Monthly Postpaid • Unpaid ₹' + monthlyInfo.remainingDue;
+      }
+      else if (toPaise(fin.outstandingDues) > 0) badge = 'Unpaid • Due ₹' + fin.outstandingDues;
       else if (toPaise(fin.availableAdvance) > 0) badge = 'Advance ₹' + fin.availableAdvance;
       else if (pt.Fee_Type === 'Monthly') badge = monthlyInfo ? ('Monthly: ' + monthlyInfo.status) : 'Monthly';
 
@@ -858,13 +1020,35 @@ var Store = (function () {
       };
     }
 
+    var representedPt = {};
     for (var d = 0; d < dayApps.length; d++) {
       var ap = dayApps[d], la = attByAppId[ap.Appointment_ID] || null;
       if (la) seenAtt[la.Attendance_ID] = true;
+      representedPt[ap.Patient_ID] = true;
       rows.push(buildRow(ap.Patient_ID, ap, la));
     }
     for (var s = 0; s < attOnDate.length; s++) {
-      if (!seenAtt[attOnDate[s].Attendance_ID]) rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
+      if (!seenAtt[attOnDate[s].Attendance_ID]) {
+        representedPt[attOnDate[s].Patient_ID] = true;
+        rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
+      }
+    }
+    for (var pkgPtId in activePkg) {
+      if (!activePkg.hasOwnProperty(pkgPtId) || representedPt[pkgPtId]) continue;
+      var pkgPt = _byPt.ptMap[pkgPtId];
+      var pkgObj = activePkg[pkgPtId];
+      if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
+      if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
+      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) >= 15)) {
+        representedPt[pkgPtId] = true;
+        rows.push(buildRow(pkgPtId, {
+          Appointment_ID: '',
+          Patient_ID: pkgPtId,
+          Appointment_Date: date,
+          Appointment_Type: Number(pkgObj.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package',
+          Appointment_Status: 'Scheduled'
+        }, null));
+      }
     }
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
@@ -1649,6 +1833,8 @@ var Store = (function () {
     getSnapshot: getSnapshot,
     predictNextPatientId: predictNextPatientId,
     applyOptimisticPatient: applyOptimisticPatient,
+    applyOptimisticPackage: applyOptimisticPackage,
+    getPackageBillingInfo: getPackageBillingInfo,
     applyOptimisticPresent: applyOptimisticPresent,
     applyOptimisticPatientPatch: applyOptimisticPatientPatch,
     applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,

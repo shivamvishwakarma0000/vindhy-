@@ -176,6 +176,51 @@ var PatientsService = (function () {
         });
       }
 
+      // Optional 30-day / custom Package OR Monthly Prepaid/Postpaid setup directly during registration
+      var packageCreated = null;
+      var monthlyChargeCreated = null;
+      if (payload.createPackageOnRegister) {
+        var pkgAmt = payload.packageAmount !== undefined && payload.packageAmount !== '' ? payload.packageAmount : agreedFee;
+        var pkgDays = parseInt(payload.packageDays || payload.durationDays || (feeType === 'Monthly' ? 30 : 0), 10) || 30;
+        var pkgStart = payload.packageStartDate || regDate;
+        var pkgBilling = payload.packageBillingMode || payload.paymentTiming || 'Prepaid';
+        packageCreated = PackagesService.createSessionPackageInternal({
+          patientId: patientId,
+          packageName: payload.packageName || (pkgDays === 30 ? '30-Day Monthly Physiotherapy Package' : (pkgDays + '-Day Physiotherapy Package')),
+          startDate: pkgStart,
+          expiryDate: payload.packageExpiryDate || '',
+          durationDays: pkgDays,
+          totalSessions: payload.packageSessions || pkgDays,
+          packageAmount: pkgAmt,
+          packageBillingMode: pkgBilling,
+          amountPaidNow: pkgBilling === 'Postpaid' ? 0 : (payload.amountPaidNow !== undefined && payload.amountPaidNow !== '' ? payload.amountPaidNow : pkgAmt),
+          paymentMode: payload.paymentMode || 'Cash',
+          notes: payload.packageNotes || '',
+          idempotencyKey: payload.idempotencyKey || ('REG_PKG_' + patientId)
+        }, ctx);
+      } else if (feeType === 'Monthly' && payload.paymentTiming && Validation.toPaise(agreedFee) > 0) {
+        var mPeriod = Validation.monthKeyFromDate(regDate);
+        var mChgRes = ChargesService.ensureMonthlyCharge(patientId, mPeriod, agreedFee, regDate);
+        monthlyChargeCreated = mChgRes ? mChgRes.charge : null;
+        if (String(payload.paymentTiming).toLowerCase() === 'prepaid' && monthlyChargeCreated) {
+          var mPayAmt = payload.amountPaidNow !== undefined && payload.amountPaidNow !== ''
+            ? Validation.assertNonNegativeMoney(payload.amountPaidNow, 'Prepaid monthly amount')
+            : agreedFee;
+          if (Validation.toPaise(mPayAmt) > 0) {
+            PaymentsService.recordPaymentInternal({
+              patientId: patientId,
+              transactionDate: regDate,
+              transactionType: 'Payment',
+              amount: Math.min(mPayAmt, agreedFee),
+              paymentMode: payload.paymentMode || 'Cash',
+              relatedChargeId: monthlyChargeCreated.Charge_ID,
+              notes: 'Monthly Prepaid (' + mPeriod + ')',
+              idempotencyKey: payload.idempotencyKey || ('REG_MON_' + patientId + '_' + mPeriod)
+            });
+          }
+        }
+      }
+
       Security.logAudit('Patient', patientId, 'REGISTER_PATIENT', 'Registered patient ' + name, null, {
         Patient_ID: patientId,
         Phone_Number: phone,
@@ -186,7 +231,9 @@ var PatientsService = (function () {
       return {
         duplicateWarning: false,
         patient: Security.redactClinicalFieldsIfRestricted(ctx, patientRecord),
-        appointment: createdAppointment
+        appointment: createdAppointment,
+        packageCreated: packageCreated,
+        monthlyCharge: monthlyChargeCreated
       };
     });
   }

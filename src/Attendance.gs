@@ -56,7 +56,7 @@ var AttendanceService = (function () {
     for (var pk = 0; pk < packagesAll.length; pk++) {
       var pkg = packagesAll[pk];
       if (pkg.Package_Status === 'Active' && Number(pkg.Sessions_Remaining || 0) > 0) {
-        if (!pkg.Expiry_Date || pkg.Expiry_Date >= date) {
+        if ((!pkg.Start_Date || pkg.Start_Date <= date) && (!pkg.Expiry_Date || pkg.Expiry_Date >= date)) {
           activePkgByPt[pkg.Patient_ID] = pkg;
         }
       }
@@ -111,6 +111,7 @@ var AttendanceService = (function () {
       }
 
       var paymentBadge = 'Clear';
+      var pkgBillingInfo = activePkgByPt[patientId] ? PackagesService.getPackageBillingInfo(activePkgByPt[patientId]) : null;
       if (todayCharge) {
         var modeSuffix = '';
         if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
@@ -122,10 +123,18 @@ var AttendanceService = (function () {
           }
         }
         paymentBadge = todayCharge.Charge_Status + modeSuffix;
+      } else if (pkgBillingInfo) {
+        paymentBadge = pkgBillingInfo.detailedBadge;
+      } else if (pt.Fee_Type === 'Monthly' && monthlyInfo && monthlyInfo.hasCharge) {
+        if (Validation.toPaise(monthlyInfo.remainingDue) <= 0) {
+          paymentBadge = 'Monthly Prepaid • Paid';
+        } else if (Validation.toPaise(monthlyInfo.amountPaid) > 0) {
+          paymentBadge = 'Monthly • Partially Paid (Due ₹' + monthlyInfo.remainingDue + ')';
+        } else {
+          paymentBadge = 'Monthly Postpaid • Unpaid ₹' + monthlyInfo.remainingDue;
+        }
       } else if (Validation.toPaise(fin.outstandingDues) > 0) {
-        paymentBadge = 'Due ₹' + fin.outstandingDues;
-      } else if (activePkgByPt[patientId]) {
-        paymentBadge = 'Package (' + activePkgByPt[patientId].Sessions_Remaining + ' left)';
+        paymentBadge = 'Unpaid • Due ₹' + fin.outstandingDues;
       } else if (Validation.toPaise(fin.availableAdvance) > 0) {
         paymentBadge = 'Advance ₹' + fin.availableAdvance;
       } else if (pt.Fee_Type === 'Monthly') {
@@ -166,10 +175,12 @@ var AttendanceService = (function () {
       };
     }
 
+    var representedPt = {};
     for (var d = 0; d < dayAppointments.length; d++) {
       var ap = dayAppointments[d];
       var linkedAtt = attByAppId[ap.Appointment_ID] || null;
       if (linkedAtt) seenAttIds[linkedAtt.Attendance_ID] = true;
+      representedPt[ap.Patient_ID] = true;
       rows.push(buildRow(ap.Patient_ID, ap, linkedAtt));
     }
 
@@ -177,7 +188,28 @@ var AttendanceService = (function () {
     for (var s = 0; s < attendanceOnDate.length; s++) {
       var stAtt = attendanceOnDate[s];
       if (seenAttIds[stAtt.Attendance_ID]) continue;
+      representedPt[stAtt.Patient_ID] = true;
       rows.push(buildRow(stAtt.Patient_ID, null, stAtt));
+    }
+
+    // Auto-include Active patients currently inside an active multi-day/monthly Package so
+    // daily attendance shows them as Pending (Present when visited, Absent on skip or Close Day)
+    for (var pkgPtId in activePkgByPt) {
+      if (!activePkgByPt.hasOwnProperty(pkgPtId) || representedPt[pkgPtId]) continue;
+      var pkgPt = ptMap[pkgPtId];
+      var pkgObj = activePkgByPt[pkgPtId];
+      if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
+      if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
+      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) >= 15)) {
+        representedPt[pkgPtId] = true;
+        rows.push(buildRow(pkgPtId, {
+          Appointment_ID: '',
+          Patient_ID: pkgPtId,
+          Appointment_Date: date,
+          Appointment_Type: Number(pkgObj.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package',
+          Appointment_Status: 'Scheduled'
+        }, null));
+      }
     }
 
     // Detect any duplicate Present rows per Patient_ID and deduplicate board rows to at most 1 per patient/day

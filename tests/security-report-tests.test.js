@@ -1322,3 +1322,92 @@ test('Gemini UrlFetchApp external_request permission fallback relay, continuous 
   assert.match(jsSrc, /exportHvPdfReport\([^)]*daily/);
   assert.match(jsSrc, /function buildHvReportBundle_/);
 });
+
+test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily attendance, EOD auto-absent & detailed badges', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+
+  // 1. Register Prepaid 30-Day Monthly Package patient
+  const preRes = env.apiRegisterPatient({
+    patientName: 'Prepaid Month Pt',
+    phoneNumber: '9800011122',
+    age: 35,
+    primaryReason: 'Lower back pain',
+    feeType: 'Monthly',
+    agreedFee: 5000,
+    createPackageOnRegister: true,
+    packageDays: 30,
+    packageSessions: 30,
+    packageStartDate: today,
+    packageAmount: 5000,
+    packageBillingMode: 'Prepaid',
+    amountPaidNow: 5000,
+    paymentMode: 'UPI'
+  });
+  assert.equal(preRes.ok, true);
+  const prePid = preRes.data.patient.Patient_ID;
+  assert.equal(preRes.data.packageCreated.pkg.Total_Sessions, 30);
+  assert.equal(preRes.data.packageCreated.pkg.Balance_Amount, 0);
+  assert.match(preRes.data.packageCreated.billingInfo.detailedBadge, /^Package Prepaid • Paid \(30\/30 left\)$/);
+
+  // 2. Register Postpaid 30-Day Monthly Package patient
+  const postRes = env.apiRegisterPatient({
+    patientName: 'Postpaid Month Pt',
+    phoneNumber: '9800033344',
+    age: 42,
+    primaryReason: 'Shoulder stiffness',
+    feeType: 'Monthly',
+    agreedFee: 6000,
+    createPackageOnRegister: true,
+    packageDays: 30,
+    packageSessions: 30,
+    packageStartDate: today,
+    packageAmount: 6000,
+    packageBillingMode: 'Postpaid',
+    amountPaidNow: 0
+  });
+  assert.equal(postRes.ok, true);
+  const postPid = postRes.data.patient.Patient_ID;
+  assert.equal(postRes.data.packageCreated.pkg.Amount_Paid, 0);
+  assert.equal(postRes.data.packageCreated.pkg.Balance_Amount, 6000);
+  assert.match(postRes.data.packageCreated.billingInfo.detailedBadge, /^Package Postpaid • Unpaid ₹6000 \(30\/30 left\)$/);
+
+  // 3. Both 30-day package patients appear automatically on Today Attendance board as Pending with clear Prepaid/Postpaid badges
+  const boardBefore = env.apiGetDailyAttendance(today).data;
+  assert.equal(boardBefore.summary.pending, 2);
+  const preRowBefore = boardBefore.rows.find((r) => r.Patient_ID === prePid);
+  const postRowBefore = boardBefore.rows.find((r) => r.Patient_ID === postPid);
+  assert.ok(preRowBefore);
+  assert.ok(postRowBefore);
+  assert.match(preRowBefore.Payment_Badge, /Package Prepaid • Paid/);
+  assert.match(postRowBefore.Payment_Badge, /Package Postpaid • Unpaid/);
+
+  // 4. Mark Prepaid patient Present -> consumes 1 of 30 sessions, zero extra fee
+  const markPre = env.apiMarkAttendance({ patientId: prePid, visitDate: today, status: 'Present' });
+  assert.equal(markPre.ok, true);
+  assert.equal(markPre.data.packageUsed.Sessions_Remaining, 29);
+
+  // 5. Close Day auto-marks remaining Pending Postpaid patient Absent with zero session consumed
+  const closeRes = env.apiCloseDay(today, 'mark_absent', [], 'Auto-marked Absent after cutoff');
+  assert.equal(closeRes.ok, true);
+  assert.equal(closeRes.data.updatedCount, 1);
+  const postRowAfterClose = closeRes.data.board.rows.find((r) => r.Patient_ID === postPid);
+  assert.equal(postRowAfterClose.Attendance_Status, 'Absent');
+  assert.equal(postRowAfterClose.Active_Package.Sessions_Remaining, 30);
+
+  // 6. Client Store mirrors 30-day pending board & Prepaid/Postpaid detailed search badges
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  const clientSearch = compCtx.Store.searchPatients('', { page: 1, pageSize: 20 });
+  const cPre = clientSearch.items.find((x) => x.Patient_ID === prePid);
+  const cPost = clientSearch.items.find((x) => x.Patient_ID === postPid);
+  assert.match(cPre.Package_Info.detailedBadge, /Package Prepaid • Paid \(29\/30 left\)/);
+  assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • Unpaid ₹6000 \(30\/30 left\)/);
+});
