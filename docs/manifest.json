@@ -6,8 +6,8 @@
   "start_url": "/vindhy-/",
   "scope": "/vindhy-/",
   "display": "standalone",
-  "background_color": "#142B45",
-  "theme_color": "#142B45",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "orientation": "any",
   "icons": [
     {

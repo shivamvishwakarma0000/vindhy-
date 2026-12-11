@@ -1370,7 +1370,7 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const postPid = postRes.data.patient.Patient_ID;
   assert.equal(postRes.data.packageCreated.pkg.Amount_Paid, 0);
   assert.equal(postRes.data.packageCreated.pkg.Balance_Amount, 6000);
-  assert.match(postRes.data.packageCreated.billingInfo.detailedBadge, /^Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Unpaid ₹6,000 \(30\/30 left\)$/);
+  assert.match(postRes.data.packageCreated.billingInfo.detailedBadge, /^Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Accrued Due ₹0 \(30\/30 left\)$/);
 
   // 3. Both 30-day package patients appear automatically on Today Attendance board as Pending with clear Prepaid/Postpaid badges
   const boardBefore = env.apiGetDailyAttendance(today).data;
@@ -1380,7 +1380,7 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   assert.ok(preRowBefore);
   assert.ok(postRowBefore);
   assert.match(preRowBefore.Payment_Badge, /Package Prepaid.*Paid/);
-  assert.match(postRowBefore.Payment_Badge, /Package Postpaid.*Unpaid/);
+  assert.match(postRowBefore.Payment_Badge, /Package Postpaid.*Accrued Due/);
 
   // 4. Mark Prepaid patient Present -> consumes 1 of 30 sessions, zero extra fee
   const markPre = env.apiMarkAttendance({ patientId: prePid, visitDate: today, status: 'Present' });
@@ -1409,7 +1409,7 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const cPre = clientSearch.items.find((x) => x.Patient_ID === prePid);
   const cPost = clientSearch.items.find((x) => x.Patient_ID === postPid);
   assert.match(cPre.Package_Info.detailedBadge, /Package Prepaid • ₹5,000 • From \d{2}\/\d{2}\/\d{4} • Paid \(29\/30 left\)/);
-  assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Unpaid ₹6,000 \(30\/30 left\)/);
+  assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Accrued Due ₹0 \(30\/30 left\)/);
 });
 
 test('Viewport shell keeps topbar pinned and mobile bottom-nav docked at bottom on phones while hidden on laptop', () => {
@@ -1460,20 +1460,21 @@ test('Retroactive 30-day Postpaid package from 08/12 absorbs prior unpaid per-se
   assert.equal(pkgRes.data.pkg.Sessions_Used, 2);
   assert.equal(pkgRes.data.pkg.Sessions_Remaining, 28);
 
-  // Prior ₹400 per-session dues from 08/12 & 09/12 must be cancelled; only ₹5000 Postpaid package due remains
+  // Prior ₹400 per-session dues from 08/12 & 09/12 must be cancelled; accrued due = 2/30 * 5000 = ₹333.33, full balance = ₹5000
   const profAfterPkg = env.apiGetPatientProfile(pid).data;
-  assert.equal(profAfterPkg.financialSummary.outstandingDues, 5000);
+  assert.equal(profAfterPkg.financialSummary.outstandingDues, 333.33);
+  assert.equal(profAfterPkg.financialSummary.fullContractOutstandingDues, 5000);
   const oldPerSessionActive = profAfterPkg.charges.filter((c) => c.Charge_Type === 'Per-session' && c.Charge_Status !== 'Cancelled');
   assert.equal(oldPerSessionActive.length, 0);
 
-  // 3. Before collecting Postpaid payment: Today, Month & All-Time Cash/UPI collected MUST be ₹0
+  // 3. Before collecting Postpaid payment: Today, Month & All-Time Cash/UPI collected MUST be ₹0; Dashboard shows only ₹333.33 accrued!
   const dashUnpaid = env.apiGetDashboard('2026-12-11').data;
   assert.equal(dashUnpaid.todayPaymentCollection, 0);
   assert.equal(dashUnpaid.monthCollection, 0);
   assert.equal(dashUnpaid.allTimeCollection, 0);
   assert.equal(dashUnpaid.monthModesBreakdown.UPI, 0);
   assert.equal(dashUnpaid.allTimeModesBreakdown.Cash, 0);
-  assert.equal(dashUnpaid.outstandingPatientDues, 5000);
+  assert.equal(dashUnpaid.outstandingPatientDues, 333.33);
   assert.equal(dashUnpaid.allTimeBilledBudget, 5000);
 
   // 4. Collect ₹5000 Postpaid package via UPI on 2026-12-11 -> adds to Today, Month, Total & UPI cleanly
@@ -1549,11 +1550,12 @@ test('42) Package amount/start-date display hides session fee & reconciles unpai
   });
   assert.equal(pkgRes.ok, true);
 
-  // Patient Fee_Type & Agreed_Fee updated away from Per-session (₹200) -> Advance/Package (₹5000)
+  // Patient Fee_Type & Agreed_Fee updated away from Per-session (₹200) -> Advance/Package (₹5000); 0 Present yet -> Accrued Due ₹0!
   const prof1 = env.apiGetPatientProfile(pid).data;
   assert.equal(prof1.patient.Fee_Type, 'Advance/Package');
   assert.equal(prof1.patient.Agreed_Fee, 5000);
-  assert.equal(prof1.financialSummary.outstandingDues, 5000);
+  assert.equal(prof1.financialSummary.outstandingDues, 0);
+  assert.equal(prof1.financialSummary.fullContractOutstandingDues, 5000);
 
   // Also test stale Patient_Packages fields (Balance_Amount: 0, Notes: '[Prepaid]') against live Charges (Remaining_Due: 5000)
   const snap = env.apiGetClinicSnapshot(true).data;
@@ -1575,8 +1577,9 @@ test('42) Package amount/start-date display hides session fee & reconciles unpai
   const pkgInfo = compCtx.Store.getPackageBillingInfo(clientProf.packages[0], clientProf.charges);
   assert.equal(pkgInfo.isPaid, false);
   assert.equal(pkgInfo.balanceDue, 5000);
+  assert.equal(pkgInfo.accruedDue, 0);
   assert.match(pkgInfo.detailedBadge, /Postpaid/);
-  assert.match(pkgInfo.detailedBadge, /Unpaid/);
+  assert.match(pkgInfo.detailedBadge, /Accrued Due/);
   assert.match(pkgInfo.detailedBadge, /₹5,000/);
   assert.match(pkgInfo.detailedBadge, /From 08\/12\/2026/);
 
@@ -1635,4 +1638,85 @@ test('43) Correct Attendance updates payment method (e.g. Cash -> UPI) across Pa
   const board = env.apiGetDailyAttendance('2026-12-11').data;
   const row = board.rows.find((r) => r.Attendance_ID === attId);
   assert.equal(row.Payment_Badge, 'Paid (UPI)');
+});
+
+test('44) Postpaid Package ₹5000/30 days accrues ONLY Present days (4 Present = ₹666.67, Absent = ₹0 added) & topbar has white solid no-blur styles', () => {
+  const env = createGasTestEnv();
+  const reg = env.apiRegisterPatient({
+    patientName: 'Ashish Accrued',
+    phoneNumber: '8318884842',
+    age: 34,
+    primaryReason: 'Back pain',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: '2026-12-08'
+  });
+  assert.equal(reg.ok, true);
+  const pid = reg.data.patient.Patient_ID;
+
+  // Create ₹5000 / 30-day Postpaid Package starting 2026-12-08
+  const pkgRes = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Monthly Physiotherapy Package',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    startDate: '2026-12-08'
+  });
+  assert.equal(pkgRes.ok, true);
+
+  // Day 0 -> 0 Present visits => ₹0 due (not ₹5,000!)
+  assert.equal(env.apiGetPatientProfile(pid).data.financialSummary.outstandingDues, 0);
+  assert.equal(env.apiGetDashboard('2026-12-11').data.outstandingPatientDues, 0);
+
+  // Mark 4 days Present (08, 09, 10, 11 Dec) and 1 day Absent (12 Dec)
+  ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].forEach((d) => {
+    const r = env.apiMarkAttendance({ patientId: pid, visitDate: d, status: 'Present', isWalkIn: true });
+    assert.equal(r.ok, true);
+  });
+  env.apiMarkAttendance({ patientId: pid, visitDate: '2026-12-12', status: 'Absent', isWalkIn: true });
+
+  // 4 Present days * (5000 / 30) = 666.67 accrued due; Absent day adds 0!
+  const prof4 = env.apiGetPatientProfile(pid).data;
+  assert.equal(prof4.financialSummary.outstandingDues, 666.67);
+  assert.equal(prof4.financialSummary.fullContractOutstandingDues, 5000);
+  assert.equal(env.apiGetDashboard('2026-12-11').data.outstandingPatientDues, 666.67);
+
+  // Client Store matches server exactly (Dashboard + Pending Dues modal + Financial Summary)
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  assert.equal(compCtx.Store.getDashboardSummary('2026-12-11').outstandingPatientDues, 666.67);
+  const duesModal = compCtx.Store.getPendingDuesDetails('2026-12-11');
+  assert.equal(duesModal.totalOutstandingDues, 666.67);
+  assert.equal(duesModal.items[0].Remaining_Due, 666.67);
+  assert.equal(duesModal.items[0].Full_Remaining_Due, 5000);
+  assert.equal(duesModal.items[0].Accrued_Sessions_Used, 4);
+  assert.equal(duesModal.items[0].Accrued_Total_Sessions, 30);
+
+  // Pay ₹666.67 accrued due -> Accrued Outstanding drops to ₹0 cleanly!
+  const payAcc = env.apiRecordPayment({
+    patientId: pid,
+    transactionDate: '2026-12-11',
+    transactionType: 'Payment',
+    amount: 666.67,
+    paymentMode: 'UPI',
+    idempotencyKey: 'PAY_ACCRUED_4'
+  });
+  assert.equal(payAcc.ok, true);
+  assert.equal(env.apiGetPatientProfile(pid).data.financialSummary.outstandingDues, 0);
+  assert.equal(env.apiGetDashboard('2026-12-11').data.outstandingPatientDues, 0);
+
+  // Verify white theme-color + zero backdrop-filter blur on topbar
+  const buildScript = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-pages.js'), 'utf8');
+  assert.match(buildScript, /theme-color" content="#FFFFFF"/);
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  assert.match(cssSrc, /\.topbar\s*\{[^}]*background:\s*#FFFFFF;[^}]*backdrop-filter:\s*none;/s);
 });

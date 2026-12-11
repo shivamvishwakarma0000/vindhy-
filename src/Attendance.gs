@@ -37,7 +37,7 @@ var AttendanceService = (function () {
       }
     }
 
-    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, activePkgByPt = {};
+    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, packagesByPt = {}, activePkgByPt = {};
     for (var c = 0; c < chargesAll.length; c++) {
       var ch = chargesAll[c];
       if (!chargesByPt[ch.Patient_ID]) chargesByPt[ch.Patient_ID] = [];
@@ -55,6 +55,8 @@ var AttendanceService = (function () {
     }
     for (var pk = 0; pk < packagesAll.length; pk++) {
       var pkg = packagesAll[pk];
+      if (!packagesByPt[pkg.Patient_ID]) packagesByPt[pkg.Patient_ID] = [];
+      packagesByPt[pkg.Patient_ID].push(pkg);
       if (pkg.Package_Status === 'Active' && Number(pkg.Sessions_Remaining || 0) > 0) {
         if ((!pkg.Start_Date || pkg.Start_Date <= date) && (!pkg.Expiry_Date || pkg.Expiry_Date >= date)) {
           activePkgByPt[pkg.Patient_ID] = pkg;
@@ -75,7 +77,8 @@ var AttendanceService = (function () {
       var fin = PaymentsService.computePatientFinancialSummary(patientId, {
         charges: chargesByPt[patientId] || [],
         payments: paymentsByPt[patientId] || [],
-        allocations: allocsByPt[patientId] || []
+        allocations: allocsByPt[patientId] || [],
+        packages: packagesByPt[patientId] || []
       });
 
       var isNewClassification = (priorPresentCount[patientId] || 0) === 0;

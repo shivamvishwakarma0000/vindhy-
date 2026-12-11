@@ -38,6 +38,57 @@ var PackagesService = (function () {
     return '₹' + Math.round(n).toLocaleString('en-IN');
   }
 
+  function findLinkedPackageForChargeInternal_(ch, ptPackages) {
+    if (!ch || !ptPackages || !ptPackages.length) return null;
+    var desc = String(ch.Description || '');
+    var chNetP = Validation.toPaise(ch.Net_Amount || 0);
+    for (var i = 0; i < ptPackages.length; i++) {
+      var pk = ptPackages[i];
+      if (!pk || pk.Package_Status === 'Cancelled') continue;
+      var pidStr = String(pk.Package_ID || '');
+      if ((pidStr && desc.indexOf('[' + pidStr + ']') !== -1) ||
+          (ch.Charge_Type === 'Package' && String(pk.Start_Date || '') === String(ch.Charge_Date || '') && Validation.toPaise(pk.Package_Amount || 0) === chNetP)) {
+        return pk;
+      }
+    }
+    return null;
+  }
+
+  function getChargeAccruedBreakdown(ch, ptPackages) {
+    if (!ch || ch.Charge_Status === 'Cancelled') {
+      return { effectiveDuePaise: 0, fullBalancePaise: 0, accruedGrossPaise: 0, perDayRatePaise: 0, usedSessions: 0, totalSessions: 0, isAccruedPackage: false, pkg: null };
+    }
+    var netP = Validation.toPaise(ch.Net_Amount || 0);
+    var paidP = Validation.toPaise(ch.Amount_Paid || 0);
+    var rawRemP = Math.max(0, netP - paidP);
+    if (ch.Remaining_Due !== undefined && ch.Remaining_Due !== '') {
+      rawRemP = Math.max(0, Math.min(rawRemP, Validation.toPaise(ch.Remaining_Due)));
+      if (rawRemP === 0 && paidP < netP && netP > 0) rawRemP = Math.max(0, netP - paidP);
+    }
+    if (ch.Charge_Type !== 'Package') {
+      return { effectiveDuePaise: rawRemP, fullBalancePaise: rawRemP, accruedGrossPaise: netP, perDayRatePaise: netP, usedSessions: 1, totalSessions: 1, isAccruedPackage: false, pkg: null };
+    }
+    var pkg = findLinkedPackageForChargeInternal_(ch, ptPackages);
+    var tot = pkg ? Number(pkg.Total_Sessions || 0) : 0;
+    if (!pkg || tot <= 0) {
+      return { effectiveDuePaise: rawRemP, fullBalancePaise: rawRemP, accruedGrossPaise: netP, perDayRatePaise: netP, usedSessions: 1, totalSessions: 1, isAccruedPackage: false, pkg: pkg };
+    }
+    var used = Math.max(0, Number(pkg.Sessions_Used || 0));
+    var isCompleted = pkg.Package_Status === 'Completed' || used >= tot;
+    var accruedGrossPaise = isCompleted ? netP : Math.min(netP, Math.round((netP * used) / tot));
+    var effDueP = Math.min(rawRemP, Math.max(0, accruedGrossPaise - paidP));
+    return {
+      effectiveDuePaise: effDueP,
+      fullBalancePaise: rawRemP,
+      accruedGrossPaise: accruedGrossPaise,
+      perDayRatePaise: Math.round(netP / tot),
+      usedSessions: Math.min(tot, used),
+      totalSessions: tot,
+      isAccruedPackage: !isCompleted,
+      pkg: pkg
+    };
+  }
+
   function getPackageBillingInfo(pkg, ptCharges) {
     if (!pkg) return null;
     var amtP = Validation.toPaise(pkg.Package_Amount || 0);
@@ -69,16 +120,21 @@ var PackagesService = (function () {
     var notesLower = String(pkg.Notes || '').toLowerCase();
     var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0);
     var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
-    var paymentStatus = balP <= 0 ? 'Paid' : (paidP > 0 ? 'Partially Paid' : 'Unpaid');
     var rem = Number(pkg.Sessions_Remaining || 0);
     var tot = Number(pkg.Total_Sessions || 0);
+    var used = Math.max(0, Number(pkg.Sessions_Used || 0));
+    var isCompleted = pkg.Package_Status === 'Completed' || (tot > 0 && used >= tot);
+    var perDayRateP = tot > 0 ? Math.round(amtP / tot) : amtP;
+    var accruedGrossP = (tot > 0 && !isCompleted) ? Math.min(amtP, Math.round((amtP * used) / tot)) : amtP;
+    var accruedDueP = balP <= 0 ? 0 : Math.min(balP, Math.max(0, accruedGrossP - paidP));
+    var paymentStatus = balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due: ' + formatPkgMoney_(Validation.fromPaise(accruedDueP))) : (paidP > 0 ? 'Partially Paid' : 'Unpaid'));
     var leftLabel = rem + (tot > 0 ? '/' + tot : '') + ' left';
     var startDisplay = formatPkgDateDDMMYYYY_(pkg.Start_Date);
     var expDisplay = pkg.Expiry_Date ? formatPkgDateDDMMYYYY_(pkg.Expiry_Date) : '';
     var pkgAmtNum = Validation.fromPaise(amtP);
     var detailedBadge = 'Package ' + billingMode + ' • ' + formatPkgMoney_(pkgAmtNum) +
       (startDisplay ? ' • From ' + startDisplay : '') +
-      ' • ' + paymentStatus + (balP > 0 ? ' ' + formatPkgMoney_(Validation.fromPaise(balP)) : '') +
+      ' • ' + (balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due ' + formatPkgMoney_(Validation.fromPaise(accruedDueP))) : (paymentStatus + ' ' + formatPkgMoney_(Validation.fromPaise(balP))))) +
       ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
@@ -87,6 +143,11 @@ var PackagesService = (function () {
       isPostpaid: isPostpaid,
       packageAmount: pkgAmtNum,
       amountPaid: Validation.fromPaise(paidP),
+      perDayRate: Validation.fromPaise(perDayRateP),
+      accruedGross: Validation.fromPaise(accruedGrossP),
+      accruedDue: Validation.fromPaise(accruedDueP),
+      sessionsUsed: used,
+      totalSessions: tot,
       startDate: pkg.Start_Date || '',
       expiryDate: pkg.Expiry_Date || '',
       startDisplay: startDisplay,
@@ -454,6 +515,7 @@ var PackagesService = (function () {
   return {
     getPatientPackages: getPatientPackages,
     getPackageBillingInfo: getPackageBillingInfo,
+    getChargeAccruedBreakdown: getChargeAccruedBreakdown,
     findActiveEligiblePackage: findActiveEligiblePackage,
     createSessionPackageInternal: createSessionPackageInternal,
     reconcileAllActivePackageOverlaps: reconcileAllActivePackageOverlaps,

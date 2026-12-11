@@ -19,10 +19,20 @@ var PaymentsService = (function () {
     var allocations = preloaded && preloaded.allocations
       ? preloaded.allocations
       : Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS).filter(function (a) { return a.Patient_ID === patientId; });
+    var ptPackages = preloaded && preloaded.packages
+      ? preloaded.packages
+      : null;
+
+    var hasPackageCharge = charges.some(function (c) { return c.Charge_Status !== 'Cancelled' && c.Charge_Type === 'Package'; });
+    if (!ptPackages && hasPackageCharge) {
+      ptPackages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES).filter(function (pk) { return pk.Patient_ID === patientId; });
+    }
+    ptPackages = ptPackages || [];
 
     var totalChargesPaise = 0;
     var totalPaidTowardsChargesPaise = 0;
     var outstandingDuesPaise = 0;
+    var fullContractDuesPaise = 0;
     var unpaidCharges = [];
 
     for (var i = 0; i < charges.length; i++) {
@@ -31,11 +41,21 @@ var PaymentsService = (function () {
       var netP = Validation.toPaise(c.Net_Amount);
       var paidP = Validation.toPaise(c.Amount_Paid);
       var remP = Math.max(0, netP - paidP);
+      var eff = PackagesService.getChargeAccruedBreakdown(c, ptPackages);
       totalChargesPaise += netP;
       totalPaidTowardsChargesPaise += paidP;
-      outstandingDuesPaise += remP;
+      outstandingDuesPaise += eff.effectiveDuePaise;
+      fullContractDuesPaise += remP;
       if (remP > 0) {
-        unpaidCharges.push(c);
+        var copyC = {};
+        for (var kC in c) if (c.hasOwnProperty(kC)) copyC[kC] = c[kC];
+        copyC.Accrued_Due = Validation.fromPaise(eff.effectiveDuePaise);
+        copyC.Full_Remaining_Due = Validation.fromPaise(remP);
+        copyC.Is_Accrued_Package = eff.isAccruedPackage;
+        copyC.Per_Day_Rate = Validation.fromPaise(eff.perDayRatePaise);
+        copyC.Accrued_Sessions_Used = eff.usedSessions;
+        copyC.Accrued_Total_Sessions = eff.totalSessions;
+        unpaidCharges.push(copyC);
       }
     }
 
@@ -84,6 +104,7 @@ var PaymentsService = (function () {
       totalCharges: Validation.fromPaise(totalChargesPaise),
       totalPaidTowardsCharges: Validation.fromPaise(totalPaidTowardsChargesPaise),
       outstandingDues: Validation.fromPaise(outstandingDuesPaise),
+      fullContractOutstandingDues: Validation.fromPaise(fullContractDuesPaise),
       totalDirectPayments: Validation.fromPaise(directPaymentsPaise),
       totalAdvanceDeposits: Validation.fromPaise(advanceDepositsPaise),
       totalAdvanceUsed: Validation.fromPaise(advanceAllocatedPaise),
@@ -493,8 +514,9 @@ var PaymentsService = (function () {
     var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
     var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+    var packages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
 
-    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {};
+    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, packagesByPt = {};
     for (var i = 0; i < charges.length; i++) {
       var cid = charges[i].Patient_ID;
       if (!chargesByPt[cid]) chargesByPt[cid] = [];
@@ -510,6 +532,11 @@ var PaymentsService = (function () {
       if (!allocsByPt[aid]) allocsByPt[aid] = [];
       allocsByPt[aid].push(allocations[k]);
     }
+    for (var pkIdx = 0; pkIdx < packages.length; pkIdx++) {
+      var pkPid = packages[pkIdx].Patient_ID;
+      if (!packagesByPt[pkPid]) packagesByPt[pkPid] = [];
+      packagesByPt[pkPid].push(packages[pkIdx]);
+    }
 
     var patientMap = {};
     var duesList = [];
@@ -523,7 +550,8 @@ var PaymentsService = (function () {
       var sum = computePatientFinancialSummary(pt.Patient_ID, {
         charges: chargesByPt[pt.Patient_ID] || [],
         payments: paymentsByPt[pt.Patient_ID] || [],
-        allocations: allocsByPt[pt.Patient_ID] || []
+        allocations: allocsByPt[pt.Patient_ID] || [],
+        packages: packagesByPt[pt.Patient_ID] || []
       });
       if (Validation.toPaise(sum.outstandingDues) > 0) {
         totalClinicDuesPaise += Validation.toPaise(sum.outstandingDues);

@@ -1866,7 +1866,7 @@ var App = (function () {
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
           '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
           '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
-          '<div class="kpi-sub">Postpaid &amp; unpaid • Not in earned total</div>' +
+          '<div class="kpi-sub">Per-day present accrued • Not in earned</div>' +
         '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
@@ -2450,26 +2450,35 @@ var App = (function () {
     var byAttId = {};
     var allByAttId = {};
     var byDate = {};
+    var byChargeId = {};
+    var unpaidListSrc = (prof && prof.financialSummary && prof.financialSummary.unpaidCharges) ? prof.financialSummary.unpaidCharges : [];
+    for (var u = 0; u < unpaidListSrc.length; u++) {
+      byChargeId[unpaidListSrc[u].Charge_ID] = unpaidListSrc[u];
+    }
     var dueList = [];
     var charges = (prof && prof.charges) ? prof.charges : [];
     for (var i = 0; i < charges.length; i++) {
       var ch = charges[i];
       if (ch.Charge_Status === 'Cancelled') continue;
       if (ch.Related_Attendance_ID) allByAttId[ch.Related_Attendance_ID] = ch;
-      var rem = Number(ch.Remaining_Due || 0);
+      var enriched = byChargeId[ch.Charge_ID] || ch;
+      var rem = enriched.Accrued_Due !== undefined ? Number(enriched.Accrued_Due || 0) : Number(ch.Remaining_Due || 0);
       if (rem > 0) {
-        if (ch.Related_Attendance_ID) byAttId[ch.Related_Attendance_ID] = ch;
+        if (ch.Related_Attendance_ID) byAttId[ch.Related_Attendance_ID] = enriched;
         if (ch.Charge_Date) byDate[ch.Charge_Date] = (byDate[ch.Charge_Date] || 0) + rem;
         dueList.push({
           chargeId: ch.Charge_ID,
           date: ch.Charge_Date,
           amount: rem,
-          description: ch.Description || ch.Charge_Type || 'Due'
+          isAccruedPkg: !!enriched.Is_Accrued_Package,
+          usedSess: enriched.Accrued_Sessions_Used || 0,
+          totSess: enriched.Accrued_Total_Sessions || 0,
+          description: (ch.Description || ch.Charge_Type || 'Due') + (enriched.Is_Accrued_Package ? (' (' + (enriched.Accrued_Sessions_Used || 0) + '/' + (enriched.Accrued_Total_Sessions || 0) + ' days accrued)') : '')
         });
       }
     }
     dueList.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
-    return { byAttId: byAttId, allByAttId: allByAttId, byDate: byDate, dueList: dueList };
+    return { byAttId: byAttId, allByAttId: allByAttId, byDate: byDate, byChargeId: byChargeId, dueList: dueList };
   }
 
   function renderPatientProfile(prof) {
@@ -2612,13 +2621,14 @@ var App = (function () {
           prof.packages.map(function (pk) {
             var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk, prof.charges) : null;
             var balDue = pkInfo ? pkInfo.balanceDue : Math.max(0, Number(pk.Package_Amount || 0) - Number(pk.Amount_Paid || 0));
-            return '<tr class="' + (balDue > 0 ? 'row-due-unpaid' : '') + '"><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + (pk.Notes ? ' • ' + UI.esc(pk.Notes) : '') + '</div></td>' +
+            var accDue = pkInfo && pkInfo.accruedDue !== undefined ? pkInfo.accruedDue : balDue;
+            return '<tr class="' + (accDue > 0 ? 'row-due-unpaid' : '') + '"><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + (pk.Notes ? ' • ' + UI.esc(pk.Notes) : '') + '</div></td>' +
               '<td class="mono">' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</td>' +
-              '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')</td>' +
-              '<td class="mono"><div>Total: ' + UI.money(pk.Package_Amount) + '</div><div class="help-text">Paid ' + UI.money(pk.Amount_Paid) + (balDue > 0 ? ' • <strong style="color:#B91C1C;">Due ' + UI.money(balDue) + '</strong>' : '') + '</div></td>' +
+              '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')' + (pkInfo && pkInfo.perDayRate ? '<div class="help-text">' + UI.money(pkInfo.perDayRate) + '/day</div>' : '') + '</td>' +
+              '<td class="mono"><div>Total: ' + UI.money(pk.Package_Amount) + '</div><div class="help-text">Paid ' + UI.money(pk.Amount_Paid) + (accDue > 0 ? ' • <strong style="color:#B91C1C;">Accrued Due ' + UI.money(accDue) + '</strong>' : (balDue > 0 ? ' • Unbilled future: ' + UI.money(balDue) : '')) + '</div></td>' +
               '<td>' + UI.statusBadge(pkInfo ? pkInfo.detailedBadge : pk.Package_Status) + ' ' + UI.statusBadge(pk.Package_Status) + '</td>' +
               '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                (balDue > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay ' + UI.money(balDue) + '</button>' : '') +
+                (accDue > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay ' + UI.money(accDue) + '</button>' : (balDue > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Advance Pay</button>' : '')) +
                 '<button class="btn btn-secondary btn-sm" onclick="App.openEditPackageModal(\'' + UI.esc(pk.Package_ID) + '\')">Edit</button>' +
               '</div></td></tr>';
           }).join('') +
@@ -2630,10 +2640,15 @@ var App = (function () {
             (prof.charges.length === 0 ? UI.emptyState('file-text', 'No charges generated', 'Charges appear here for sessions, monthly plans, or packages.') :
               '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Net / Paid / Due</th><th>Status</th>' + (isAdmin ? '<th>Action</th>' : '') + '</tr></thead><tbody>' +
               prof.charges.map(function (c) {
-                var isChgDue = c.Charge_Status !== 'Cancelled' && Number(c.Remaining_Due || 0) > 0;
+                var ce = dueLookup.byChargeId[c.Charge_ID] || c;
+                var effDueAmt = ce.Accrued_Due !== undefined ? Number(ce.Accrued_Due) : Number(c.Remaining_Due || 0);
+                var isChgDue = c.Charge_Status !== 'Cancelled' && effDueAmt > 0;
+                var dueNote = ce.Is_Accrued_Package
+                  ? ('Accrued ' + UI.money(effDueAmt) + ' (' + (ce.Accrued_Sessions_Used || 0) + '/' + (ce.Accrued_Total_Sessions || 0) + 'd) • Full Bal ' + UI.money(c.Remaining_Due))
+                  : ('Due ' + UI.money(c.Remaining_Due));
                 return '<tr class="' + (isChgDue ? 'row-due-unpaid' : '') + '"><td class="mono">' + (isChgDue ? '<span class="due-date-tag-solid" title="Unpaid due date">' + UI.esc(UI.date(c.Charge_Date)) + '</span>' : UI.esc(UI.date(c.Charge_Date))) + '</td>' +
                   '<td>' + UI.esc(UI.dateText(c.Description)) + '<div class="help-text">' + UI.esc(c.Charge_ID) + ' • ' + UI.esc(c.Charge_Type) + '</div></td>' +
-                  '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text" style="' + (isChgDue ? 'color:#B91C1C;font-weight:700;' : '') + '">Paid ' + UI.money(c.Amount_Paid) + ' • Due ' + UI.money(c.Remaining_Due) + '</div></td>' +
+                  '<td class="mono"><div>Net: ' + UI.money(c.Net_Amount) + '</div><div class="help-text" style="' + (isChgDue ? 'color:#B91C1C;font-weight:700;' : '') + '">Paid ' + UI.money(c.Amount_Paid) + ' • ' + dueNote + '</div></td>' +
                   '<td>' + UI.statusBadge(c.Charge_Status) + '</td>' +
                   (isAdmin ? '<td>' + (c.Charge_Status !== 'Cancelled' ? '<button class="btn btn-secondary btn-sm" onclick="App.openAdjustChargeModal(\'' + UI.esc(c.Charge_ID) + '\')">Adjust</button>' : '—') + '</td>' : '') +
                 '</tr>';
@@ -4526,7 +4541,9 @@ var App = (function () {
               '</div>' +
               '<div class="help-text" style="margin-top:3px;">' +
                 UI.esc(UI.dateText(it.Description || it.Charge_Type || 'Session Fee')) +
-                ' • Fee: ' + UI.money(it.Net_Amount) +
+                (it.Is_Accrued_Package
+                  ? ' • Accrued: <strong>' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days × ' + UI.money(it.Per_Day_Rate) + '/day</strong> • Pkg Total: ' + UI.money(it.Net_Amount)
+                  : ' • Fee: ' + UI.money(it.Net_Amount)) +
                 ' • Paid: ' + UI.money(it.Amount_Paid) +
               '</div>' +
             '</div>' +
@@ -4661,19 +4678,28 @@ var App = (function () {
     var pPromise = localProf ? Promise.resolve(localProf) : callApi('apiGetPatientProfile', clean);
     pPromise.then(function (prof) {
       var fin = prof.financialSummary;
+      var fullDue = Number(fin.fullContractOutstandingDues || fin.outstandingDues || 0);
+      var quickDueBtns = (fullDue > Number(fin.outstandingDues || 0))
+        ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
+            '<button type="button" class="chip-btn" onclick="document.getElementById(\'payAmount\').value=\'' + Number(fin.outstandingDues || 0) + '\'">Pay Accrued Till Today (' + UI.money(fin.outstandingDues) + ')</button>' +
+            '<button type="button" class="chip-btn" onclick="document.getElementById(\'payAmount\').value=\'' + fullDue + '\'">Pay Full Package (' + UI.money(fullDue) + ')</button>' +
+          '</div>'
+        : '';
       document.getElementById('payPatientLedgerInfo').innerHTML =
-        '<div class="alert alert-info" style="margin-bottom:0;"><div><strong>' + UI.esc(prof.patient.Patient_Name) + '</strong> (' + UI.esc(prof.patient.Fee_Type) + ') • Outstanding Dues: <strong>' + UI.money(fin.outstandingDues) + '</strong> • Available Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong></div></div>';
+        '<div class="alert alert-info" style="margin-bottom:0;flex-direction:column;align-items:flex-start;"><div><strong>' + UI.esc(prof.patient.Patient_Name) + '</strong> (' + UI.esc(prof.patient.Fee_Type) + ') • Accrued Due: <strong>' + UI.money(fin.outstandingDues) + '</strong>' + (fullDue > Number(fin.outstandingDues || 0) ? ' • Full Package Bal: ' + UI.money(fullDue) : '') + ' • Available Advance: <strong>' + UI.money(fin.availableAdvance) + '</strong></div>' + quickDueBtns + '</div>';
 
       var sel = document.getElementById('payChargeSelect');
       sel.innerHTML = '<option value="">Auto-allocate to oldest unpaid dues (FIFO)</option>' +
         fin.unpaidCharges.map(function (c) {
-          return '<option value="' + UI.esc(c.Charge_ID) + '">' + UI.esc(UI.date(c.Charge_Date)) + ' — ' + UI.esc(c.Description) + ' (Due ' + UI.money(c.Remaining_Due) + ')</option>';
+          var dispDue = c.Accrued_Due !== undefined ? c.Accrued_Due : c.Remaining_Due;
+          return '<option value="' + UI.esc(c.Charge_ID) + '">' + UI.esc(UI.date(c.Charge_Date)) + ' — ' + UI.esc(c.Description) + ' (Due ' + UI.money(dispDue) + (c.Is_Accrued_Package ? ' / Pkg ' + UI.money(c.Full_Remaining_Due) : '') + ')</option>';
         }).join('');
       if (preselectedChargeId) {
         sel.value = preselectedChargeId;
         var matchedCh = fin.unpaidCharges.filter(function (c) { return c.Charge_ID === preselectedChargeId; })[0];
-        if (matchedCh && Number(matchedCh.Remaining_Due || 0) > 0) {
-          document.getElementById('payAmount').value = matchedCh.Remaining_Due;
+        var matchedAmt = matchedCh ? (matchedCh.Accrued_Due !== undefined ? matchedCh.Accrued_Due : matchedCh.Remaining_Due) : 0;
+        if (Number(matchedAmt || 0) > 0) {
+          document.getElementById('payAmount').value = matchedAmt;
         }
       }
       if (fin.outstandingDues > 0 && !document.getElementById('payAmount').value) {

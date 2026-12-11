@@ -24,6 +24,13 @@ var ReportsService = (function () {
     var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
     var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+    var packages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    var pkgsByPt = {};
+    for (var pk = 0; pk < packages.length; pk++) {
+      var pkRow = packages[pk];
+      if (!pkgsByPt[pkRow.Patient_ID]) pkgsByPt[pkRow.Patient_ID] = [];
+      pkgsByPt[pkRow.Patient_ID].push(pkRow);
+    }
 
     var totalRegistered = patients.length;
     var activePatients = 0;
@@ -89,7 +96,8 @@ var ReportsService = (function () {
     for (var c = 0; c < charges.length; c++) {
       if (charges[c].Charge_Status === 'Cancelled') continue;
       var cNetP = Validation.toPaise(charges[c].Net_Amount);
-      var cRemP = Validation.toPaise(charges[c].Remaining_Due);
+      var cAcc = PackagesService.getChargeAccruedBreakdown(charges[c], pkgsByPt[charges[c].Patient_ID] || []);
+      var cRemP = cAcc.effectiveDuePaise;
       totalOutstandingDuesPaise += cRemP;
       allTimeBilledBudgetPaise += cNetP;
       if (String(charges[c].Charge_Date || '').slice(0, 7) === monthKey) {
@@ -165,6 +173,13 @@ var ReportsService = (function () {
     var board = AttendanceService.getDailyAttendanceBoard(date);
     var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+    var packagesDaily = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    var pkgsByPtDaily = {};
+    for (var pkD = 0; pkD < packagesDaily.length; pkD++) {
+      var pkDRow = packagesDaily[pkD];
+      if (!pkgsByPtDaily[pkDRow.Patient_ID]) pkgsByPtDaily[pkDRow.Patient_ID] = [];
+      pkgsByPtDaily[pkDRow.Patient_ID].push(pkDRow);
+    }
     var patientsMap = PatientsService.getAllPatientsMap();
 
     var chargesGeneratedPaise = 0;
@@ -174,10 +189,11 @@ var ReportsService = (function () {
     for (var c = 0; c < charges.length; c++) {
       var ch = charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
-      totalClinicDuesPaise += Validation.toPaise(ch.Remaining_Due);
+      var dAcc = PackagesService.getChargeAccruedBreakdown(ch, pkgsByPtDaily[ch.Patient_ID] || []);
+      totalClinicDuesPaise += dAcc.effectiveDuePaise;
       if (ch.Charge_Date !== date) continue;
       chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
-      newDuesPaise += Validation.toPaise(ch.Remaining_Due);
+      newDuesPaise += dAcc.effectiveDuePaise;
       dayCharges.push(ch);
     }
 
@@ -308,6 +324,13 @@ var ReportsService = (function () {
     var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
     var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+    var packagesMon = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    var pkgsByPtMon = {};
+    for (var pkM = 0; pkM < packagesMon.length; pkM++) {
+      var pkMRow = packagesMon[pkM];
+      if (!pkgsByPtMon[pkMRow.Patient_ID]) pkgsByPtMon[pkMRow.Patient_ID] = [];
+      pkgsByPtMon[pkMRow.Patient_ID].push(pkMRow);
+    }
 
     var ptMap = {};
     var completedTreatmentPatients = [];
@@ -439,11 +462,12 @@ var ReportsService = (function () {
     for (var c = 0; c < charges.length; c++) {
       var ch = charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
-      totalClinicOutstandingPaise += Validation.toPaise(ch.Remaining_Due);
+      var mAcc = PackagesService.getChargeAccruedBreakdown(ch, pkgsByPtMon[ch.Patient_ID] || []);
+      totalClinicOutstandingPaise += mAcc.effectiveDuePaise;
       if (ch.Charge_Date >= range.startDate && ch.Charge_Date <= range.endDate) {
         chargesGeneratedPaise += Validation.toPaise(ch.Net_Amount);
-        periodReceivablesPaise += Validation.toPaise(ch.Remaining_Due);
-        if (Validation.toPaise(ch.Remaining_Due) > 0) {
+        periodReceivablesPaise += mAcc.effectiveDuePaise;
+        if (mAcc.effectiveDuePaise > 0) {
           var ptCh = ptMap[ch.Patient_ID] || {};
           periodDuesCharges.push({
             Charge_ID: ch.Charge_ID,
@@ -454,7 +478,7 @@ var ReportsService = (function () {
             Description: ch.Description || ch.Charge_Type,
             Net_Amount: Validation.roundMoney(ch.Net_Amount),
             Amount_Paid: Validation.roundMoney(ch.Amount_Paid),
-            Remaining_Due: Validation.roundMoney(ch.Remaining_Due),
+            Remaining_Due: Validation.fromPaise(mAcc.effectiveDuePaise),
             Charge_Status: ch.Charge_Status
           });
         }

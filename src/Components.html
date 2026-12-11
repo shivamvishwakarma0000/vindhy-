@@ -370,6 +370,58 @@ var Store = (function () {
     return newPt;
   }
 
+  function findLinkedPackageForCharge(ch, ptPackages) {
+    if (!ch || !ptPackages || !ptPackages.length) return null;
+    var desc = String(ch.Description || '');
+    var chNetP = toPaise(ch.Net_Amount || 0);
+    for (var i = 0; i < ptPackages.length; i++) {
+      var pk = ptPackages[i];
+      if (!pk || pk.Package_Status === 'Cancelled') continue;
+      var pidStr = String(pk.Package_ID || '');
+      if ((pidStr && desc.indexOf('[' + pidStr + ']') !== -1) ||
+          (ch.Charge_Type === 'Package' && String(pk.Start_Date || '') === String(ch.Charge_Date || '') && toPaise(pk.Package_Amount || 0) === chNetP)) {
+        return pk;
+      }
+    }
+    return null;
+  }
+
+  function getChargeAccruedBreakdown(ch, ptPackages) {
+    if (!ch || ch.Charge_Status === 'Cancelled') {
+      return { effectiveDuePaise: 0, fullBalancePaise: 0, accruedGrossPaise: 0, perDayRatePaise: 0, usedSessions: 0, totalSessions: 0, isAccruedPackage: false, pkg: null };
+    }
+    var netP = toPaise(ch.Net_Amount || 0);
+    var paidP = toPaise(ch.Amount_Paid || 0);
+    var rawRemP = Math.max(0, netP - paidP);
+    if (ch.Remaining_Due !== undefined && ch.Remaining_Due !== '') {
+      rawRemP = Math.max(0, Math.min(rawRemP, toPaise(ch.Remaining_Due)));
+      if (rawRemP === 0 && paidP < netP && netP > 0) rawRemP = Math.max(0, netP - paidP);
+    }
+    if (ch.Charge_Type !== 'Package') {
+      return { effectiveDuePaise: rawRemP, fullBalancePaise: rawRemP, accruedGrossPaise: netP, perDayRatePaise: netP, usedSessions: 1, totalSessions: 1, isAccruedPackage: false, pkg: null };
+    }
+    var pkList = ptPackages || (_byPt && _byPt.packages && ch.Patient_ID ? _byPt.packages[ch.Patient_ID] : null) || [];
+    var pkg = findLinkedPackageForCharge(ch, pkList);
+    var tot = pkg ? Number(pkg.Total_Sessions || 0) : 0;
+    if (!pkg || tot <= 0) {
+      return { effectiveDuePaise: rawRemP, fullBalancePaise: rawRemP, accruedGrossPaise: netP, perDayRatePaise: netP, usedSessions: 1, totalSessions: 1, isAccruedPackage: false, pkg: pkg };
+    }
+    var used = Math.max(0, Number(pkg.Sessions_Used || 0));
+    var isCompleted = pkg.Package_Status === 'Completed' || used >= tot;
+    var accruedGrossPaise = isCompleted ? netP : Math.min(netP, Math.round((netP * used) / tot));
+    var effDueP = Math.min(rawRemP, Math.max(0, accruedGrossPaise - paidP));
+    return {
+      effectiveDuePaise: effDueP,
+      fullBalancePaise: rawRemP,
+      accruedGrossPaise: accruedGrossPaise,
+      perDayRatePaise: Math.round(netP / tot),
+      usedSessions: Math.min(tot, used),
+      totalSessions: tot,
+      isAccruedPackage: !isCompleted,
+      pkg: pkg
+    };
+  }
+
   function getPackageBillingInfo(pkg, ptCharges) {
     if (!pkg) return null;
     var amtP = toPaise(pkg.Package_Amount || 0);
@@ -397,16 +449,22 @@ var Store = (function () {
     var notesLower = String(pkg.Notes || '').toLowerCase();
     var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0);
     var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
-    var paymentStatus = balP <= 0 ? 'Paid' : (paidP > 0 ? 'Partially Paid' : 'Unpaid');
     var rem = Number(pkg.Sessions_Remaining || 0);
     var tot = Number(pkg.Total_Sessions || 0);
+    var used = Math.max(0, Number(pkg.Sessions_Used || 0));
+    var isCompleted = pkg.Package_Status === 'Completed' || (tot > 0 && used >= tot);
+    var perDayRateP = tot > 0 ? Math.round(amtP / tot) : amtP;
+    var accruedGrossP = (tot > 0 && !isCompleted) ? Math.min(amtP, Math.round((amtP * used) / tot)) : amtP;
+    var accruedDueP = balP <= 0 ? 0 : Math.min(balP, Math.max(0, accruedGrossP - paidP));
+    var paymentStatus = balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due: ' + UI.money(fromPaise(accruedDueP))) : (paidP > 0 ? 'Partially Paid' : 'Unpaid'));
     var leftLabel = rem + (tot > 0 ? '/' + tot : '') + ' left';
     var startDisplay = pkg.Start_Date ? UI.date(pkg.Start_Date) : '';
     var expDisplay = pkg.Expiry_Date ? UI.date(pkg.Expiry_Date) : '';
     var pkgAmtNum = fromPaise(amtP);
     var detailedBadge = 'Package ' + billingMode + ' • ' + UI.money(pkgAmtNum) +
       (startDisplay ? ' • From ' + startDisplay : '') +
-      ' • ' + paymentStatus + (balP > 0 ? ' ' + UI.money(fromPaise(balP)) : '') + ' (' + leftLabel + ')';
+      ' • ' + (balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due ' + UI.money(fromPaise(accruedDueP))) : (paymentStatus + ' ' + UI.money(fromPaise(balP))))) +
+      ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
       paymentStatus: paymentStatus,
@@ -414,6 +472,11 @@ var Store = (function () {
       isPostpaid: isPostpaid,
       packageAmount: pkgAmtNum,
       amountPaid: fromPaise(paidP),
+      perDayRate: fromPaise(perDayRateP),
+      accruedGross: fromPaise(accruedGrossP),
+      accruedDue: fromPaise(accruedDueP),
+      sessionsUsed: used,
+      totalSessions: tot,
       startDate: pkg.Start_Date || '',
       expiryDate: pkg.Expiry_Date || '',
       startDisplay: startDisplay,
@@ -817,15 +880,27 @@ var Store = (function () {
     var charges = (_byPt && _byPt.charges[patientId]) || [];
     var payments = (_byPt && _byPt.payments[patientId]) || [];
     var allocations = (_byPt && _byPt.allocations[patientId]) || [];
+    var ptPkgs = (_byPt && _byPt.packages[patientId]) || [];
 
-    var totalChgP = 0, totalPaidChgP = 0, duesP = 0, unpaid = [];
+    var totalChgP = 0, totalPaidChgP = 0, duesP = 0, fullDuesP = 0, unpaid = [];
     for (var i = 0; i < charges.length; i++) {
       var c = charges[i];
       if (c.Charge_Status === 'Cancelled') continue;
       var netP = toPaise(c.Net_Amount), paidP = toPaise(c.Amount_Paid);
       var remP = Math.max(0, netP - paidP);
-      totalChgP += netP; totalPaidChgP += paidP; duesP += remP;
-      if (remP > 0) unpaid.push(c);
+      var eff = getChargeAccruedBreakdown(c, ptPkgs);
+      totalChgP += netP; totalPaidChgP += paidP; duesP += eff.effectiveDuePaise; fullDuesP += remP;
+      if (remP > 0) {
+        var cCopy = {};
+        for (var kc in c) if (c.hasOwnProperty(kc)) cCopy[kc] = c[kc];
+        cCopy.Accrued_Due = fromPaise(eff.effectiveDuePaise);
+        cCopy.Full_Remaining_Due = fromPaise(remP);
+        cCopy.Is_Accrued_Package = eff.isAccruedPackage;
+        cCopy.Per_Day_Rate = fromPaise(eff.perDayRatePaise);
+        cCopy.Accrued_Sessions_Used = eff.usedSessions;
+        cCopy.Accrued_Total_Sessions = eff.totalSessions;
+        unpaid.push(cCopy);
+      }
     }
 
     var directP = 0, advDepP = 0, advRefP = 0, payRefP = 0, adjP = 0;
@@ -856,6 +931,7 @@ var Store = (function () {
       totalCharges: fromPaise(totalChgP),
       totalPaidTowardsCharges: fromPaise(totalPaidChgP),
       outstandingDues: fromPaise(duesP),
+      fullContractOutstandingDues: fromPaise(fullDuesP),
       totalDirectPayments: fromPaise(directP),
       totalAdvanceDeposits: fromPaise(advDepP),
       totalAdvanceUsed: fromPaise(advUsedP),
@@ -1440,7 +1516,7 @@ var Store = (function () {
       var ch = charges[c];
       if (ch.Charge_Status === 'Cancelled' || !matchDateFn(ch.Charge_Date)) continue;
       billedP += toPaise(ch.Net_Amount);
-      pendingP += toPaise(ch.Remaining_Due);
+      pendingP += getChargeAccruedBreakdown(ch).effectiveDuePaise;
     }
     var modeBreakdown = {};
     for (var k = 0; k < PAYMENT_MODES.length; k++) {
@@ -1592,7 +1668,7 @@ var Store = (function () {
       var chRow = _snap.charges[c];
       if (chRow.Charge_Status === 'Cancelled') continue;
       var chNet = toPaise(chRow.Net_Amount);
-      var chRem = toPaise(chRow.Remaining_Due);
+      var chRem = getChargeAccruedBreakdown(chRow).effectiveDuePaise;
       duesP += chRem;
       aBilledP += chNet;
       if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
@@ -1651,12 +1727,13 @@ var Store = (function () {
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
-      totalClinicDuesP += toPaise(ch.Remaining_Due);
+      var effD = getChargeAccruedBreakdown(ch);
+      totalClinicDuesP += effD.effectiveDuePaise;
       if (ch.Charge_Date === date) {
         chgP += toPaise(ch.Net_Amount);
-        newDuesP += toPaise(ch.Remaining_Due);
+        newDuesP += effD.effectiveDuePaise;
         dayCharges.push(ch);
-        if (toPaise(ch.Remaining_Due) > 0) {
+        if (effD.effectiveDuePaise > 0) {
           var ptC = _byPt.ptMap[ch.Patient_ID] || {};
           var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
           var chTime = (relAtt && relAtt.Arrival_Time) || String((relAtt && relAtt.Created_At) || ch.Created_At || '').split(' ')[1] || '';
@@ -1666,7 +1743,7 @@ var Store = (function () {
             Charge_Date: ch.Charge_Date, Charge_Time: chTime, Created_At: ch.Created_At || '',
             Description: ch.Description || ch.Charge_Type,
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
-            Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
+            Remaining_Due: fromPaise(effD.effectiveDuePaise), Full_Remaining_Due: fromPaise(effD.fullBalancePaise), Charge_Status: ch.Charge_Status
           });
         }
       }
@@ -1818,18 +1895,19 @@ var Store = (function () {
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
-      totRecP += toPaise(ch.Remaining_Due);
+      var effM = getChargeAccruedBreakdown(ch);
+      totRecP += effM.effectiveDuePaise;
       if (ch.Charge_Date >= start && ch.Charge_Date <= end) {
         chgP += toPaise(ch.Net_Amount);
-        perRecP += toPaise(ch.Remaining_Due);
-        if (toPaise(ch.Remaining_Due) > 0) {
+        perRecP += effM.effectiveDuePaise;
+        if (effM.effectiveDuePaise > 0) {
           var ptC2 = _byPt.ptMap[ch.Patient_ID] || {};
           periodDuesCharges.push({
             Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
             Patient_Name: ptC2.Patient_Name || ch.Patient_ID, Phone_Number: ptC2.Phone_Number || '',
             Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
-            Remaining_Due: roundMoney(ch.Remaining_Due), Charge_Status: ch.Charge_Status
+            Remaining_Due: fromPaise(effM.effectiveDuePaise), Full_Remaining_Due: fromPaise(effM.fullBalancePaise), Charge_Status: ch.Charge_Status
           });
         }
       }
@@ -1962,8 +2040,8 @@ var Store = (function () {
     for (var ci = 0; ci < _snap.charges.length; ci++) {
       var ch = _snap.charges[ci];
       if (ch.Charge_Status === 'Cancelled') continue;
-      var remP = Math.max(0, toPaise(ch.Net_Amount) - toPaise(ch.Amount_Paid));
-      if (remP <= 0) remP = toPaise(ch.Remaining_Due);
+      var effP = getChargeAccruedBreakdown(ch);
+      var remP = effP.effectiveDuePaise;
       if (remP <= 0) continue;
       var pt = _byPt.ptMap[ch.Patient_ID] || {};
       var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
@@ -1988,6 +2066,11 @@ var Store = (function () {
         Net_Amount: roundMoney(ch.Net_Amount),
         Amount_Paid: roundMoney(ch.Amount_Paid),
         Remaining_Due: fromPaise(remP),
+        Full_Remaining_Due: fromPaise(effP.fullBalancePaise),
+        Is_Accrued_Package: effP.isAccruedPackage,
+        Per_Day_Rate: fromPaise(effP.perDayRatePaise),
+        Accrued_Sessions_Used: effP.usedSessions,
+        Accrued_Total_Sessions: effP.totalSessions,
         Charge_Status: ch.Charge_Status || 'Pending',
         isSelectedDate: isSel
       });

@@ -393,6 +393,12 @@ var PatientsService = (function () {
     var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
     var packages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
 
+    var packagesAllByPt = {};
+    for (var pkAll = 0; pkAll < packages.length; pkAll++) {
+      var pkA = packages[pkAll];
+      if (!packagesAllByPt[pkA.Patient_ID]) packagesAllByPt[pkA.Patient_ID] = [];
+      packagesAllByPt[pkA.Patient_ID].push(pkA);
+    }
     var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, activePkgByPt = {}, completedCountByPt = {}, attByPtToday = {}, lastVisitByPt = {};
     var todayStr = Validation.todayIST();
     for (var pkIdx = 0; pkIdx < packages.length; pkIdx++) {
@@ -468,7 +474,8 @@ var PatientsService = (function () {
       var fin = PaymentsService.computePatientFinancialSummary(pt.Patient_ID, {
         charges: chargesByPt[pt.Patient_ID] || [],
         payments: paymentsByPt[pt.Patient_ID] || [],
-        allocations: allocsByPt[pt.Patient_ID] || []
+        allocations: allocsByPt[pt.Patient_ID] || [],
+        packages: packagesAllByPt[pt.Patient_ID] || []
       });
 
       var safePt = Security.redactClinicalFieldsIfRestricted(ctx, pt);
