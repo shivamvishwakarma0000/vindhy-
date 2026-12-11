@@ -50,6 +50,12 @@ function doPost(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function authorizeGeminiPermission() {
+  var res = apiAskGeminiAi('Reply with OK if connected.', { status: 'permission_check' }, []);
+  Logger.log(JSON.stringify(res));
+  return res;
+}
+
 /**
  * Central API wrapper enforcing session lock, permission validation, and safe error formatting.
  */
@@ -855,18 +861,34 @@ function apiAskGeminiAi(query, clinicContext, chatHistory) {
     });
 
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
-    var resp = UrlFetchApp.fetch(url, {
-      method: 'post',
-      contentType: 'application/json',
-      muteHttpExceptions: true,
-      payload: JSON.stringify({
-        contents: contents,
-        generationConfig: {
-          temperature: 0.15,
-          maxOutputTokens: 1200
-        }
-      })
-    });
+    var reqBody = {
+      contents: contents,
+      generationConfig: {
+        temperature: 0.15,
+        maxOutputTokens: 1200
+      }
+    };
+    var resp;
+    try {
+      resp = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify(reqBody)
+      });
+    } catch (fetchErr) {
+      var fMsg = String((fetchErr && fetchErr.message) || fetchErr || '');
+      if (fMsg.indexOf('script.external_request') !== -1 || fMsg.indexOf('UrlFetchApp') !== -1 || fMsg.indexOf('permission') !== -1) {
+        return {
+          configured: true,
+          clientRelay: true,
+          modelUrl: url,
+          requestBody: reqBody,
+          answer: ''
+        };
+      }
+      throw fetchErr;
+    }
 
     var code = resp.getResponseCode();
     var bodyText = resp.getContentText() || '{}';
@@ -891,14 +913,4 @@ function apiAskGeminiAi(query, clinicContext, chatHistory) {
       answer: answerText
     };
   });
-}
-
-/**
- * One-click helper in Apps Script Editor: triggers UrlFetchApp / Gemini OAuth consent
- * and verifies that the saved Gemini API key replies cleanly.
- */
-function authorizeGeminiPermission() {
-  var res = apiAskGeminiAi('Reply with OK if connected.', { status: 'permission_check' }, []);
-  Logger.log(JSON.stringify(res));
-  return res;
 }

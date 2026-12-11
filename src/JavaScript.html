@@ -27,6 +27,8 @@ var App = (function () {
     hvPayEnd: '',
     hvPayMonth: '',
     hvReportTab: 'daily',
+    hvReportStart: '',
+    hvReportEnd: '',
     hvAiMessages: [],
     aiMessages: [],
     aiAutoSpeak: false,
@@ -1565,6 +1567,10 @@ var App = (function () {
   }
 
   var _activeRecognition = null;
+  var _activeVoiceBtn = null;
+  var _activeVoiceStop = null;
+  var _voiceSeq = 0;
+
   function startVoiceCapture(btnEl, optsOrCallback) {
     var opts = typeof optsOrCallback === 'function' ? { onFinal: optsOrCallback } : (optsOrCallback || {});
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1573,67 +1579,124 @@ var App = (function () {
       return;
     }
     if (_activeRecognition) {
-      try { _activeRecognition.stop(); } catch (e) {}
-      return;
+      var isSameBtn = _activeVoiceBtn && btnEl && _activeVoiceBtn === btnEl;
+      if (_activeVoiceStop) {
+        _activeVoiceStop(isSameBtn);
+      } else {
+        try { _activeRecognition.stop(); } catch (e) {}
+        _activeRecognition = null;
+      }
+      if (isSameBtn) return;
     }
+
+    var seq = ++_voiceSeq;
     var rec = new SR();
     rec.lang = opts.lang || 'en-IN';
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    try { rec.continuous = true; } catch (e) {}
+
     _activeRecognition = rec;
-    var latestTranscript = '';
+    _activeVoiceBtn = btnEl || null;
+    var stoppedByUser = false;
     var finalCommitted = false;
+    var latestTranscript = '';
+    var silenceTimer = null;
+    var silenceMs = opts.silenceMs || 1800;
 
     if (btnEl) btnEl.classList.add('mic-listening');
     if (opts.onStart) opts.onStart();
 
+    function cleanupVisuals() {
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      if (_voiceSeq === seq) {
+        _activeRecognition = null;
+        _activeVoiceBtn = null;
+        _activeVoiceStop = null;
+      }
+      if (btnEl) btnEl.classList.remove('mic-listening');
+    }
+
+    function finishAndCommit(shouldCommit) {
+      if (_voiceSeq !== seq || finalCommitted) return;
+      stoppedByUser = true;
+      finalCommitted = true;
+      var textToCommit = latestTranscript;
+      cleanupVisuals();
+      try { rec.stop(); } catch (e) {}
+      if (opts.onEnd) opts.onEnd(textToCommit, shouldCommit && !!textToCommit);
+      if (shouldCommit && textToCommit && opts.onFinal) {
+        opts.onFinal(textToCommit);
+      }
+    }
+
+    _activeVoiceStop = function (commitCurrent) {
+      finishAndCommit(Boolean(commitCurrent && latestTranscript));
+    };
+
     rec.onresult = function (evt) {
-      var finalPart = '';
-      var interimPart = '';
-      var isLastFinal = false;
+      if (_voiceSeq !== seq || stoppedByUser) return;
+      var finalChunks = [];
+      var interimChunks = [];
+      var prevFinal = '';
+      var hasActiveInterim = false;
       for (var i = 0; i < evt.results.length; i++) {
         var r = evt.results[i];
-        var txt = (r && r[0] && r[0].transcript) ? r[0].transcript : '';
+        var txt = (r && r[0] && r[0].transcript) ? String(r[0].transcript).trim() : '';
+        if (!txt) continue;
         if (r.isFinal) {
-          finalPart += txt;
-          if (i === evt.results.length - 1) isLastFinal = true;
+          // Avoid duplicate repeated segments emitted by some mobile WebViews in continuous mode
+          if (txt !== prevFinal) {
+            finalChunks.push(txt);
+            prevFinal = txt;
+          }
         } else {
-          interimPart += txt;
+          hasActiveInterim = true;
+          interimChunks.push(txt);
         }
       }
-      var combined = (finalPart + ' ' + interimPart).replace(/\s+/g, ' ').trim();
+      var combined = (finalChunks.join(' ') + ' ' + interimChunks.join(' ')).replace(/\s+/g, ' ').trim();
       if (!combined) return;
       latestTranscript = combined;
       if (opts.onInterim) opts.onInterim(combined);
-      if (isLastFinal && finalPart.trim()) {
-        finalCommitted = true;
-        if (opts.onFinal) opts.onFinal(combined);
+
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      if (!hasActiveInterim && finalChunks.length > 0 && opts.autoSubmitOnSilence !== false) {
+        silenceTimer = setTimeout(function () {
+          finishAndCommit(true);
+        }, silenceMs);
       }
     };
     rec.onerror = function (err) {
+      if (_voiceSeq !== seq) return;
       var code = err && err.error ? err.error : 'mic_error';
       if (code === 'not-allowed' || code === 'service-not-allowed') {
+        cleanupVisuals();
+        if (opts.onEnd) opts.onEnd('', false);
         toast('Microphone permission denied. Please allow mic access in browser settings.', 'warning');
       } else if (code !== 'aborted' && code !== 'no-speech') {
         toast('Could not hear voice clearly (' + code + '). Please try again.', 'warning');
-      } else if (code === 'no-speech') {
-        toast('No speech heard. Tap Mic and speak clearly.', 'info');
+      } else if (code === 'no-speech' && !latestTranscript) {
+        toast('No speech heard yet. Tap Mic and speak clearly.', 'info');
       }
     };
     rec.onend = function () {
-      _activeRecognition = null;
-      if (btnEl) btnEl.classList.remove('mic-listening');
-      if (opts.onEnd) opts.onEnd(latestTranscript, finalCommitted);
-      if (!finalCommitted && latestTranscript && opts.onFinal) {
-        finalCommitted = true;
-        opts.onFinal(latestTranscript);
+      if (_voiceSeq !== seq) return;
+      if (finalCommitted) {
+        cleanupVisuals();
+        return;
+      }
+      if (latestTranscript) {
+        finishAndCommit(true);
+      } else {
+        cleanupVisuals();
+        if (opts.onEnd) opts.onEnd('', false);
       }
     };
     try {
       rec.start();
     } catch (startErr) {
-      _activeRecognition = null;
-      if (btnEl) btnEl.classList.remove('mic-listening');
+      cleanupVisuals();
       if (opts.onEnd) opts.onEnd('', false);
       toast('Unable to start microphone right now.', 'warning');
     }
@@ -5575,6 +5638,35 @@ var App = (function () {
     }
   }
 
+  function resolveGeminiRpcResult_(res) {
+    if (res && res.ok && res.data) {
+      if (res.data.answer) return Promise.resolve(res.data.answer);
+      if (res.data.clientRelay && res.data.modelUrl && res.data.requestBody && typeof fetch === 'function') {
+        return fetch(res.data.modelUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(res.data.requestBody)
+        }).then(function (httpResp) {
+          return httpResp.json().then(function (parsed) {
+            if (!httpResp.ok) {
+              var em = (parsed && parsed.error && parsed.error.message) ? parsed.error.message : ('Gemini HTTP ' + httpResp.status);
+              throw new Error('Gemini API error: ' + em);
+            }
+            var txt = '';
+            try {
+              txt = parsed.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
+            } catch (e) {}
+            if (!txt) throw new Error('Gemini returned an empty reply. Please rephrase your question.');
+            return txt;
+          });
+        });
+      }
+      if (res.data.configured === false) return Promise.resolve('');
+    }
+    var errMsg = (res && res.error) ? res.error : 'Unable to reach Gemini AI right now.';
+    return Promise.reject(new Error(errMsg));
+  }
+
   function askAi(queryText, forceGemini) {
     var q = String(queryText || '').trim();
     if (!q) return;
@@ -5616,20 +5708,20 @@ var App = (function () {
     }
 
     if (shouldCallGemini) {
-      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, ClinicAI.buildPromptContext(q), historyBefore]).then(function (res) {
-        botMsg.geminiLoading = false;
-        if (res && res.ok && res.data && res.data.answer) {
-          botMsg.geminiAnswer = res.data.answer;
-          if (state.aiAutoSpeak) speakAiText(res.data.answer, state.aiMessages.indexOf(botMsg));
-        } else if (res && res.error) {
-          botMsg.geminiError = res.error;
-        }
-        if (state.page === 'ai') renderAiMessagesOnly();
-      }, function (err) {
-        botMsg.geminiLoading = false;
-        botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI right now.';
-        if (state.page === 'ai') renderAiMessagesOnly();
-      });
+      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, ClinicAI.buildPromptContext(q), historyBefore])
+        .then(resolveGeminiRpcResult_)
+        .then(function (answerText) {
+          botMsg.geminiLoading = false;
+          if (answerText) {
+            botMsg.geminiAnswer = answerText;
+            if (state.aiAutoSpeak) speakAiText(answerText, state.aiMessages.indexOf(botMsg));
+          }
+          if (state.page === 'ai') renderAiMessagesOnly();
+        }, function (err) {
+          botMsg.geminiLoading = false;
+          botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI right now.';
+          if (state.page === 'ai') renderAiMessagesOnly();
+        });
     }
   }
 
@@ -5644,19 +5736,17 @@ var App = (function () {
     msg.geminiLoading = true;
     msg.geminiError = '';
     renderAiMessagesOnly();
-    callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query), buildAiChatHistory(4)]).then(function (res) {
-      msg.geminiLoading = false;
-      if (res && res.ok && res.data && res.data.answer) {
-        msg.geminiAnswer = res.data.answer;
-      } else {
-        msg.geminiError = (res && res.error) ? res.error : 'Unable to get Gemini response.';
-      }
-      if (state.page === 'ai') renderAiMessagesOnly();
-    }, function (err) {
-      msg.geminiLoading = false;
-      msg.geminiError = (err && err.message) ? err.message : 'Network error calling Gemini.';
-      if (state.page === 'ai') renderAiMessagesOnly();
-    });
+    callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [msg.query, ClinicAI.buildPromptContext(msg.query), buildAiChatHistory(4)])
+      .then(resolveGeminiRpcResult_)
+      .then(function (answerText) {
+        msg.geminiLoading = false;
+        if (answerText) msg.geminiAnswer = answerText;
+        if (state.page === 'ai') renderAiMessagesOnly();
+      }, function (err) {
+        msg.geminiLoading = false;
+        msg.geminiError = (err && err.message) ? err.message : 'Network error calling Gemini.';
+        if (state.page === 'ai') renderAiMessagesOnly();
+      });
   }
 
   function toggleAiVoice() {
@@ -5931,9 +6021,9 @@ var App = (function () {
           '</div>' +
         '</div>' +
 
-        '<div class="ai-composer-card">' +
+        '<div class="ai-composer-card ai-glow-card">' +
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input" placeholder="Search or ask patient, payment, summary..." autocomplete="off" onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">' +
+            '<input id="aiQueryInput" class="input ai-glow-input" placeholder="Search or ask patient, payment, summary..." autocomplete="off" onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
             '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
@@ -6198,7 +6288,7 @@ var App = (function () {
       '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="' + UI.esc(placeholderText || 'Search ONLY Home Visit patient, phone, address, or area...') + '" oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
       '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
       '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
-      '<button type="button" class="btn btn-teal btn-sm" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask HV AI</button>' +
+      '<button type="button" class="btn btn-teal btn-sm" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask AI</button>' +
     '</div>';
   }
 
@@ -6339,16 +6429,17 @@ var App = (function () {
     }
 
     if (geminiActive) {
-      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, HomeVisitAI.buildPromptContext(q, state.hvDate || state.today), []]).then(function (res) {
-        botMsg.geminiLoading = false;
-        if (res && res.ok && res.data && res.data.answer) botMsg.geminiAnswer = res.data.answer;
-        else if (res && res.error) botMsg.geminiError = res.error;
-        if (state.page === 'hv-ai') renderHomeVisitPortal();
-      }, function (err) {
-        botMsg.geminiLoading = false;
-        botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI.';
-        if (state.page === 'hv-ai') renderHomeVisitPortal();
-      });
+      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, HomeVisitAI.buildPromptContext(q, state.hvDate || state.today), []])
+        .then(resolveGeminiRpcResult_)
+        .then(function (answerText) {
+          botMsg.geminiLoading = false;
+          if (answerText) botMsg.geminiAnswer = answerText;
+          if (state.page === 'hv-ai') renderHomeVisitPortal();
+        }, function (err) {
+          botMsg.geminiLoading = false;
+          botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI.';
+          if (state.page === 'hv-ai') renderHomeVisitPortal();
+        });
     }
   }
 
@@ -6501,6 +6592,15 @@ var App = (function () {
       updateChrome('hv-eod', 'End of Day Summary');
       main.innerHTML =
         renderHvHeroBanner_('End of Day Summary (' + UI.date(targetDate) + ')', 'Daily Home Visit route closing, absent reasons, and collection tally.', targetDate) +
+        '<div class="toolbar no-print">' +
+          '<div class="toolbar-group">' +
+            '<span class="help-text">Export or review complete Home Visit summary for ' + UI.esc(UI.date(targetDate)) + '</span>' +
+          '</div>' +
+          '<div class="toolbar-group">' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.exportHvPdfReport(\'daily\')"><i data-lucide="file-text"></i> Download Daily PDF</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> Export CSV</button>' +
+          '</div>' +
+        '</div>' +
         renderHvKpiStrip_(ov, targetDate) +
         '<div class="grid-2">' +
           '<div class="card"><div class="card-header"><h3 class="card-title">Absent / Missed Today (' + ov.missedList.length + ')</h3></div><div class="card-body">' +
@@ -6523,19 +6623,39 @@ var App = (function () {
 
     if (page === 'hv-reports') {
       updateChrome('hv-reports', 'Reports');
-      var paysR = ov.recentPayments || [];
+      var repScope = state.hvReportTab || 'daily';
+      var repBundle = buildHvReportBundle_(repScope);
+      var paysR = repBundle.transactions || [];
       main.innerHTML =
         renderHvHeroBanner_('Home Visit Reports (PDF / CSV)', 'Dedicated Home Visit financial & visit report — completely separate from Clinic.', targetDate) +
+        '<div class="tabs no-print">' +
+          '<button type="button" class="tab-btn ' + (repScope === 'daily' ? 'active' : '') + '" onclick="App.setHvReportTab(\'daily\')">Daily Report</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === '15d' ? 'active' : '') + '" onclick="App.setHvReportTab(\'15d\')">15-Day Report</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === 'monthly' ? 'active' : '') + '" onclick="App.setHvReportTab(\'monthly\')">Monthly / 30D</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === 'custom' ? 'active' : '') + '" onclick="App.setHvReportTab(\'custom\')">Custom Date Range</button>' +
+        '</div>' +
         '<div class="toolbar no-print">' +
+          '<div class="toolbar-group">' +
+            (repScope === 'custom'
+              ? '<label style="margin:0;">From:</label><input id="hvRepStart" type="date" class="input" style="width:145px;" value="' + UI.esc(repBundle.startDate) + '">' +
+                '<label style="margin:0;">To:</label><input id="hvRepEnd" type="date" class="input" style="width:145px;" value="' + UI.esc(repBundle.endDate) + '">' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="App.applyHvReportRange()">Apply</button>'
+              : '<span style="font-weight:600;color:var(--navy);">Period: ' + UI.esc(repBundle.periodLabel) + '</span>') +
+          '</div>' +
           '<div class="toolbar-group">' +
             '<button type="button" class="btn btn-teal" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> Download PDF</button>' +
             '<button type="button" class="btn btn-secondary" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> Export CSV</button>' +
             '<button type="button" class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print</button>' +
           '</div>' +
         '</div>' +
-        renderHvKpiStrip_(ov, targetDate) +
-        '<div class="card"><div class="card-header"><h3 class="card-title">Recent Payments (' + paysR.length + ')</h3></div><div class="card-body" style="padding:0;">' +
-          (paysR.length === 0 ? '<div class="empty-state">No payments recorded yet.</div>' :
+        '<div class="stat-row-box pay-stat-4" style="margin-bottom:14px;">' +
+          '<div class="stat-mini status-box-present"><div class="lbl">Period Collection</div><div class="val mono">' + UI.money(repBundle.totalCollected) + '</div></div>' +
+          '<div class="stat-mini status-box-teal"><div class="lbl">UPI / Cash</div><div class="val mono">' + UI.money(repBundle.modeTotals.UPI) + ' / ' + UI.money(repBundle.modeTotals.Cash) + '</div></div>' +
+          '<div class="stat-mini"><div class="lbl">Visits / Missed</div><div class="val">' + repBundle.visitedCount + ' Visited • ' + repBundle.missedCount + ' Absent</div></div>' +
+          '<div class="stat-mini status-box-due" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="lbl">HV Dues + Postpaid</div><div class="val mono">' + UI.money(f.totalPendingDues) + '</div></div>' +
+        '</div>' +
+        '<div class="card"><div class="card-header"><h3 class="card-title">Transactions in Period (' + paysR.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+          (paysR.length === 0 ? '<div class="empty-state">No payments recorded in ' + UI.esc(repBundle.periodLabel) + '.</div>' :
             '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Plan / Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
             paysR.map(function (py) {
               return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(py.Payment_Date)) + (py.Payment_Time ? ' <span class="help-text">' + UI.esc(py.Payment_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(py.Patient_Name) + '</strong> (' + UI.esc(py.HV_Patient_ID) + ')</td><td>' + UI.esc(py.Payment_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(py.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(py.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(py.Notes) || '—') + '</td></tr>';
@@ -6560,9 +6680,9 @@ var App = (function () {
 
       main.innerHTML =
         renderHvHeroBanner_('Home Visit AI Assistant', 'Ask by voice or text about patients, 15D/1M Advance, Postpaid dues, or Missed reasons.', targetDate) +
-        '<div class="ai-composer-card">' +
+        '<div class="ai-composer-card ai-glow-card">' +
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitHvAiForm(event)">' +
-            '<input id="hvAiInput" class="input" placeholder="Ask patient name, absent reason, 15-day/1M due, UPI/Cash..." autocomplete="off">' +
+            '<input id="hvAiInput" class="input ai-glow-input" placeholder="Ask patient name, absent reason, 15-day/1M due, UPI/Cash..." autocomplete="off">' +
             '<button type="button" id="hvAiMicBtn" class="btn btn-secondary" onclick="App.toggleHvAiVoice()" title="Speak to AI Assistant"><i data-lucide="mic"></i></button>' +
             '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
@@ -6989,27 +7109,138 @@ var App = (function () {
     });
   }
 
-  function exportHvPdfReport() {
+  function setHvReportTab(tab) {
+    state.hvReportTab = tab || 'daily';
+    renderHomeVisitPortal();
+  }
+
+  function applyHvReportRange() {
+    var s = document.getElementById('hvRepStart');
+    var e = document.getElementById('hvRepEnd');
+    if (s && s.value) state.hvReportStart = s.value;
+    if (e && e.value) state.hvReportEnd = e.value;
+    renderHomeVisitPortal();
+  }
+
+  function buildHvReportBundle_(scopeOverride) {
     var targetDate = state.hvDate || state.today;
-    var ov = HomeVisitStore.getOverview(targetDate);
+    var scope = scopeOverride || state.hvReportTab || 'daily';
     var st = HomeVisitStore.getState();
+    var ov = HomeVisitStore.getOverview(targetDate);
+    var endDate = targetDate;
+    var startDate = targetDate;
+    var periodLabel = UI.date(targetDate);
+    if (scope === '15d') {
+      startDate = addDaysISO(targetDate, -14);
+      periodLabel = UI.date(startDate) + ' to ' + UI.date(endDate) + ' (15 Days)';
+    } else if (scope === 'monthly') {
+      startDate = String(targetDate).slice(0, 7) + '-01';
+      periodLabel = UI.date(startDate) + ' to ' + UI.date(endDate) + ' (' + UI.month(String(targetDate).slice(0, 7)) + ')';
+    } else if (scope === 'custom') {
+      startDate = state.hvReportStart || addDaysISO(targetDate, -14);
+      endDate = state.hvReportEnd || targetDate;
+      if (startDate > endDate) { var tmp = startDate; startDate = endDate; endDate = tmp; }
+      periodLabel = UI.date(startDate) + ' to ' + UI.date(endDate);
+    }
+
+    var ptMap = {};
+    (st.patients || []).forEach(function (p) { ptMap[p.HV_Patient_ID] = p; });
+
+    var modeTotals = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+    var modeCounts = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+    var totalCollected = 0;
+    var transactions = (st.payments || []).filter(function (py) {
+      return py.Status !== 'Voided' && py.Payment_Date && py.Payment_Date >= startDate && py.Payment_Date <= endDate;
+    }).map(function (py) {
+      var pt = ptMap[py.HV_Patient_ID] || {};
+      var amt = Number(py.Amount || 0);
+      if (py.Payment_Type !== 'Refund') {
+        totalCollected += amt;
+        var m = modeTotals.hasOwnProperty(py.Payment_Mode) ? py.Payment_Mode : 'Other';
+        modeTotals[m] += amt;
+        modeCounts[m] += 1;
+      }
+      return {
+        Transaction_Date: py.Payment_Date,
+        Transaction_Time: py.Payment_Time || '',
+        Payment_Date: py.Payment_Date,
+        Payment_Time: py.Payment_Time || '',
+        HV_Payment_ID: py.HV_Payment_ID,
+        Transaction_ID: py.HV_Payment_ID,
+        HV_Patient_ID: py.HV_Patient_ID,
+        Patient_ID: py.HV_Patient_ID,
+        Patient_Name: pt.Patient_Name || py.HV_Patient_ID,
+        Payment_Type: py.Payment_Type,
+        Transaction_Type: py.Payment_Type,
+        Payment_Mode: py.Payment_Mode || 'Cash',
+        Amount: amt,
+        Notes: py.Notes || ''
+      };
+    }).sort(function (a, b) {
+      if (a.Payment_Date !== b.Payment_Date) return a.Payment_Date > b.Payment_Date ? -1 : 1;
+      return String(a.HV_Payment_ID) > String(b.HV_Payment_ID) ? -1 : 1;
+    });
+
+    var visitedCount = 0;
+    var missedCount = 0;
+    var visits = (st.logs || []).filter(function (l) {
+      return l.Visit_Date && l.Visit_Date >= startDate && l.Visit_Date <= endDate;
+    }).sort(function (a, b) {
+      if (a.Visit_Date !== b.Visit_Date) return a.Visit_Date > b.Visit_Date ? -1 : 1;
+      return String(a.HV_Visit_ID) > String(b.HV_Visit_ID) ? -1 : 1;
+    }).map(function (l) {
+      if (l.Visit_Status === 'Visited') visitedCount++;
+      else if (String(l.Visit_Status || '').indexOf('Missed') !== -1) missedCount++;
+      var pt = ptMap[l.HV_Patient_ID] || {};
+      return {
+        Visit_Date: l.Visit_Date,
+        Arrival_Time: l.Visit_Time || '',
+        Patient_Name: pt.Patient_Name || l.HV_Patient_ID,
+        Patient_ID: l.HV_Patient_ID,
+        Phone_Number: pt.Phone_Number || '-',
+        Visit_Type: l.Plan_Type || '',
+        Attendance_Status: l.Visit_Status,
+        Payment_Badge: l.Missed_Reason || l.Payment_Status || ''
+      };
+    });
+
+    return {
+      scope: scope,
+      startDate: startDate,
+      endDate: endDate,
+      periodLabel: periodLabel,
+      overview: ov,
+      modeTotals: modeTotals,
+      modeCounts: modeCounts,
+      totalCollected: totalCollected,
+      visitedCount: visitedCount,
+      missedCount: missedCount,
+      visits: visits,
+      transactions: transactions
+    };
+  }
+
+  function exportHvPdfReport(scopeOverride) {
+    var targetDate = state.hvDate || state.today;
+    var b = buildHvReportBundle_(scopeOverride);
+    var ov = b.overview;
     var c = ov.counts, f = ov.financials;
     var modes = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
-      return { mode: m, txCount: '', amount: f.modeMonth[m] || 0 };
+      return { mode: m, txCount: b.modeCounts[m] || 0, amount: b.modeTotals[m] || 0 };
     });
     var model = {
       clinicName: (state.settings.clinic_name || 'VINDHY PHYSIOTHERAPY') + ' — HOME VISIT PORTAL',
       clinicTagline: 'ISOLATED HOME VISIT REPORT (SEPARATE FROM CLINIC)',
-      title: 'HOME VISIT MONTHLY & DAILY REPORT',
-      periodLabel: UI.date(targetDate) + ' (Month: ' + UI.month(ov.month) + ')',
+      title: 'HOME VISIT ' + (b.scope === 'daily' ? 'DAILY' : (b.scope === '15d' ? '15-DAY' : (b.scope === 'monthly' ? 'MONTHLY' : 'DATE-RANGE'))) + ' REPORT',
+      periodLabel: b.periodLabel,
       defaultDate: targetDate,
-      totalCollected: f.monthCollected || 0,
-      totalModeTx: (ov.recentPayments || []).length,
+      totalCollected: b.totalCollected || 0,
+      totalModeTx: b.transactions.length,
       modes: modes,
       kpis: [
-        { label: 'MONTH COLLECTION', value: 'Rs. ' + Number(f.monthCollected || 0).toLocaleString('en-IN'), sub: 'Today (' + UI.date(targetDate) + '): Rs. ' + Number(f.todayCollected || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
-        { label: 'TODAY HOME VISITS', value: c.visitedToday + ' / ' + c.activePatients + ' Visited', sub: 'Pt Refused: ' + c.missedPatientToday + ' | Dr Missed: ' + c.missedDoctorToday + ' | Pending: ' + c.pendingToday, accent: [0.078, 0.169, 0.271] },
-        { label: 'HV PENDING / POSTPAID', value: 'Rs. ' + Number(f.totalPendingDues || 0).toLocaleString('en-IN'), sub: 'Postpaid Month-End: Rs. ' + Number(f.postpaidAccruedDues || 0).toLocaleString('en-IN') + ' | Unpaid Pts: ' + ov.unpaidList.length, accent: [0.80, 0.16, 0.16] },
+        { label: 'PERIOD COLLECTION', value: 'Rs. ' + Number(b.totalCollected || 0).toLocaleString('en-IN'), sub: 'Month Collection: Rs. ' + Number(f.monthCollected || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'HOME VISITS IN PERIOD', value: b.visitedCount + ' Visited • ' + b.missedCount + ' Absent', sub: 'Today (' + UI.date(targetDate) + '): ' + c.visitedToday + ' Visited | ' + c.pendingToday + ' Pending', accent: [0.078, 0.169, 0.271] },
+        { label: 'HV PENDING / POSTPAID', value: 'Rs. ' + Number(f.totalPendingDues || 0).toLocaleString('en-IN'), sub: 'Postpaid Due: Rs. ' + Number(f.postpaidAccruedDues || 0).toLocaleString('en-IN') + ' | Unpaid Pts: ' + ov.unpaidList.length, accent: [0.80, 0.16, 0.16] },
         { label: 'HOME VISIT PATIENTS', value: c.activePatients + ' Active', sub: 'Total Registered: ' + c.totalPatients, accent: [0.10, 0.52, 0.34] }
       ],
       duesRows: ov.unpaidList.map(function (u) {
@@ -7023,33 +7254,11 @@ var App = (function () {
           Remaining_Due: u.Pending_Due
         };
       }),
-      visits: st.logs.slice(-150).reverse().map(function (l) {
-        var pt = st.patients.filter(function (p) { return p.HV_Patient_ID === l.HV_Patient_ID; })[0] || {};
-        return {
-          Visit_Date: l.Visit_Date,
-          Arrival_Time: l.Visit_Time || '',
-          Patient_Name: pt.Patient_Name || l.HV_Patient_ID,
-          Patient_ID: l.HV_Patient_ID,
-          Visit_Type: l.Plan_Type || '',
-          Attendance_Status: l.Visit_Status,
-          Payment_Badge: l.Missed_Reason || l.Payment_Status || ''
-        };
-      }),
-      transactions: (ov.recentPayments || []).map(function (py) {
-        return {
-          Transaction_Date: py.Payment_Date,
-          Transaction_Time: py.Payment_Time || '',
-          Transaction_ID: py.HV_Payment_ID,
-          Patient_Name: py.Patient_Name || py.HV_Patient_ID,
-          Patient_ID: py.HV_Patient_ID,
-          Transaction_Type: py.Payment_Type,
-          Payment_Mode: py.Payment_Mode,
-          Amount: py.Amount,
-          Notes: py.Notes || ''
-        };
-      })
+      visits: b.visits,
+      transactions: b.transactions
     };
-    var out = PDFReport.downloadClinicPdf('Vindhy_Home_Visit_Report_' + targetDate + '.pdf', model);
+    var fileTag = b.startDate === b.endDate ? b.startDate : (b.startDate + '_to_' + b.endDate);
+    var out = PDFReport.downloadClinicPdf('Vindhy_Home_Visit_Report_' + fileTag + '.pdf', model);
     toast('✓ Downloaded Home Visit PDF (' + out.pageCount + ' pages)', 'success');
   }
 
@@ -7230,6 +7439,8 @@ var App = (function () {
     submitHvPayment: submitHvPayment,
     openHvPatientProfileModal: openHvPatientProfileModal,
     openHvDeleteConfirmModal: openHvDeleteConfirmModal,
+    setHvReportTab: setHvReportTab,
+    applyHvReportRange: applyHvReportRange,
     exportHvPdfReport: exportHvPdfReport,
     exportHvCsvReport: exportHvCsvReport
   };

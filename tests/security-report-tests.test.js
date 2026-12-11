@@ -1276,3 +1276,49 @@ test('Home Visit compulsory phone, duplicate block, English absent flow, instant
   assert.equal(jsSrc.includes('nahi ja'), false);
   assert.match(jsSrc, /openHvDeleteConfirmModal/);
 });
+
+test('Gemini UrlFetchApp external_request permission fallback relay, continuous voice capture, AI blinking border & Home Visit PDF filters', () => {
+  const env = createGasTestEnv();
+  env.apiSaveSettings({ gemini_api_key: 'AIzaTestRelayKey999' });
+
+  // Simulate Apps Script missing script.external_request permission on UrlFetchApp.fetch
+  env.UrlFetchApp = {
+    fetch() {
+      throw new Error('You do not have permission to call UrlFetchApp.fetch. Required permissions: https://www.googleapis.com/auth/script.external_request');
+    }
+  };
+  const relayRes = env.apiAskGeminiAi('Today summary', { clinic: 'Vindhy' }, []);
+  assert.equal(relayRes.ok, true);
+  assert.equal(relayRes.data.configured, true);
+  assert.equal(relayRes.data.clientRelay, true);
+  assert.match(relayRes.data.modelUrl, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent\?key=AIzaTestRelayKey999/);
+  assert.ok(Array.isArray(relayRes.data.requestBody.contents));
+
+  // Verify normal server-side UrlFetchApp execution never includes modelUrl
+  env.UrlFetchApp = {
+    fetch() {
+      return {
+        getResponseCode: () => 200,
+        getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Clinic collection today is Rs. 1200.' }] } }] })
+      };
+    }
+  };
+  const directRes = env.apiAskGeminiAi('Today summary', { clinic: 'Vindhy' }, []);
+  assert.equal(directRes.ok, true);
+  assert.equal(directRes.data.answer, 'Clinic collection today is Rs. 1200.');
+  assert.equal(directRes.data.modelUrl, undefined);
+
+  // Verify AI blinking border light styles & classes in both Clinic AI & Home Visit AI, continuous voice, and HV EOD/Reports PDF
+  const stylesHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  assert.match(stylesHtml, /@keyframes aiBorderBlink/);
+  assert.match(stylesHtml, /\.ai-glow-card/);
+  assert.match(stylesHtml, /\.ai-glow-input/);
+
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.match(jsSrc, /rec\.continuous\s*=\s*true/);
+  assert.match(jsSrc, /resolveGeminiRpcResult_/);
+  assert.match(jsSrc, /id="aiQueryInput"\s+class="input ai-glow-input"/);
+  assert.match(jsSrc, /id="hvAiInput"\s+class="input ai-glow-input"/);
+  assert.match(jsSrc, /exportHvPdfReport\([^)]*daily/);
+  assert.match(jsSrc, /function buildHvReportBundle_/);
+});
