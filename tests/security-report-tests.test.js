@@ -1134,3 +1134,145 @@ test('Home Visit 15-Day Advance & 15-Day Postpaid plans plus full isolated sideb
   assert.match(jsSrc, /hv-patients/);
   assert.match(jsSrc, /hv-payments/);
 });
+
+test('Home Visit compulsory phone, duplicate block, English absent flow, instant optimistic delete, scroll-locked centered modals & clean labels', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+
+  // 1. Compulsory phone validation
+  const missingPhoneRes = env.apiRegisterHvPatient({
+    patientName: 'Test NoPhone',
+    phoneNumber: '',
+    address: '12 Civil Lines',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300
+  });
+  assert.equal(missingPhoneRes.ok, false);
+  assert.match(missingPhoneRes.error, /Phone number is compulsory/i);
+
+  // 2. Register valid Home Visit patient (marked Visited today)
+  const validRes = env.apiRegisterHvPatient({
+    patientName: 'Sunita Devi',
+    phoneNumber: '9876501122',
+    address: '45 Civil Lines, Mirzapur',
+    primaryReason: 'Knee OA',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 350,
+    markVisitedToday: true,
+    paymentMode: 'Cash',
+    amountPaidNow: 350
+  });
+  assert.equal(validRes.ok, true);
+  const hvId = validRes.data.patient.HV_Patient_ID;
+
+  // 3. Duplicate phone check & duplicate name+address check
+  const dupPhoneRes = env.apiRegisterHvPatient({
+    patientName: 'Another Name',
+    phoneNumber: '+91 98765 01122',
+    address: 'Somewhere Else',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300
+  });
+  assert.equal(dupPhoneRes.ok, false);
+  assert.match(dupPhoneRes.error, /Duplicate Home Visit patient/i);
+
+  const dupNameAddrRes = env.apiRegisterHvPatient({
+    patientName: 'Sunita Devi',
+    phoneNumber: '9988776655',
+    address: '45 Civil Lines, Mirzapur',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300
+  });
+  assert.equal(dupNameAddrRes.ok, false);
+  assert.match(dupNameAddrRes.error, /Duplicate Home Visit patient/i);
+
+  // 4. First Visited mark succeeds; repeat same-day Visited mark is prevented
+  const firstVisitRes = env.apiMarkHvVisit({
+    hvPatientId: hvId,
+    visitDate: today,
+    visitStatus: 'Visited',
+    paymentAction: 'paid',
+    paymentMode: 'Cash',
+    amountPaidNow: 350
+  });
+  assert.equal(firstVisitRes.ok, true);
+  assert.equal(Boolean(firstVisitRes.data.duplicatePrevented), false);
+
+  const dupVisitRes = env.apiMarkHvVisit({
+    hvPatientId: hvId,
+    visitDate: today,
+    visitStatus: 'Visited',
+    paymentAction: 'due'
+  });
+  assert.equal(dupVisitRes.ok, true);
+  assert.equal(dupVisitRes.data.duplicatePrevented, true);
+
+  // 5. Optional absent reason defaults cleanly to English
+  const pat2Res = env.apiRegisterHvPatient({
+    patientName: 'Kiran Verma',
+    phoneNumber: '9112233445',
+    address: '78 Station Road',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300
+  });
+  assert.equal(pat2Res.ok, true);
+  const absPatRes = env.apiMarkHvVisit({
+    hvPatientId: pat2Res.data.patient.HV_Patient_ID,
+    visitDate: today,
+    visitStatus: 'Missed - Patient Refused',
+    missedReason: ''
+  });
+  assert.equal(absPatRes.ok, true);
+  assert.equal(absPatRes.data.visit.Missed_Reason, 'Patient absent / unavailable today');
+
+  const pat3Res = env.apiRegisterHvPatient({
+    patientName: 'Mahesh Tiwari',
+    phoneNumber: '9223344556',
+    address: '10 Pakka Ghat',
+    planType: 'Per-Day',
+    billingBasis: 'Per-Visit',
+    agreedFee: 300
+  });
+  assert.equal(pat3Res.ok, true);
+  const absDocRes = env.apiMarkHvVisit({
+    hvPatientId: pat3Res.data.patient.HV_Patient_ID,
+    visitDate: today,
+    visitStatus: 'Missed - Doctor Unavailable',
+    missedReason: ''
+  });
+  assert.equal(absDocRes.ok, true);
+  assert.equal(absDocRes.data.visit.Missed_Reason, 'Doctor unavailable today');
+
+  // 6. Client HomeVisitStore duplicate check & instant optimistic delete
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  assert.ok(compCtx.HomeVisitStore.checkDuplicateHvPatient('9876501122', 'Other', 'X').length > 0);
+  assert.equal(compCtx.HomeVisitStore.applyOptimisticDeletePatient(hvId), true);
+  const hvStateAfterDel = compCtx.Store.getSnapshot().homeVisit;
+  assert.equal(hvStateAfterDel.patients.some((p) => p.HV_Patient_ID === hvId), false);
+  assert.equal(hvStateAfterDel.logs.some((l) => l.HV_Patient_ID === hvId), false);
+  assert.equal(hvStateAfterDel.payments.some((py) => py.HV_Patient_ID === hvId), false);
+
+  // 7. UI checks: no HV prefixes in nav, centered scroll-locked modal CSS, English-only JS strings
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+  assert.equal(indexHtml.includes('<span>HV '), false);
+  const stylesHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  assert.match(stylesHtml, /html\.modal-open,\s*body\.modal-open/);
+  assert.match(stylesHtml, /overscroll-behavior:\s*contain/);
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.equal(jsSrc.includes('mana kiya'), false);
+  assert.equal(jsSrc.includes('nahi ja'), false);
+  assert.match(jsSrc, /openHvDeleteConfirmModal/);
+});

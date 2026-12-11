@@ -151,6 +151,25 @@ var HomeVisitService = (function () {
     };
   }
 
+  function assertNoDuplicateHvPatient_(name, phone, address, excludeHvId) {
+    var list = getPatients_();
+    var targetPhone = Validation.normalizePhoneDigits(phone);
+    var targetName = String(name || '').trim().toLowerCase();
+    var targetAddr = String(address || '').trim().toLowerCase();
+    for (var i = 0; i < list.length; i++) {
+      var pt = list[i];
+      if (excludeHvId && pt.HV_Patient_ID === excludeHvId) continue;
+      if (targetPhone && Validation.normalizePhoneDigits(pt.Phone_Number) === targetPhone) {
+        throw new Error('Duplicate Home Visit patient: Phone number "' + phone + '" is already registered to ' + pt.Patient_Name + ' (' + pt.HV_Patient_ID + ').');
+      }
+      if (targetName && targetAddr &&
+          String(pt.Patient_Name || '').trim().toLowerCase() === targetName &&
+          String(pt.Address || '').trim().toLowerCase() === targetAddr) {
+        throw new Error('Duplicate Home Visit patient: "' + pt.Patient_Name + '" at the same address is already registered (' + pt.HV_Patient_ID + ').');
+      }
+    }
+  }
+
   function registerPatient(payload) {
     return Database.withLock(function () {
       var ctx = Security.requirePermission('patient.write');
@@ -160,9 +179,11 @@ var HomeVisitService = (function () {
       var name = Validation.cleanText(p.patientName, 120);
       if (!name) throw new Error('Home Visit patient name is required.');
       var phone = Validation.validatePhoneOptional(p.phoneNumber, 'Phone Number');
+      if (!phone) throw new Error('Phone number is compulsory for Home Visit patient.');
       var altPhone = Validation.validatePhoneOptional(p.alternatePhone, 'Alternate Phone');
       var address = Validation.cleanText(p.address, 250);
-      if (!address) throw new Error('Home address / area is required for home visit.');
+      if (!address) throw new Error('Home address / area is compulsory for home visit.');
+      assertNoDuplicateHvPatient_(name, phone, address, '');
 
       var planType = Validation.assertEnum(
         p.planType || 'Per-Day',
@@ -275,11 +296,25 @@ var HomeVisitService = (function () {
         if (!nm) throw new Error('Patient name cannot be empty.');
         patch.Patient_Name = nm;
       }
-      if (p.phoneNumber !== undefined) patch.Phone_Number = Validation.validatePhoneOptional(p.phoneNumber, 'Phone Number');
+      if (p.phoneNumber !== undefined) {
+        var ph = Validation.validatePhoneOptional(p.phoneNumber, 'Phone Number');
+        if (!ph) throw new Error('Phone number cannot be empty.');
+        patch.Phone_Number = ph;
+      }
       if (p.alternatePhone !== undefined) patch.Alternate_Phone = Validation.validatePhoneOptional(p.alternatePhone, 'Alternate Phone');
       if (p.age !== undefined) patch.Age = Validation.cleanText(p.age, 12);
       if (p.gender !== undefined) patch.Gender = Validation.cleanText(p.gender, 20);
-      if (p.address !== undefined) patch.Address = Validation.cleanText(p.address, 250);
+      if (p.address !== undefined) {
+        var addr = Validation.cleanText(p.address, 250);
+        if (!addr) throw new Error('Home address cannot be empty.');
+        patch.Address = addr;
+      }
+      assertNoDuplicateHvPatient_(
+        patch.Patient_Name !== undefined ? patch.Patient_Name : existing.Patient_Name,
+        patch.Phone_Number !== undefined ? patch.Phone_Number : existing.Phone_Number,
+        patch.Address !== undefined ? patch.Address : existing.Address,
+        hvPatientId
+      );
       if (p.landmarkOrMap !== undefined) patch.Landmark_Or_Map = Validation.cleanText(p.landmarkOrMap, 250);
       if (p.preferredTimeSlot !== undefined) patch.Preferred_Time_Slot = Validation.cleanText(p.preferredTimeSlot, 60);
       if (p.primaryReason !== undefined) patch.Primary_Reason = Validation.cleanText(p.primaryReason, 200);
@@ -354,14 +389,24 @@ var HomeVisitService = (function () {
         }
       }
 
+      if (existingLog && existingLog.Visit_Status === 'Visited' && visitStatus === 'Visited' && !p.hvVisitId && !p.allowOverwriteVisit) {
+        return {
+          duplicatePrevented: true,
+          visit: existingLog,
+          payment: null,
+          patient: pt,
+          message: pt.Patient_Name + ' is already marked Visited on ' + visitDate + '.'
+        };
+      }
+
       var missedBy = '';
       var missedReason = '';
       if (visitStatus === 'Missed - Patient Refused') {
         missedBy = 'Patient';
-        missedReason = Validation.cleanText(p.missedReason, 220) || 'Patient refused / not available today';
+        missedReason = Validation.cleanText(p.missedReason, 220) || 'Patient absent / unavailable today';
       } else if (visitStatus === 'Missed - Doctor Unavailable') {
         missedBy = 'Doctor';
-        missedReason = Validation.cleanText(p.missedReason, 220) || 'Doctor could not visit today';
+        missedReason = Validation.cleanText(p.missedReason, 220) || 'Doctor unavailable today';
       }
 
       var sessionFee = 0;

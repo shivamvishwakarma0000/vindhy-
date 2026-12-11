@@ -2600,6 +2600,104 @@ var HomeVisitStore = (function () {
     };
   }
 
+  function checkDuplicateHvPatient(phone, name, address, excludeHvId) {
+    var st = getState();
+    var targetPhone = normPhone(phone);
+    var targetName = String(name || '').trim().toLowerCase();
+    var targetAddr = String(address || '').trim().toLowerCase();
+    var matches = [];
+    for (var i = 0; i < st.patients.length; i++) {
+      var pt = st.patients[i];
+      if (excludeHvId && pt.HV_Patient_ID === excludeHvId) continue;
+      var phoneHit = targetPhone && targetPhone.length >= 7 && normPhone(pt.Phone_Number) === targetPhone;
+      var nameAddrHit = targetName && targetAddr &&
+        String(pt.Patient_Name || '').trim().toLowerCase() === targetName &&
+        String(pt.Address || '').trim().toLowerCase() === targetAddr;
+      if (phoneHit || nameAddrHit) matches.push(pt);
+    }
+    return matches;
+  }
+
+  function applyOptimisticDeletePatient(hvPatientId) {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : _fallbackData;
+    if (!hv || !hvPatientId) return false;
+    if (Array.isArray(hv.patients)) {
+      hv.patients = hv.patients.filter(function (p) { return p.HV_Patient_ID !== hvPatientId; });
+    }
+    if (Array.isArray(hv.logs)) {
+      hv.logs = hv.logs.filter(function (l) { return l.HV_Patient_ID !== hvPatientId; });
+    }
+    if (Array.isArray(hv.payments)) {
+      hv.payments = hv.payments.filter(function (py) { return py.HV_Patient_ID !== hvPatientId; });
+    }
+    return true;
+  }
+
+  function applyOptimisticMarkVisit(payload) {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : _fallbackData;
+    if (!hv || !payload || !payload.hvPatientId) return null;
+    var pt = null;
+    for (var i = 0; i < (hv.patients || []).length; i++) {
+      if (hv.patients[i].HV_Patient_ID === payload.hvPatientId) { pt = hv.patients[i]; break; }
+    }
+    if (!pt) return null;
+    var vDate = payload.visitDate || getState().today;
+    var vStatus = payload.visitStatus || 'Visited';
+    var existing = null;
+    for (var j = 0; j < (hv.logs || []).length; j++) {
+      if (hv.logs[j].HV_Patient_ID === pt.HV_Patient_ID && hv.logs[j].Visit_Date === vDate) {
+        existing = hv.logs[j];
+        break;
+      }
+    }
+    var missedBy = vStatus === 'Missed - Patient Refused' ? 'Patient' : (vStatus === 'Missed - Doctor Unavailable' ? 'Doctor' : '');
+    var missedReason = vStatus === 'Missed - Patient Refused'
+      ? (payload.missedReason || 'Patient absent / unavailable today')
+      : (vStatus === 'Missed - Doctor Unavailable' ? (payload.missedReason || 'Doctor unavailable today') : '');
+    var isPaidPerDay = vStatus === 'Visited' && pt.Plan_Type === 'Per-Day' && payload.paymentAction === 'paid';
+    var feeAmt = vStatus === 'Visited' && pt.Plan_Type === 'Per-Day' ? Number(pt.Agreed_Fee || 0) : 0;
+    var paidAmt = isPaidPerDay ? Number(payload.paymentAmount !== undefined ? payload.paymentAmount : feeAmt) : 0;
+    var pStatus = vStatus === 'Visited'
+      ? (isAdvancePlan(pt.Plan_Type) ? 'Paid (Advance)' : (isPostpaidPlan(pt.Plan_Type) ? 'Postpaid' : (isPaidPerDay ? 'Paid' : 'Due')))
+      : 'No Charge';
+
+    var nowD = new Date();
+    var vTime = String(nowD.getHours()).padStart(2, '0') + ':' + String(nowD.getMinutes()).padStart(2, '0') + ':' + String(nowD.getSeconds()).padStart(2, '0');
+    if (existing) {
+      existing.Visit_Status = vStatus;
+      existing.Visit_Time = existing.Visit_Time || vTime;
+      existing.Missed_By = missedBy;
+      existing.Missed_Reason = missedReason;
+      existing.Payment_Status = pStatus;
+      existing.Treatment_Notes = payload.treatmentNotes || existing.Treatment_Notes || '';
+    } else {
+      hv.logs.push({
+        HV_Visit_ID: 'HVV_TMP_' + Date.now(),
+        HV_Patient_ID: pt.HV_Patient_ID,
+        Visit_Date: vDate,
+        Visit_Time: vTime,
+        Visit_Status: vStatus,
+        Missed_By: missedBy,
+        Missed_Reason: missedReason,
+        Plan_Type: pt.Plan_Type,
+        Session_Fee: feeAmt,
+        Payment_Status: pStatus,
+        Paid_Amount: paidAmt,
+        Treatment_Notes: payload.treatmentNotes || ''
+      });
+    }
+    if (vStatus === 'Visited' && (!existing || existing.Visit_Status !== 'Visited')) {
+      pt.Total_Visits = Number(pt.Total_Visits || 0) + 1;
+      if (pt.Plan_Type === 'Per-Day') {
+        pt.Total_Paid = fromP(toP(pt.Total_Paid) + toP(paidAmt));
+        pt.Pending_Due = Math.max(0, fromP(toP(pt.Pending_Due) + toP(feeAmt) - toP(paidAmt)));
+      }
+    }
+    return pt;
+  }
+
   return {
     setFallbackData: setFallbackData,
     getState: getState,
@@ -2607,6 +2705,9 @@ var HomeVisitStore = (function () {
     isPostpaidPlan: isPostpaidPlan,
     getCycleStatus: getCycleStatus,
     searchPatients: searchPatients,
+    checkDuplicateHvPatient: checkDuplicateHvPatient,
+    applyOptimisticDeletePatient: applyOptimisticDeletePatient,
+    applyOptimisticMarkVisit: applyOptimisticMarkVisit,
     getOverview: getOverview,
     getPaymentsOverview: getPaymentsOverview,
     getPatientProfile: getPatientProfile
