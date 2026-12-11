@@ -143,6 +143,8 @@ var ReportsService = (function () {
       existingPatientsToday: board.summary.existingPatientsPresent,
       totalScheduledToday: board.summary.totalScheduled,
       presentToday: board.summary.present,
+      uniquePatientsPresentToday: board.summary.uniquePatientsPresent || board.summary.present,
+      extraSameDayToday: board.summary.extraSameDayCount || 0,
       absentToday: board.summary.absent,
       pendingAttendance: board.summary.pending,
       walkInsToday: board.summary.walkIns,
@@ -271,6 +273,8 @@ var ReportsService = (function () {
       counts: {
         totalScheduled: board.summary.totalScheduled,
         present: board.summary.present,
+        uniquePatientsPresent: board.summary.uniquePatientsPresent || board.summary.present,
+        extraSameDayVisits: board.summary.extraSameDayCount || 0,
         absent: board.summary.absent,
         pending: board.summary.pending,
         walkIns: board.summary.walkIns,

@@ -264,6 +264,15 @@ var PackagesService = (function () {
     }
 
     // Also count Present attendance visits already inside [Start_Date .. Expiry_Date]
+    var billedSeparatelyAttIds = {};
+    for (var bc = 0; bc < charges.length; bc++) {
+      var bCh = charges[bc];
+      if (!bCh || bCh.Charge_Status === 'Cancelled' || !bCh.Related_Attendance_ID) continue;
+      var bDesc = String(bCh.Description || '');
+      if (bDesc.indexOf('[Covered by Package') === -1 && bDesc.indexOf('[Due covered by Package') === -1) {
+        billedSeparatelyAttIds[bCh.Related_Attendance_ID] = true;
+      }
+    }
     var atts = preloadedAttendance || Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
     var presentDateSet = {};
     var presentCount = 0;
@@ -271,7 +280,11 @@ var PackagesService = (function () {
       var att = atts[a];
       if (att.Patient_ID !== pid || att.Attendance_Status !== 'Present') continue;
       if (!att.Visit_Date || att.Visit_Date < startDate || (expDate && att.Visit_Date > expDate)) continue;
-      if (allowMultiple) {
+      var isExtraSameDay = String(att.Session_Notes || '').indexOf('[2nd Visit Same Day') !== -1;
+      if (isExtraSameDay && billedSeparatelyAttIds[att.Attendance_ID]) {
+        continue;
+      }
+      if (allowMultiple || isExtraSameDay) {
         presentCount++;
       } else if (!presentDateSet[att.Visit_Date]) {
         presentDateSet[att.Visit_Date] = true;

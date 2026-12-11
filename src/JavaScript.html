@@ -1874,7 +1874,7 @@ var App = (function () {
 
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       '<div class="kpi-grid">' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
           '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
@@ -1963,7 +1963,12 @@ var App = (function () {
     var body =
       '<div class="alert alert-success"><strong>' + UI.esc(patientName) + '</strong> is already marked <strong>PRESENT</strong> today' +
       (timeStr ? ' at <span class="mono">' + UI.esc(timeStr) + '</span>' : '') + '.</div>' +
-      '<div class="help-text">To view receipt, follow-up, or correct this visit, open the Patient Profile or Daily Attendance.</div>';
+      '<div class="help-text">To view receipt, follow-up, or correct this visit, open the Patient Profile or Daily Attendance.</div>' +
+      '<div style="margin-top:14px;padding:10px 12px;background:#FFFBEB;border:1px solid #FCD34D;border-left:4px solid #D97706;border-radius:8px;">' +
+        '<div style="font-size:12.5px;font-weight:700;color:#92400E;">Rare Case (~1 in 50): Patient visiting TWICE today?</div>' +
+        '<div style="font-size:12px;color:#78350F;margin:3px 0 8px;">Use only when this patient genuinely came again for a separate 2nd session on the same day (requires confirmation + reason).</div>' +
+        '<button type="button" class="btn btn-warning-outline btn-sm" onclick="App.closeModal();App.openPresentModal(\'' + UI.esc(patientId) + '\', \'\', \'\', \'' + UI.esc(state.today) + '\', true, true)">Unlock 2nd Visit Today (Critical)</button>' +
+      '</div>';
     var footer =
       '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
       '<button type="button" class="btn btn-teal" onclick="App.closeModal();App.openProfile(\'' + UI.esc(patientId) + '\')">Open Profile</button>';
@@ -2582,7 +2587,7 @@ var App = (function () {
                 '<td class="mono">' + (isDueRow ? '<span class="due-date-tag-solid" title="Payment not done on this date">' + UI.esc(UI.date(a.Visit_Date)) + '</span>' : UI.esc(UI.date(a.Visit_Date))) + '</td>' +
                 '<td>' + UI.statusBadge(a.Attendance_Status) + (a.Corrected_By ? '<div class="help-text">Corrected: ' + UI.esc(a.Correction_Reason) + '</div>' : '') + '</td>' +
                 '<td>' + payCell + '</td>' +
-                '<td>' + (a.Visit_Type ? UI.statusBadge(a.Visit_Type) : '—') + '</td>' +
+                '<td>' + (a.Visit_Type ? UI.statusBadge(a.Visit_Type) : '—') + (String(a.Session_Notes || '').indexOf('[2nd Visit Same Day') !== -1 ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit</span>' : '') + '</td>' +
                 '<td class="mono">' + (a.Session_Number || '—') + '</td>' +
                 '<td class="mono">' + UI.esc(a.Arrival_Time || '—') + '</td>' +
                 '<td>' + UI.esc(UI.dateText(a.Session_Notes) || '—') + '</td>' +
@@ -3075,7 +3080,7 @@ var App = (function () {
               '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
               '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.phoneLink(r.Phone_Number) : '') + ' • ' + sourceLabel + '</div>' +
             '</td>' +
-            '<td>' + UI.statusBadge(r.Visit_Type) + (r.Session_Number ? '<div class="help-text">Session #' + r.Session_Number + '</div>' : '') + '</td>' +
+            '<td>' + UI.statusBadge(r.Visit_Type) + (r.Is_Extra_Same_Day ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit Today</span>' : '') + (r.Session_Number ? '<div class="help-text">Session #' + r.Session_Number + '</div>' : '') + '</td>' +
             '<td><div>' + UI.packageMeta(r).feeHtml + '</div>' +
               '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
@@ -3110,7 +3115,7 @@ var App = (function () {
           var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : 'Scheduled';
           return '<div class="mobile-card ' + boxCls + flashCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
-              '<div style="min-width:0;"><strong class="pt-card-name" style="cursor:pointer;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) +
+              '<div style="min-width:0;"><strong class="pt-card-name" style="cursor:pointer;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) + (r.Is_Extra_Same_Day ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit</span>' : '') +
               '<div class="help-text">' + UI.esc(r.Patient_ID) + ' • ' + (r.Phone_Number ? UI.phoneLink(r.Phone_Number) : 'No phone') + ' • ' + sourceLabelM + '</div></div>' +
               UI.statusBadge(r.Attendance_Status) +
             '</div>' +
@@ -3165,7 +3170,7 @@ var App = (function () {
 
       '<div class="card">' +
         '<div class="card-header"><h2 class="card-title">Patients for ' + UI.esc(UI.date(board.date)) + '</h2>' +
-          '<span class="help-text">New Attending: ' + s.newPatientsPresent + ' • Existing Attending: ' + s.existingPatientsPresent + '</span>' +
+          '<span class="help-text">New Attending: ' + s.newPatientsPresent + ' • Existing Attending: ' + s.existingPatientsPresent + (s.extraSameDayCount > 0 ? (' • <strong style="color:#B45309;">+' + s.extraSameDayCount + ' extra 2nd visit</strong>') : '') + '</span>' +
         '</div>' +
         '<div class="card-body" style="padding:0;">' + contentHtml + '</div>' +
       '</div>' +
@@ -3182,13 +3187,14 @@ var App = (function () {
     UI.refreshIcons();
   }
 
-  function openPresentModal(patientId, appointmentId, attendanceId, visitDate, isWalkIn) {
+  function openPresentModal(patientId, appointmentId, attendanceId, visitDate, isWalkIn, openAsExtraSameDay) {
     var targetDate = visitDate || state.today;
     var localPrev = Store.getAttendanceBillingPreview(patientId, targetDate);
     var pPromise = localPrev ? Promise.resolve(localPrev) : callApi('apiGetAttendanceBillingPreview', patientId, targetDate);
     pPromise.then(function (prev) {
       var pt = prev.patient;
       var idempKey = UI.generateIdempotencyKey('ATT_PAY');
+      var clinicSessionFee = Number(state.settings.default_session_fee || 200);
       var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
         return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
       }).join('');
@@ -3219,18 +3225,48 @@ var App = (function () {
 
       var defaultPayNow = prev.advanceShortfall > 0 ? prev.advanceShortfall : (prev.advanceWillCover > 0 ? 0 : (prev.monthlyStatus ? prev.monthlyStatus.remainingDue : prev.estimatedTodayCharge));
       var defaultChoice = defaultPayNow > 0 ? 'yes' : 'covered';
-      var duePreviewAmt = defaultPayNow > 0 ? defaultPayNow : (Number(prev.estimatedTodayCharge || 0) || Number(pt.Agreed_Fee || 0));
+      var duePreviewAmt = defaultPayNow > 0 ? defaultPayNow : (Number(prev.estimatedTodayCharge || 0) || (prev.activePackage ? clinicSessionFee : Number(pt.Agreed_Fee || clinicSessionFee)));
 
       var body =
         billingBox +
         '<input type="hidden" id="presIdempKey" value="' + UI.esc(idempKey) + '">' +
         '<input type="hidden" id="presEstChargeAmt" value="' + UI.esc(duePreviewAmt) + '">' +
+        '<input type="hidden" id="presBasePayAmt" value="' + UI.esc(defaultPayNow) + '">' +
+        '<input type="hidden" id="presClinicSessionFee" value="' + UI.esc(clinicSessionFee) + '">' +
+        '<input type="hidden" id="presHasActivePkg" value="' + (prev.activePackage ? '1' : '0') + '">' +
         '<input type="hidden" id="presPatientId" value="' + UI.esc(patientId) + '">' +
         '<input type="hidden" id="presOrigDate" value="' + UI.esc(targetDate) + '">' +
+        '<input type="hidden" id="presExtraUnlocked" value="' + (openAsExtraSameDay ? '1' : '0') + '">' +
         '<div class="form-grid" style="margin-bottom:10px;">' +
           '<div class="form-group full"><label>Visit Date * (Change to any old or today date)</label>' +
             '<input id="presVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.updatePresentDuePreview()" oninput="App.updatePresentDuePreview()">' +
             '<div id="presDateStatusBanner" style="margin-top:6px;"></div>' +
+            '<div id="presExtraGateBox" style="display:none;margin-top:8px;background:#FFFBEB;border:1.5px solid #F59E0B;border-left:4px solid #D97706;border-radius:8px;padding:12px;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+                '<strong style="color:#92400E;font-size:13px;">CRITICAL USE (~1 in 50): 2nd Visit Same Day</strong>' +
+                '<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;font-size:11.5px;" onclick="App.toggleExtraSameDayGate(false)">Lock / Cancel 2nd Visit</button>' +
+              '</div>' +
+              '<label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;font-weight:600;color:#78350F;cursor:pointer;margin-bottom:8px;">' +
+                '<input type="checkbox" id="presExtraConfirmChk" onchange="App.syncExtraGateButtonState()" style="margin-top:2px;">' +
+                '<span>I confirm this patient genuinely visited TWICE on <span id="presExtraDateLbl" class="mono">' + UI.esc(UI.date(targetDate)) + '</span> for a separate 2nd session.</span>' +
+              '</label>' +
+              '<div class="form-group" style="margin-bottom:8px;">' +
+                '<label style="font-size:12px;color:#78350F;">Mandatory Reason for 2nd Same-Day Session *</label>' +
+                '<input id="presExtraReason" class="input" placeholder="e.g., Morning + Evening session, Urgent pain flare-up" oninput="App.syncExtraGateButtonState()">' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.setExtraSameDayReasonChip(\'Morning + Evening session\')">Morning + Evening</button>' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.setExtraSameDayReasonChip(\'Twice-daily prescribed rehab\')">Twice-daily rehab</button>' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.setExtraSameDayReasonChip(\'Pain flare-up extra session\')">Pain flare-up</button>' +
+                '</div>' +
+              '</div>' +
+              (prev.activePackage
+                ? '<div style="border-top:1px dashed #FCD34D;padding-top:8px;margin-top:6px;font-size:12.5px;">' +
+                    '<div style="font-weight:700;color:#78350F;margin-bottom:4px;">Active Package Billing for 2nd Visit:</div>' +
+                    '<label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;margin-bottom:4px;"><input type="radio" name="presExtraPkgMode" value="deduct" checked onchange="App.onExtraPkgModeChange()"> Deduct 1 more session from package (₹0 extra fee)</label>' +
+                    '<label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;"><input type="radio" name="presExtraPkgMode" value="separate" onchange="App.onExtraPkgModeChange()"> Bill 2nd visit separately (keep package balance unchanged)</label>' +
+                  '</div>'
+                : '') +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="form-grid">' +
@@ -3276,9 +3312,10 @@ var App = (function () {
 
   function getVisitDateLookup_(patientId, dateVal) {
     var prof = Store.hasSnapshot() ? Store.getPatientProfile(resolveAliasedId(patientId)) : state.activeProfileData;
-    if (!prof || !dateVal) return { att: null, unpaidDue: 0, paidOnDate: false };
+    if (!prof || !dateVal) return { att: null, presentCount: 0, unpaidDue: 0, paidOnDate: false };
     var atts = (prof.attendanceHistory || []).filter(function (a) { return a.Visit_Date === dateVal; });
-    var att = atts.find(function (a) { return a.Attendance_Status === 'Present'; }) ||
+    var presentAtts = atts.filter(function (a) { return a.Attendance_Status === 'Present'; });
+    var att = presentAtts[0] ||
       atts.find(function (a) { return a.Attendance_Status === 'Absent'; }) ||
       atts[0] || null;
     var chgs = (prof.charges || []).filter(function (c) { return c.Charge_Date === dateVal && c.Charge_Status !== 'Cancelled'; });
@@ -3287,7 +3324,81 @@ var App = (function () {
       unpaidDue += Number(chgs[i].Remaining_Due || 0);
     }
     var hasPaidCharge = chgs.some(function (c) { return Number(c.Remaining_Due || 0) === 0; });
-    return { att: att, unpaidDue: Number(unpaidDue.toFixed(2)), paidOnDate: hasPaidCharge };
+    return { att: att, presentCount: presentAtts.length, unpaidDue: Number(unpaidDue.toFixed(2)), paidOnDate: hasPaidCharge };
+  }
+
+  function toggleExtraSameDayGate(unlock) {
+    var flagEl = document.getElementById('presExtraUnlocked');
+    var chkEl = document.getElementById('presExtraConfirmChk');
+    var rsnEl = document.getElementById('presExtraReason');
+    if (flagEl) flagEl.value = unlock ? '1' : '0';
+    if (!unlock) {
+      if (chkEl) chkEl.checked = false;
+      if (rsnEl) rsnEl.value = '';
+    }
+    updatePresentDuePreview();
+    if (unlock && rsnEl) {
+      setTimeout(function () { try { rsnEl.focus(); } catch (e) {} }, 40);
+    }
+  }
+
+  function setExtraSameDayReasonChip(text) {
+    var rsnEl = document.getElementById('presExtraReason');
+    if (rsnEl) {
+      rsnEl.value = text || '';
+      syncExtraGateButtonState();
+    }
+  }
+
+  function onExtraPkgModeChange() {
+    var sel = document.querySelector('input[name="presExtraPkgMode"]:checked');
+    var mode = sel ? sel.value : 'deduct';
+    var clinicFee = Number((document.getElementById('presClinicSessionFee') && document.getElementById('presClinicSessionFee').value) || 200);
+    var basePay = Number((document.getElementById('presBasePayAmt') && document.getElementById('presBasePayAmt').value) || 0);
+    var payAmtEl = document.getElementById('presPayAmount');
+    if (mode === 'separate') {
+      var yesRadio = document.querySelector('input[name="presPaidChoice"][value="yes"]');
+      if (yesRadio) {
+        yesRadio.checked = true;
+        togglePresentPaySection();
+      }
+      if (payAmtEl) payAmtEl.value = clinicFee;
+    } else {
+      var covRadio = document.querySelector('input[name="presPaidChoice"][value="covered"]');
+      if (covRadio && basePay === 0) {
+        covRadio.checked = true;
+        togglePresentPaySection();
+      }
+      if (payAmtEl) payAmtEl.value = basePay;
+    }
+  }
+
+  function syncExtraGateButtonState() {
+    var confirmBtn = document.getElementById('btnConfirmPresent');
+    if (!confirmBtn || state.activeModalSubmitLock) return;
+    var patientIdEl = document.getElementById('presPatientId');
+    var visitDateEl = document.getElementById('presVisitDate');
+    var dateVal = (visitDateEl && visitDateEl.value) ? visitDateEl.value.trim() : '';
+    var info = (patientIdEl && dateVal) ? getVisitDateLookup_(patientIdEl.value, dateVal) : { att: null };
+    var multiAllowed = state.settings && state.settings.allow_multiple_sessions_per_day === 'true';
+    if (!multiAllowed && info.att && info.att.Attendance_Status === 'Present') {
+      var unlocked = (document.getElementById('presExtraUnlocked') && document.getElementById('presExtraUnlocked').value === '1');
+      var chkOk = !!(document.getElementById('presExtraConfirmChk') && document.getElementById('presExtraConfirmChk').checked);
+      var rsnOk = !!((document.getElementById('presExtraReason') && document.getElementById('presExtraReason').value.trim()) || '');
+      if (!unlocked) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = 'Locked: Already Present on ' + UI.esc(UI.date(dateVal));
+      } else if (!chkOk || !rsnOk) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = !chkOk ? 'Tick Confirmation Box Above' : 'Enter 2nd Visit Reason Above';
+      } else {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '✓ Confirm 2nd Visit Today (Critical)';
+      }
+    } else {
+      confirmBtn.disabled = false;
+      confirmBtn.innerHTML = 'Confirm &amp; Mark Present';
+    }
   }
 
   function updatePresentDuePreview() {
@@ -3301,45 +3412,51 @@ var App = (function () {
     if (dateTextEl && dateVal) {
       dateTextEl.textContent = UI.date(dateVal);
     }
+    var extraDateLbl = document.getElementById('presExtraDateLbl');
+    if (extraDateLbl && dateVal) extraDateLbl.textContent = UI.date(dateVal);
     var isDueSelected = choice === 'due' || (choice !== 'yes' && reasonEl && reasonEl.value !== '');
     if (previewBox) {
       previewBox.style.display = isDueSelected ? 'block' : 'none';
     }
 
     var statusBanner = document.getElementById('presDateStatusBanner');
+    var extraGateBox = document.getElementById('presExtraGateBox');
     var patientIdEl = document.getElementById('presPatientId');
-    var confirmBtn = document.getElementById('btnConfirmPresent');
+    var multiAllowed = state.settings && state.settings.allow_multiple_sessions_per_day === 'true';
+    var unlocked = (document.getElementById('presExtraUnlocked') && document.getElementById('presExtraUnlocked').value === '1');
     if (statusBanner && patientIdEl && dateVal) {
       var ptId = patientIdEl.value;
       var info = getVisitDateLookup_(ptId, dateVal);
-      if (info.unpaidDue > 0) {
-        statusBanner.innerHTML =
-          '<div style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;border-radius:8px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#991B1B;">' +
+      if (extraGateBox) {
+        extraGateBox.style.display = (!multiAllowed && info.att && info.att.Attendance_Status === 'Present' && unlocked) ? 'block' : 'none';
+      }
+      var duePart = info.unpaidDue > 0
+        ? '<div style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;border-radius:8px;padding:9px 12px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#991B1B;">' +
             '<div><strong>Due on ' + UI.esc(UI.date(dateVal)) + ':</strong> <span class="mono" style="font-weight:700;">' + UI.money(info.unpaidDue) + ' Unpaid</span>' +
               (info.att ? ' (' + UI.esc(info.att.Attendance_Status) + ')' : '') + '</div>' +
             '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal();App.openRecordPaymentModal(\'' + UI.esc(ptId) + '\')">Collect Due (' + UI.money(info.unpaidDue) + ')</button>' +
-          '</div>';
-      } else if (info.att && info.att.Attendance_Status === 'Present') {
-        statusBanner.innerHTML =
-          '<div style="background:#FEF6E7;border:1px solid #F4D59A;border-left:4px solid #D99527;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7C4F08;">' +
-            '<strong>Already Marked Present on ' + UI.esc(UI.date(dateVal)) + '</strong>' + (info.att.Arrival_Time ? ' at ' + UI.esc(info.att.Arrival_Time) : '') + '. Change Visit Date above to an older/unmarked date to mark another day.' +
+          '</div>'
+        : '';
+      if (info.att && info.att.Attendance_Status === 'Present') {
+        statusBanner.innerHTML = duePart +
+          '<div style="background:#FEF6E7;border:1px solid #F4D59A;border-left:4px solid #D99527;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7C4F08;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<div><strong>Already Marked Present on ' + UI.esc(UI.date(dateVal)) + '</strong> (' + (info.presentCount || 1) + '×' + (info.att.Arrival_Time ? ' at ' + UI.esc(info.att.Arrival_Time) : '') + '). Change Visit Date to mark another day.</div>' +
+            (!multiAllowed && !unlocked
+              ? '<button type="button" class="btn btn-warning-outline btn-sm" onclick="App.toggleExtraSameDayGate(true)">Rare Case: 2nd Visit Today?</button>'
+              : '') +
           '</div>';
       } else if (info.att && info.att.Attendance_Status === 'Absent') {
-        statusBanner.innerHTML =
+        statusBanner.innerHTML = duePart +
           '<div style="background:#FFFBEB;border:1px solid #FCD34D;border-left:4px solid #B45309;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#92400E;">' +
             'Marked Absent on ' + UI.esc(UI.date(dateVal)) + ' — confirming will rewrite it to <strong>Present</strong>.' +
           '</div>';
       } else {
-        statusBanner.innerHTML =
+        statusBanner.innerHTML = duePart +
           '<div style="background:#ECFDF5;border:1px solid #86EFAC;border-left:4px solid #16865B;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#166534;">' +
             '✓ <strong>' + UI.esc(UI.date(dateVal)) + '</strong> is unmarked — ready to mark <strong>Present</strong> (or select Not Paid for Due).' +
           '</div>';
       }
-      if (confirmBtn && !state.activeModalSubmitLock) {
-        confirmBtn.innerHTML = (info.att && info.att.Attendance_Status === 'Present' && info.unpaidDue > 0)
-          ? 'Already Present (Use Collect Due Above)'
-          : 'Confirm &amp; Mark Present';
-      }
+      syncExtraGateButtonState();
     }
   }
 
@@ -3381,24 +3498,49 @@ var App = (function () {
     var effAttId = dateWasChanged ? '' : attendanceId;
     var effWalkIn = dateWasChanged ? true : !!isWalkIn;
     var effUpdatePending = !!effAppId || !!effAttId;
+    var multiAllowedSub = state.settings && state.settings.allow_multiple_sessions_per_day === 'true';
+    var forceNewSession = false;
+    var extraSessionReason = '';
+    var usePackageFlag = true;
+    var explicitChargeAmt = '';
     if (Store.hasSnapshot()) {
       var dateLookup = getVisitDateLookup_(patientId, chosenVisitDate);
-      if (dateLookup.att && dateLookup.att.Attendance_Status === 'Present') {
-        state.activeModalSubmitLock = false;
-        if (btn) {
-          btn.disabled = false;
-          btn.classList.remove('btn-confirm-pulse');
-          btn.innerHTML = 'Confirm &amp; Mark Present';
+      if (!multiAllowedSub && dateLookup.att && dateLookup.att.Attendance_Status === 'Present') {
+        var extraUnlockedSub = (document.getElementById('presExtraUnlocked') && document.getElementById('presExtraUnlocked').value === '1');
+        var extraChkSub = !!(document.getElementById('presExtraConfirmChk') && document.getElementById('presExtraConfirmChk').checked);
+        var extraRsnSub = ((document.getElementById('presExtraReason') && document.getElementById('presExtraReason').value.trim()) || '');
+        if (!extraUnlockedSub || !extraChkSub || !extraRsnSub) {
+          state.activeModalSubmitLock = false;
+          syncExtraGateButtonState();
+          toast('Already Present on ' + UI.date(chosenVisitDate) + '. Unlock "Rare Case: 2nd Visit Today?" and enter reason + confirmation only if patient came twice.', 'warning');
+          return;
         }
-        toast(dateLookup.unpaidDue > 0
-          ? ('Already Present on ' + UI.date(chosenVisitDate) + ' — tap "Collect Due" above to pay ₹' + dateLookup.unpaidDue + '.')
-          : ('Already marked Present on ' + UI.date(chosenVisitDate) + '. Pick an older unmarked date to mark another day.'), 'warning');
-        return;
-      }
-      if (dateWasChanged && dateLookup.att && dateLookup.att.Attendance_Status === 'Absent' && dateLookup.att.Attendance_ID) {
+        forceNewSession = true;
+        extraSessionReason = extraRsnSub;
+        effAppId = '';
+        effAttId = '';
+        effWalkIn = true;
+        effUpdatePending = false;
+      } else if (dateWasChanged && dateLookup.att && dateLookup.att.Attendance_Status === 'Absent' && dateLookup.att.Attendance_ID) {
         effAttId = dateLookup.att.Attendance_ID;
         effAppId = dateLookup.att.Appointment_ID || '';
         effUpdatePending = true;
+      }
+    }
+
+    var hasActivePkgSub = (document.getElementById('presHasActivePkg') && document.getElementById('presHasActivePkg').value === '1');
+    if (forceNewSession && hasActivePkgSub) {
+      var pkgModeEl = document.querySelector('input[name="presExtraPkgMode"]:checked');
+      if (pkgModeEl && pkgModeEl.value === 'separate') {
+        usePackageFlag = false;
+        var clinicFeeSub = Number((document.getElementById('presClinicSessionFee') && document.getElementById('presClinicSessionFee').value) || 200);
+        explicitChargeAmt = payAmount > 0 ? payAmount : clinicFeeSub;
+      }
+    } else if (forceNewSession && !hasActivePkgSub && payAmount > 0) {
+      var clinicProfSub = Store.hasSnapshot() ? Store.getPatientProfile(resolveAliasedId(patientId)) : state.activeProfileData;
+      if (clinicProfSub && clinicProfSub.patient && clinicProfSub.patient.Fee_Type === 'Monthly') {
+        usePackageFlag = false;
+        explicitChargeAmt = payAmount;
       }
     }
 
@@ -3410,6 +3552,10 @@ var App = (function () {
       status: 'Present',
       isWalkIn: effWalkIn,
       isUpdatingPending: effUpdatePending,
+      forceNewSession: forceNewSession,
+      extraSessionReason: extraSessionReason,
+      usePackage: usePackageFlag,
+      chargeAmount: explicitChargeAmt,
       nextFollowupDate: document.getElementById('presNextFollowup').value.trim(),
       treatmentProvided: document.getElementById('presTreatment').value.trim(),
       exerciseNotes: document.getElementById('presExercise').value.trim(),
@@ -3428,7 +3574,7 @@ var App = (function () {
       invalidateViewCache();
       state.lastUpdatedPatientId = payload.patientId;
       closeModal();
-      toast('✓ Done! Marked Present' + (payload.paymentAction === 'unpaid' && payload.unpaidReason ? ' • Due Marked Red' : ''), 'success');
+      toast('✓ Done! Marked Present' + (forceNewSession ? ' (2nd Visit Same Day)' : '') + (payload.paymentAction === 'unpaid' && payload.unpaidReason ? ' • Due Marked Red' : ''), 'success');
       refreshActivePageView();
       setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
 
@@ -7931,6 +8077,10 @@ var App = (function () {
     onAttendanceDateChange: onAttendanceDateChange,
     setAttendanceFilter: setAttendanceFilter,
     openPresentModal: openPresentModal,
+    toggleExtraSameDayGate: toggleExtraSameDayGate,
+    setExtraSameDayReasonChip: setExtraSameDayReasonChip,
+    onExtraPkgModeChange: onExtraPkgModeChange,
+    syncExtraGateButtonState: syncExtraGateButtonState,
     togglePresentPaySection: togglePresentPaySection,
     updatePresentDuePreview: updatePresentDuePreview,
     submitMarkPresent: submitMarkPresent,

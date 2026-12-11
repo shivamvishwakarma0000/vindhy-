@@ -5,6 +5,10 @@
  */
 
 var AttendanceService = (function () {
+  function isExtraSameDayRow_(att) {
+    return !!(att && String(att.Session_Notes || '').indexOf('[2nd Visit Same Day') !== -1);
+  }
+
   function getDailyAttendanceBoard(dateStr) {
     var ctx = Security.requirePermission('attendance.read');
     var date = Validation.assertOptionalDate(dateStr, 'Date') || Validation.todayIST();
@@ -168,6 +172,7 @@ var AttendanceService = (function () {
         Corrected_By: attObj ? (attObj.Corrected_By || '') : '',
         Correction_Reason: attObj ? (attObj.Correction_Reason || '') : '',
         Is_Walk_In: isWalkIn,
+        Is_Extra_Same_Day: isExtraSameDayRow_(attObj),
         Outstanding_Dues: fin.outstandingDues,
         Available_Advance: fin.availableAdvance,
         Active_Package: activePkgByPt[patientId] || null,
@@ -216,14 +221,14 @@ var AttendanceService = (function () {
       }
     }
 
-    // Detect any duplicate Present rows per Patient_ID and deduplicate board rows to at most 1 per patient/day
-    // Priority: Present (Paid / earliest real visit) > Absent > Pending
+    // Detect any accidental duplicate Present rows per Patient_ID and deduplicate board rows
+    // Intentional [2nd Visit Same Day] sessions are explicitly preserved without triggering duplicate alerts.
     var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
     var duplicatePresentAlerts = [];
     if (!allowMultiple) {
       var presentByPt = {};
       for (var dp = 0; dp < rows.length; dp++) {
-        if (rows[dp].Attendance_Status === 'Present') {
+        if (rows[dp].Attendance_Status === 'Present' && !rows[dp].Is_Extra_Same_Day) {
           var pKey = rows[dp].Patient_ID;
           if (!presentByPt[pKey]) presentByPt[pKey] = [];
           presentByPt[pKey].push(rows[dp]);
@@ -258,6 +263,7 @@ var AttendanceService = (function () {
       };
       for (var dr = 0; dr < rows.length; dr++) {
         var cand = rows[dr];
+        if (cand.Attendance_Status === 'Present' && cand.Is_Extra_Same_Day) continue;
         var prev = bestByPt[cand.Patient_ID];
         if (!prev || rowScore(cand) > rowScore(prev) || (rowScore(cand) === rowScore(prev) && String(cand.Arrival_Time || cand.Attendance_ID || '') < String(prev.Arrival_Time || prev.Attendance_ID || ''))) {
           bestByPt[cand.Patient_ID] = cand;
@@ -267,7 +273,9 @@ var AttendanceService = (function () {
       var emittedPt = {};
       for (var dq = 0; dq < rows.length; dq++) {
         var pidD = rows[dq].Patient_ID;
-        if (!emittedPt[pidD] && bestByPt[pidD] === rows[dq]) {
+        if (rows[dq].Attendance_Status === 'Present' && rows[dq].Is_Extra_Same_Day) {
+          deduped.push(rows[dq]);
+        } else if (!emittedPt[pidD] && bestByPt[pidD] === rows[dq]) {
           emittedPt[pidD] = true;
           deduped.push(rows[dq]);
         }
@@ -297,13 +305,17 @@ var AttendanceService = (function () {
     var newVisitRows = 0;
     var existingVisitRows = 0;
     var uniquePresentMap = {};
+    var extraSameDayCount = 0;
     for (var pr = 0; pr < presentRows.length; pr++) {
       var r = presentRows[pr];
-      uniquePresentMap[r.Patient_ID] = true;
-      if (r.Visit_Type === 'New') {
-        newVisitRows++;
-      } else {
-        existingVisitRows++;
+      if (r.Is_Extra_Same_Day) extraSameDayCount++;
+      if (!uniquePresentMap[r.Patient_ID]) {
+        uniquePresentMap[r.Patient_ID] = true;
+        if (r.Visit_Type === 'New') {
+          newVisitRows++;
+        } else {
+          existingVisitRows++;
+        }
       }
     }
 
@@ -317,7 +329,8 @@ var AttendanceService = (function () {
         walkIns: walkInRows.length,
         newPatientsPresent: newVisitRows,
         existingPatientsPresent: existingVisitRows,
-        uniquePatientsPresent: Object.keys(uniquePresentMap).length
+        uniquePatientsPresent: Object.keys(uniquePresentMap).length,
+        extraSameDayCount: extraSameDayCount
       },
       duplicatePresentAlerts: duplicatePresentAlerts,
       rows: rows
@@ -393,11 +406,24 @@ var AttendanceService = (function () {
       var status = Validation.assertEnum(payload.status, CONFIG.ENUMS.ATTENDANCE_STATUS, 'Attendance Status');
 
       var allowMultiple = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
+      var forceNew = !!payload.forceNewSession;
+      var extraReason = Validation.cleanText(payload.extraSessionReason || '', 120);
+      if (forceNew && !allowMultiple) {
+        if (status !== 'Present') {
+          throw new Error('Extra same-day session override is only allowed when marking Present.');
+        }
+        var fallbackNote = Validation.cleanText(payload.sessionNotes || '', 120);
+        if (!extraReason && !fallbackNote) {
+          throw new Error('Reason is required when marking a critical 2nd visit on the same day.');
+        }
+        if (!extraReason) extraReason = fallbackNote;
+      }
       var allAttendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
 
-      var appointmentId = Validation.cleanText(payload.appointmentId || '', 40);
+      var appointmentId = (forceNew && !allowMultiple) ? '' : Validation.cleanText(payload.appointmentId || '', 40);
+      var targetAttendanceId = (forceNew && !allowMultiple) ? '' : Validation.cleanText(payload.attendanceId || '', 40);
       var sameDayScheduledApps = [];
-      if (!allowMultiple && !payload.forceNewSession) {
+      if (!allowMultiple && !forceNew) {
         var allApps = Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS);
         sameDayScheduledApps = allApps.filter(function (ap) {
           return ap.Patient_ID === patientId && ap.Appointment_Date === visitDate && ap.Appointment_Status === 'Scheduled';
@@ -409,18 +435,20 @@ var AttendanceService = (function () {
 
       var existingAtt = null;
 
-      for (var i = 0; i < allAttendance.length; i++) {
-        var a = allAttendance[i];
-        if (payload.attendanceId && a.Attendance_ID === payload.attendanceId) {
-          existingAtt = a;
-          break;
-        }
-        if (appointmentId && a.Appointment_ID === appointmentId) {
-          existingAtt = a;
-          break;
+      if (!forceNew || allowMultiple) {
+        for (var i = 0; i < allAttendance.length; i++) {
+          var a = allAttendance[i];
+          if (targetAttendanceId && a.Attendance_ID === targetAttendanceId) {
+            existingAtt = a;
+            break;
+          }
+          if (appointmentId && a.Appointment_ID === appointmentId) {
+            existingAtt = a;
+            break;
+          }
         }
       }
-      if (!existingAtt && !allowMultiple && !payload.forceNewSession) {
+      if (!existingAtt && !allowMultiple && !forceNew) {
         for (var j = 0; j < allAttendance.length; j++) {
           var b = allAttendance[j];
           if (b.Patient_ID === patientId && b.Visit_Date === visitDate) {
@@ -433,7 +461,7 @@ var AttendanceService = (function () {
       var wasRewrittenFromAbsent = !!(existingAtt && existingAtt.Attendance_Status === 'Absent' && status === 'Present');
 
       // Strictly prevent a second Present entry for the same patient on the same date when multi-session is disabled
-      if (!allowMultiple && !payload.forceNewSession && status === 'Present') {
+      if (!allowMultiple && !forceNew && status === 'Present') {
         var existingPresentOnDate = null;
         for (var ep = 0; ep < allAttendance.length; ep++) {
           var candAtt = allAttendance[ep];
@@ -465,46 +493,55 @@ var AttendanceService = (function () {
       }
 
       // Prevent accidental duplicate attendance on the same day when multi-session is disabled
-      if (existingAtt && !payload.attendanceId && existingAtt.Attendance_Status === status) {
+      if (existingAtt && !targetAttendanceId && existingAtt.Attendance_Status === status) {
         return {
           duplicatePrevented: true,
           attendance: existingAtt,
           message: pt.Patient_Name + ' is already marked ' + status + ' on ' + visitDate + '.'
         };
       }
-      if (!existingAtt && !allowMultiple && !payload.isUpdatingPending) {
+      if (!existingAtt && !allowMultiple && !payload.isUpdatingPending && !forceNew) {
         var sameDaySameStatus = allAttendance.filter(function (x) {
           return x.Patient_ID === patientId && x.Visit_Date === visitDate && x.Attendance_Status !== 'Pending';
         });
         if (sameDaySameStatus.length > 0 && (!appointmentId || sameDaySameStatus[0].Appointment_ID !== appointmentId)) {
           throw new Error(
             pt.Patient_Name + ' already has an attendance entry (' + sameDaySameStatus[0].Attendance_Status + ') on ' + visitDate +
-            '. Enable "Allow multiple sessions per day" in Settings if needed.'
+            '. Use the "2nd Visit Today (Critical)" override or enable "Allow multiple sessions per day" in Settings if needed.'
           );
         }
       }
 
-      // If walk-in and no appointmentId, create a Walk-in appointment record first
-      if (!appointmentId && payload.isWalkIn) {
+      // If walk-in (or intentional extra same-day visit) and no appointmentId, create a Walk-in appointment record first
+      if (!appointmentId && (payload.isWalkIn || forceNew)) {
+        var walkInNotePrefix = forceNew ? ('[2nd Visit Same Day: ' + (extraReason || 'Extra session') + '] ') : '';
         var walkInApp = AppointmentsService.createAppointmentInternal({
           patientId: patientId,
           appointmentDate: visitDate,
           appointmentType: 'Walk-in',
           appointmentStatus: status === 'Pending' ? 'Scheduled' : status,
-          notes: Validation.cleanText(payload.sessionNotes || 'Walk-in visit', 200)
+          notes: Validation.cleanText(walkInNotePrefix + (payload.sessionNotes || 'Walk-in visit'), 200)
         });
         appointmentId = walkInApp.Appointment_ID;
       }
 
       var now = Validation.nowTimestampIST();
       var arrivalTime = status === 'Present' ? (payload.arrivalTime || Validation.currentTimeIST()) : '';
-      var sessionNotes = Validation.cleanMultilineText(payload.sessionNotes || payload.absenceReason || '', 400);
+      var rawSessionNotes = Validation.cleanMultilineText(payload.sessionNotes || payload.absenceReason || '', 340);
+      var sessionNotes = rawSessionNotes;
+      if (forceNew && rawSessionNotes.indexOf('[2nd Visit Same Day') === -1) {
+        var extraTag = '[2nd Visit Same Day' + (extraReason ? ': ' + extraReason : '') + ']';
+        sessionNotes = Validation.cleanMultilineText(
+          extraTag + (rawSessionNotes && rawSessionNotes !== extraReason ? (' ' + rawSessionNotes) : ''),
+          400
+        );
+      }
       var nextFollowupDate = Validation.assertOptionalDate(payload.nextFollowupDate, 'Next follow-up date');
 
       var attRecord;
-      if (existingAtt || payload.attendanceId) {
-        var targetAttId = payload.attendanceId || existingAtt.Attendance_ID;
-        attRecord = Database.updateRowById(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', targetAttId, {
+      if (existingAtt || targetAttendanceId) {
+        var resolvedTargetAttId = targetAttendanceId || existingAtt.Attendance_ID;
+        attRecord = Database.updateRowById(CONFIG.SHEETS.ATTENDANCE, 'Attendance_ID', resolvedTargetAttId, {
           Appointment_ID: appointmentId || (existingAtt ? existingAtt.Appointment_ID : ''),
           Arrival_Time: arrivalTime || (existingAtt ? existingAtt.Arrival_Time : ''),
           Attendance_Status: status,
@@ -541,7 +578,7 @@ var AttendanceService = (function () {
           Updated_At: now
         });
       }
-      if (!allowMultiple && !payload.forceNewSession && status !== 'Pending' && sameDayScheduledApps.length > 0) {
+      if (!allowMultiple && !forceNew && status !== 'Pending' && sameDayScheduledApps.length > 0) {
         for (var sd = 0; sd < sameDayScheduledApps.length; sd++) {
           var dupApp = sameDayScheduledApps[sd];
           if (dupApp.Appointment_ID !== appointmentId) {
@@ -608,8 +645,8 @@ var AttendanceService = (function () {
         if (activePkg && payload.usePackage !== false) {
           packageUsed = PackagesService.consumePackageSession(activePkg.Package_ID);
           Security.logAudit('Package', activePkg.Package_ID, 'CONSUME_SESSION',
-            'Session consumed for ' + attRecord.Attendance_ID, null, packageUsed);
-        } else if (pt.Fee_Type === 'Monthly') {
+            'Session consumed for ' + attRecord.Attendance_ID + (forceNew ? ' (2nd visit same day)' : ''), null, packageUsed);
+        } else if (pt.Fee_Type === 'Monthly' && !(forceNew && payload.usePackage === false)) {
           var period = Validation.monthKeyFromDate(visitDate);
           var autoMonthly = SettingsService.getCachedSetting('monthly_auto_charge_on_visit', 'true') === 'true';
           var mFee = payload.chargeAmount !== undefined && payload.chargeAmount !== ''
@@ -622,9 +659,12 @@ var AttendanceService = (function () {
           monthlyStatus = PaymentsService.getMonthlyBillingStatus(patientId, period, mFee);
         } else if (!payload.skipCharge) {
           var defaultSessionFee = Number(SettingsService.getCachedSetting('default_session_fee', CONFIG.DEFAULT_SESSION_FEE));
+          var fallbackPtFee = (pt.Fee_Type === 'Per-session' && pt.Agreed_Fee !== '' && pt.Agreed_Fee !== undefined)
+            ? pt.Agreed_Fee
+            : defaultSessionFee;
           var feeToCharge = payload.chargeAmount !== undefined && payload.chargeAmount !== ''
             ? Validation.assertNonNegativeMoney(payload.chargeAmount, 'Session fee')
-            : Validation.assertNonNegativeMoney(pt.Agreed_Fee !== '' ? pt.Agreed_Fee : defaultSessionFee, 'Session fee');
+            : Validation.assertNonNegativeMoney(fallbackPtFee, 'Session fee');
 
           if (Validation.toPaise(feeToCharge) > 0) {
             var chgRes = ChargesService.createCharge({
@@ -632,7 +672,7 @@ var AttendanceService = (function () {
               chargeDate: visitDate,
               chargeType: 'Per-session',
               relatedAttendanceId: attRecord.Attendance_ID,
-              description: 'Physiotherapy Session #' + (attRecord.Session_Number || 1) + ' (' + visitDate + ')',
+              description: 'Physiotherapy Session #' + (attRecord.Session_Number || 1) + ' (' + visitDate + ')' + (forceNew ? ' [2nd Visit Same Day]' : ''),
               grossAmount: feeToCharge,
               discount: payload.discount || 0
             });
@@ -689,12 +729,13 @@ var AttendanceService = (function () {
         }
       }
 
-      Security.logAudit('Attendance', attRecord.Attendance_ID, 'MARK_' + status.toUpperCase(),
-        pt.Patient_Name + ' marked ' + status + ' on ' + visitDate, null, {
+      Security.logAudit('Attendance', attRecord.Attendance_ID, forceNew ? 'MARK_EXTRA_SAME_DAY_PRESENT' : ('MARK_' + status.toUpperCase()),
+        pt.Patient_Name + ' marked ' + status + ' on ' + visitDate + (forceNew ? ' (Critical 2nd Visit Same Day: ' + (extraReason || 'Approved') + ')' : ''), null, {
           Visit_Type: attRecord.Visit_Type,
           Session_Number: attRecord.Session_Number,
           Charge_ID: chargeCreated ? chargeCreated.Charge_ID : '',
-          Advance_Applied: advanceApplied
+          Advance_Applied: advanceApplied,
+          Force_New_Same_Day_Session: forceNew
         });
 
       return {
@@ -1079,7 +1120,7 @@ var AttendanceService = (function () {
       var byPt = {};
       for (var i = 0; i < attendanceAll.length; i++) {
         var a = attendanceAll[i];
-        if (a.Visit_Date === date && a.Attendance_Status === 'Present') {
+        if (a.Visit_Date === date && a.Attendance_Status === 'Present' && !isExtraSameDayRow_(a)) {
           if (!byPt[a.Patient_ID]) byPt[a.Patient_ID] = [];
           byPt[a.Patient_ID].push(a);
         }

@@ -1861,3 +1861,116 @@ test('46) Enforce single active package per patient + apiDeletePackage cleanly r
   assert.equal(pkg2.ok, true);
   assert.equal(env.apiGetPatientProfile(pid).data.packages.length, 1);
 });
+
+test('47) Critical 2nd Visit Same Day: strict default block intact, intentional override with reason works cleanly across Board, Store, Cleanup & Packages', () => {
+  const env = createGasTestEnv();
+  const vm = require('vm');
+  const d = '2026-12-11';
+
+  // Per-session patient coming twice in one day (morning + evening)
+  const reg = env.apiRegisterPatient({
+    patientName: 'Twice A Day Patient',
+    phoneNumber: '9876500047',
+    age: 40,
+    registrationDate: d,
+    primaryReason: 'Acute neck spasm',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  const pid = reg.data.patient.Patient_ID;
+
+  // Morning visit #1 (paid ₹200 Cash)
+  const v1 = env.apiMarkAttendance({
+    patientId: pid, visitDate: d, status: 'Present', isWalkIn: true,
+    paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash'
+  });
+  assert.equal(v1.ok, true);
+  assert.equal(v1.data.attendance.Session_Number, 1);
+
+  // 1. Accidental second mark WITHOUT forceNewSession is strictly prevented
+  const accidentalDup = env.apiMarkAttendance({
+    patientId: pid, visitDate: d, status: 'Present', isWalkIn: true,
+    paymentAction: 'paid', paymentAmount: 200, paymentMode: 'UPI'
+  });
+  assert.equal(accidentalDup.ok, true);
+  assert.equal(accidentalDup.data.duplicatePrevented, true);
+
+  // 2. forceNewSession WITHOUT mandatory reason is rejected
+  const missingReason = env.apiMarkAttendance({
+    patientId: pid, visitDate: d, status: 'Present', isWalkIn: true, forceNewSession: true
+  });
+  assert.equal(missingReason.ok, false);
+  assert.match(missingReason.error, /Reason is required/i);
+
+  // 3. Explicit Critical 2nd Visit Same Day with reason succeeds & bills ₹200
+  const v2 = env.apiMarkAttendance({
+    patientId: pid, visitDate: d, status: 'Present', isWalkIn: true,
+    forceNewSession: true, extraSessionReason: 'Morning + Evening session',
+    paymentAction: 'paid', paymentAmount: 200, paymentMode: 'UPI'
+  });
+  assert.equal(v2.ok, true);
+  assert.equal(v2.data.duplicatePrevented, false);
+  assert.equal(v2.data.attendance.Session_Number, 2);
+  assert.match(v2.data.attendance.Session_Notes, /\[2nd Visit Same Day: Morning \+ Evening session\]/);
+
+  // 4. Server Board & Dashboard preserve both sessions cleanly with ZERO duplicate alert
+  const board = env.AttendanceService.getDailyAttendanceBoard(d);
+  assert.equal(board.duplicatePresentAlerts.length, 0);
+  assert.equal(board.summary.present, 2);
+  assert.equal(board.summary.uniquePatientsPresent, 1);
+  assert.equal(board.summary.extraSameDayCount, 1);
+  const dash = env.apiGetDashboard(d).data;
+  assert.equal(dash.presentToday, 2);
+  assert.equal(dash.extraSameDayToday, 1);
+  assert.equal(dash.todayPaymentCollection, 400);
+
+  // 5. Client Store matches server board & zero alerts
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+  const cBoard = compCtx.Store.getDailyAttendanceBoard(d);
+  assert.equal(cBoard.duplicatePresentAlerts.length, 0);
+  assert.equal(cBoard.summary.present, 2);
+  assert.equal(cBoard.summary.uniquePatientsPresent, 1);
+  assert.equal(cBoard.summary.extraSameDayCount, 1);
+
+  // 6. cleanupDuplicateAttendance must NEVER delete intentional [2nd Visit Same Day] row
+  const cleanRes = env.apiCleanupDuplicateAttendance(d);
+  assert.equal(cleanRes.ok, true);
+  assert.equal(cleanRes.data.removedAttendanceCount, 0);
+
+  // 7. Package patient: optional separate billing on 2nd visit uses ₹200 fee (not ₹5,000 package lump sum!) and keeps package count intact
+  const regPkg = env.apiRegisterPatient({
+    patientName: 'Pkg Twice Patient',
+    phoneNumber: '9876500048',
+    age: 35,
+    registrationDate: d,
+    primaryReason: 'ACL rehab',
+    feeType: 'Advance/Package',
+    agreedFee: 5000
+  });
+  const pkgPid = regPkg.data.patient.Patient_ID;
+  const pkgRes = env.apiCreateSessionPackage({
+    patientId: pkgPid, packageName: '30-Day Rehab', durationDays: 30, totalSessions: 30,
+    packageAmount: 5000, packageBillingMode: 'Prepaid', amountPaid: 5000, paymentMode: 'UPI', startDate: d
+  });
+  assert.equal(pkgRes.ok, true);
+
+  // Morning visit deducts 1 package session (29 left)
+  env.apiMarkAttendance({ patientId: pkgPid, visitDate: d, status: 'Present', isWalkIn: true });
+  assert.equal(env.apiGetPatientProfile(pkgPid).data.packages[0].Sessions_Used, 1);
+
+  // Evening 2nd visit billed separately: keeps package at 1 used, creates ₹200 charge (not ₹5,000!)
+  const pkgSep = env.apiMarkAttendance({
+    patientId: pkgPid, visitDate: d, status: 'Present', isWalkIn: true,
+    forceNewSession: true, extraSessionReason: 'Extra evening laser therapy',
+    usePackage: false, chargeAmount: 200, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash'
+  });
+  assert.equal(pkgSep.ok, true);
+  assert.equal(pkgSep.data.charge.Net_Amount, 200);
+  assert.equal(env.apiGetPatientProfile(pkgPid).data.packages[0].Sessions_Used, 1);
+});

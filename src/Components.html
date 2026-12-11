@@ -595,11 +595,22 @@ var Store = (function () {
     var exDateSet = {};
     var exPresentCnt = 0;
     var allowMultPkg = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    var billedSepAtt = {};
+    for (var bci = 0; bci < (_snap.charges || []).length; bci++) {
+      var bCh = _snap.charges[bci];
+      if (!bCh || bCh.Charge_Status === 'Cancelled' || !bCh.Related_Attendance_ID) continue;
+      var bD = String(bCh.Description || '');
+      if (bD.indexOf('[Covered by Package') === -1 && bD.indexOf('[Due covered by Package') === -1) {
+        billedSepAtt[bCh.Related_Attendance_ID] = true;
+      }
+    }
     for (var ai = 0; ai < exAtts.length; ai++) {
       var atEx = exAtts[ai];
       if (atEx.Patient_ID !== payload.patientId || atEx.Attendance_Status !== 'Present') continue;
       if (!atEx.Visit_Date || atEx.Visit_Date < startDate || (expiryDate && atEx.Visit_Date > expiryDate)) continue;
-      if (allowMultPkg || !exDateSet[atEx.Visit_Date]) {
+      var isExtraOpt = String(atEx.Session_Notes || '').indexOf('[2nd Visit Same Day') !== -1;
+      if (isExtraOpt && billedSepAtt[atEx.Attendance_ID]) continue;
+      if (allowMultPkg || isExtraOpt || !exDateSet[atEx.Visit_Date]) {
         exDateSet[atEx.Visit_Date] = true;
         exPresentCnt++;
       }
@@ -637,13 +648,16 @@ var Store = (function () {
       }
     }
 
-    var attId = payload.attendanceId || '';
+    var attId = (payload.forceNewSession && !allowMult) ? '' : (payload.attendanceId || '');
+    if (payload.forceNewSession && !allowMult) targetAppId = '';
     var existingAtt = null;
-    for (var i = 0; i < _snap.attendance.length; i++) {
-      var a = _snap.attendance[i];
-      if ((attId && a.Attendance_ID === attId) || (targetAppId && a.Appointment_ID === targetAppId) || (a.Patient_ID === payload.patientId && a.Visit_Date === vDate && !allowMult && !payload.forceNewSession)) {
-        existingAtt = a;
-        break;
+    if (!payload.forceNewSession || allowMult) {
+      for (var i = 0; i < _snap.attendance.length; i++) {
+        var a = _snap.attendance[i];
+        if ((attId && a.Attendance_ID === attId) || (targetAppId && a.Appointment_ID === targetAppId) || (a.Patient_ID === payload.patientId && a.Visit_Date === vDate && !allowMult)) {
+          existingAtt = a;
+          break;
+        }
       }
     }
     if (existingAtt && existingAtt.Attendance_Status === status) {
@@ -657,6 +671,11 @@ var Store = (function () {
 
     var targetAttId = existingAtt ? existingAtt.Attendance_ID : ('ATT_TMP_' + Date.now());
     var notesCombined = payload.sessionNotes || payload.absenceReason || '';
+    if (payload.forceNewSession && notesCombined.indexOf('[2nd Visit Same Day') === -1) {
+      var exReason = String(payload.extraSessionReason || '').trim();
+      var exPrefix = '[2nd Visit Same Day' + (exReason ? ': ' + exReason : '') + ']';
+      notesCombined = exPrefix + (notesCombined && notesCombined !== exReason ? (' ' + notesCombined) : '');
+    }
     if (status === 'Present' && payload.paymentAction === 'unpaid' && payload.unpaidReason) {
       notesCombined = (notesCombined ? notesCombined + ' | ' : '') + 'Payment pending: ' + payload.unpaidReason;
     }
@@ -707,17 +726,20 @@ var Store = (function () {
           Notes: 'Follow-up scheduled after visit on ' + vDate
         });
       }
-      var activePkgObj = (_byPt.packages[payload.patientId] || []).find(function (pk) {
+      var activePkgObj = payload.usePackage === false ? null : ((_byPt.packages[payload.patientId] || []).find(function (pk) {
         return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0 && (!pk.Start_Date || pk.Start_Date <= vDate) && (!pk.Expiry_Date || pk.Expiry_Date >= vDate);
-      }) || null;
+      }) || null);
       if (activePkgObj && (!existingAtt || existingAtt.Attendance_Status !== 'Present')) {
         activePkgObj.Sessions_Used = Number(activePkgObj.Sessions_Used || 0) + 1;
         activePkgObj.Sessions_Remaining = Math.max(0, Number(activePkgObj.Total_Sessions || 0) - activePkgObj.Sessions_Used);
         if (activePkgObj.Sessions_Remaining === 0) activePkgObj.Package_Status = 'Completed';
       }
       var hasPkg = !!activePkgObj;
-      if (!hasPkg && pt.Fee_Type === 'Per-session') {
-        var fee = Number(pt.Agreed_Fee || 200);
+      if (!hasPkg && (pt.Fee_Type === 'Per-session' || (payload.forceNewSession && payload.usePackage === false))) {
+        var clinicDefFee = Number((_snap.settings && _snap.settings.default_session_fee) || 200);
+        var fee = (payload.chargeAmount !== undefined && payload.chargeAmount !== '')
+          ? Number(payload.chargeAmount)
+          : (pt.Fee_Type === 'Per-session' ? Number(pt.Agreed_Fee || clinicDefFee) : clinicDefFee);
         var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
         var remDue = roundMoney(Math.max(0, fee - paidAmt));
         if (fee > 0) {
@@ -727,7 +749,7 @@ var Store = (function () {
             Charge_Date: vDate,
             Charge_Type: 'Per-session',
             Related_Attendance_ID: targetAttId,
-            Description: 'Physiotherapy Session #' + (sessionNum || 1) + ' (' + vDate + ')',
+            Description: 'Physiotherapy Session #' + (sessionNum || 1) + ' (' + vDate + ')' + (payload.forceNewSession ? ' [2nd Visit Same Day]' : ''),
             Gross_Amount: fee,
             Discount: 0,
             Net_Amount: fee,
@@ -1246,7 +1268,9 @@ var Store = (function () {
         Session_Number: attObj ? attObj.Session_Number : '', Visit_Type: isNew ? 'New' : 'Existing',
         Followup_Date: (attObj && attObj.Followup_Date) || pt.Next_Followup_Date || '',
         Session_Notes: attObj ? (attObj.Session_Notes || '') : '',
-        Is_Walk_In: isWalkIn, Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
+        Is_Walk_In: isWalkIn,
+        Is_Extra_Same_Day: !!(attObj && String(attObj.Session_Notes || '').indexOf('[2nd Visit Same Day') !== -1),
+        Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
         Active_Package: activePkg[patientId] || null, Package_Info: pkgBadgeInfo,
         Today_Paid_Amount: todayCharge ? roundMoney(todayCharge.Amount_Paid || 0) : 0,
         Payment_Badge: badge
@@ -1294,7 +1318,7 @@ var Store = (function () {
         if (sRow.Attendance_Status === 'Present' || sRow.Attendance_Status === 'Absent') {
           settledPt[sRow.Patient_ID] = true;
         }
-        if (sRow.Attendance_Status === 'Present') {
+        if (sRow.Attendance_Status === 'Present' && !sRow.Is_Extra_Same_Day) {
           if (!presentByPt[sRow.Patient_ID]) presentByPt[sRow.Patient_ID] = [];
           presentByPt[sRow.Patient_ID].push(sRow);
         }
@@ -1341,6 +1365,7 @@ var Store = (function () {
         var curR = rows[bp];
         var pidKey = curR.Patient_ID;
         if (!pidKey) continue;
+        if (curR.Attendance_Status === 'Present' && curR.Is_Extra_Same_Day) continue;
         if (curR.Attendance_Status === 'Pending' && settledPt[pidKey]) continue;
         var prevBest = bestByPt[pidKey];
         if (!prevBest) {
@@ -1358,7 +1383,7 @@ var Store = (function () {
       for (var rr = 0; rr < rows.length; rr++) {
         var origR = rows[rr];
         var pKey = origR.Patient_ID;
-        if (!pKey) {
+        if (!pKey || (origR.Attendance_Status === 'Present' && origR.Is_Extra_Same_Day)) {
           deduped.push(origR);
         } else if (bestByPt[pKey] === origR && !pushedPt[pKey]) {
           deduped.push(origR);
@@ -1384,11 +1409,15 @@ var Store = (function () {
     var absent = rows.filter(function (r) { return r.Attendance_Status === 'Absent'; });
     var pending = rows.filter(function (r) { return r.Attendance_Status === 'Pending'; });
     var walkIns = rows.filter(function (r) { return r.Is_Walk_In; });
-    var newVisitRows = 0, existingVisitRows = 0, uniquePresentMap = {};
+    var newVisitRows = 0, existingVisitRows = 0, uniquePresentMap = {}, extraSameDayCount = 0;
     for (var pr = 0; pr < present.length; pr++) {
-      uniquePresentMap[present[pr].Patient_ID] = true;
-      if (present[pr].Visit_Type === 'New') newVisitRows++;
-      else existingVisitRows++;
+      var pRow = present[pr];
+      if (pRow.Is_Extra_Same_Day) extraSameDayCount++;
+      if (!uniquePresentMap[pRow.Patient_ID]) {
+        uniquePresentMap[pRow.Patient_ID] = true;
+        if (pRow.Visit_Type === 'New') newVisitRows++;
+        else existingVisitRows++;
+      }
     }
 
     return {
@@ -1397,7 +1426,8 @@ var Store = (function () {
         totalScheduled: rows.length, present: present.length, absent: absent.length,
         pending: pending.length, walkIns: walkIns.length,
         newPatientsPresent: newVisitRows, existingPatientsPresent: existingVisitRows,
-        uniquePatientsPresent: Object.keys(uniquePresentMap).length
+        uniquePatientsPresent: Object.keys(uniquePresentMap).length,
+        extraSameDayCount: extraSameDayCount
       },
       rows: rows,
       duplicatePresentAlerts: duplicatePresentAlerts
@@ -1726,6 +1756,8 @@ var Store = (function () {
       date: date, monthKey: monthKey, totalRegisteredPatients: _snap.patients.length, activePatients: activePatients,
       newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
       totalScheduledToday: board.summary.totalScheduled, presentToday: board.summary.present,
+      uniquePatientsPresentToday: board.summary.uniquePatientsPresent || board.summary.present,
+      extraSameDayToday: board.summary.extraSameDayCount || 0,
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
       todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
@@ -1826,7 +1858,10 @@ var Store = (function () {
     return {
       date: date,
       counts: {
-        totalScheduled: board.summary.totalScheduled, present: board.summary.present, absent: board.summary.absent,
+        totalScheduled: board.summary.totalScheduled, present: board.summary.present,
+        uniquePatientsPresent: board.summary.uniquePatientsPresent || board.summary.present,
+        extraSameDayVisits: board.summary.extraSameDayCount || 0,
+        absent: board.summary.absent,
         pending: board.summary.pending, walkIns: board.summary.walkIns, newPatients: board.summary.newPatientsPresent, existingPatients: board.summary.existingPatientsPresent,
         tomorrowFollowups: tomorrowFollowups, activePatients: activePts
       },
