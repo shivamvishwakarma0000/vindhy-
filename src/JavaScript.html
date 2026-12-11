@@ -2631,22 +2631,68 @@ var App = (function () {
           '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(UI.month(prof.currentMonthStatus.billingPeriod)) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
 
         (prof.packages && prof.packages.length > 0 ?
-          '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Monthly &amp; Session Packages</h3><button class="btn btn-teal btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add 30-Day / Session Package</button></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Period</th><th>Days / Sessions</th><th>Amount &amp; Paid</th><th>Billing / Status</th><th>Action</th></tr></thead><tbody>' +
-          prof.packages.map(function (pk) {
-            var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk, prof.charges) : null;
-            var balDue = pkInfo ? pkInfo.balanceDue : Math.max(0, Number(pk.Package_Amount || 0) - Number(pk.Amount_Paid || 0));
-            var accDue = pkInfo && pkInfo.accruedDue !== undefined ? pkInfo.accruedDue : balDue;
-            return '<tr class="' + (accDue > 0 ? 'row-due-unpaid' : '') + '"><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + (pk.Notes ? ' • ' + UI.esc(pk.Notes) : '') + '</div></td>' +
-              '<td class="mono">' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</td>' +
-              '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')' + (pkInfo && pkInfo.perDayRate ? '<div class="help-text">' + UI.money(pkInfo.perDayRate) + '/day</div>' : '') + '</td>' +
-              '<td class="mono"><div>Total: ' + UI.money(pk.Package_Amount) + '</div><div class="help-text">Paid ' + UI.money(pk.Amount_Paid) + (accDue > 0 ? ' • <strong style="color:#B91C1C;">Accrued Due ' + UI.money(accDue) + '</strong>' : (balDue > 0 ? ' • Unbilled future: ' + UI.money(balDue) : '')) + '</div></td>' +
-              '<td>' + UI.statusBadge(pkInfo ? pkInfo.detailedBadge : pk.Package_Status) + ' ' + UI.statusBadge(pk.Package_Status) + '</td>' +
-              '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                (accDue > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay ' + UI.money(accDue) + '</button>' : (balDue > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Advance Pay</button>' : '')) +
-                '<button class="btn btn-secondary btn-sm" onclick="App.openEditPackageModal(\'' + UI.esc(pk.Package_ID) + '\')">Edit</button>' +
-              '</div></td></tr>';
-          }).join('') +
-          '</tbody></table></div></div></div>' : '') +
+          (function () {
+            var actPkgsProf = prof.packages.filter(function (pk) { return pk.Package_Status === 'Active'; });
+            var hasActLeft = actPkgsProf.some(function (pk) { return Number(pk.Sessions_Remaining || 0) > 0; });
+            var newestActPkg = actPkgsProf.slice().sort(function (a, b) { return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1; })[0];
+            var dupPkgBanner = actPkgsProf.length > 1
+              ? '<div class="alert alert-danger" style="margin:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+                  '<div><strong>⚠ Multiple Active Packages Detected (' + actPkgsProf.length + ')!</strong><br>A patient can only have <strong>1 active package</strong> at a time. Older duplicates also inflate Total Charges &amp; Paid amounts.</div>' +
+                  '<button type="button" class="btn btn-danger-outline btn-sm" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.cleanupDuplicatePackagesView(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(newestActPkg ? newestActPkg.Package_ID : '') + '\')">Keep Latest Only &amp; Remove Duplicates</button>' +
+                '</div>'
+              : '';
+            var headerRightBtn = hasActLeft
+              ? '<span class="badge badge-teal">1 Active Package Rule (Edit/Delete below)</span>'
+              : '<button class="btn btn-teal btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add 30-Day / Session Package</button>';
+            var desktopPkgRows = prof.packages.map(function (pk) {
+              var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk, prof.charges) : null;
+              var balDue = pkInfo ? pkInfo.balanceDue : Math.max(0, Number(pk.Package_Amount || 0) - Number(pk.Amount_Paid || 0));
+              var accDue = pkInfo && pkInfo.accruedDue !== undefined ? pkInfo.accruedDue : balDue;
+              var paidShown = pkInfo ? pkInfo.amountPaid : Number(pk.Amount_Paid || 0);
+              return '<tr class="' + (accDue > 0 ? 'row-due-unpaid' : '') + '"><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + (pk.Notes ? ' • ' + UI.esc(pk.Notes) : '') + '</div></td>' +
+                '<td class="mono">' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</td>' +
+                '<td class="mono">' + pk.Sessions_Used + ' used / <strong>' + pk.Sessions_Remaining + ' left</strong> (of ' + pk.Total_Sessions + ')' + (pkInfo && pkInfo.perDayRate ? '<div class="help-text">' + UI.money(pkInfo.perDayRate) + '/day</div>' : '') + '</td>' +
+                '<td class="mono"><div>Total: ' + UI.money(pk.Package_Amount) + '</div><div class="help-text">Paid ' + UI.money(paidShown) + (accDue > 0 ? ' • <strong style="color:#B91C1C;">Accrued Due ' + UI.money(accDue) + '</strong>' : (balDue > 0 ? ' • Unbilled future: ' + UI.money(balDue) : '')) + '</div></td>' +
+                '<td>' + UI.statusBadge(pkInfo ? pkInfo.detailedBadge : pk.Package_Status) + ' ' + UI.statusBadge(pk.Package_Status) + '</td>' +
+                '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  (accDue > 0 ? '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay ' + UI.money(accDue) + '</button>' : (balDue > 0 ? '<button class="btn btn-secondary btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Advance Pay</button>' : '')) +
+                  '<button class="btn btn-secondary btn-sm" onclick="App.openEditPackageModal(\'' + UI.esc(pk.Package_ID) + '\')">Edit</button>' +
+                  '<button class="btn btn-danger-outline btn-sm" onclick="App.openDeletePackageModal(\'' + UI.esc(pk.Package_ID) + '\', \'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pk.Package_Name) + '\')">Delete</button>' +
+                '</div></td></tr>';
+            }).join('');
+            var mobilePkgCards = prof.packages.map(function (pk) {
+              var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk, prof.charges) : null;
+              var balDue = pkInfo ? pkInfo.balanceDue : Math.max(0, Number(pk.Package_Amount || 0) - Number(pk.Amount_Paid || 0));
+              var accDue = pkInfo && pkInfo.accruedDue !== undefined ? pkInfo.accruedDue : balDue;
+              var paidShown = pkInfo ? pkInfo.amountPaid : Number(pk.Amount_Paid || 0);
+              return '<div class="mobile-card ' + (accDue > 0 ? 'status-box-due' : 'status-box-teal') + '">' +
+                '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+                  '<div style="min-width:0;"><strong>' + UI.esc(pk.Package_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pk.Package_ID) + '</span>' +
+                    '<div class="help-text mono">From ' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</div></div>' +
+                  UI.statusBadge(pk.Package_Status) +
+                '</div>' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;" class="mono">' +
+                  '<span>Total: <strong>' + UI.money(pk.Package_Amount) + '</strong></span>' +
+                  '<span>• Paid: <strong>' + UI.money(paidShown) + '</strong></span>' +
+                  (accDue > 0 ? '<span style="color:var(--danger);font-weight:700;">• Accrued Due: ' + UI.money(accDue) + '</span>' : '') +
+                  '<span>• ' + pk.Sessions_Used + ' used / ' + pk.Sessions_Remaining + ' left</span>' +
+                '</div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  (accDue > 0 ? '<button class="btn btn-teal btn-sm" style="flex:1;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')">Pay ' + UI.money(accDue) + '</button>' : '') +
+                  '<button class="btn btn-secondary btn-sm" style="flex:1;" onclick="App.openEditPackageModal(\'' + UI.esc(pk.Package_ID) + '\')">Edit</button>' +
+                  '<button class="btn btn-danger-outline btn-sm" style="flex:1;" onclick="App.openDeletePackageModal(\'' + UI.esc(pk.Package_ID) + '\', \'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pk.Package_Name) + '\')">Delete</button>' +
+                '</div>' +
+              '</div>';
+            }).join('');
+            return '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Monthly &amp; Session Packages</h3>' + headerRightBtn + '</div>' +
+              dupPkgBanner +
+              '<div class="card-body" style="padding:0;">' +
+                '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Package</th><th>Period</th><th>Days / Sessions</th><th>Amount &amp; Paid</th><th>Billing / Status</th><th>Action</th></tr></thead><tbody>' +
+                desktopPkgRows + '</tbody></table></div>' +
+                '<div class="mobile-cards">' + mobilePkgCards + '</div>' +
+              '</div></div>';
+          })()
+          : '') +
 
   
       '<div class="grid-2">' +
@@ -4814,6 +4860,29 @@ var App = (function () {
       return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
     }).join('');
     var prof = Store.hasSnapshot() ? Store.getPatientProfile(resolveAliasedId(patientId)) : null;
+    var existingActivePkgs = (prof && prof.packages) ? prof.packages.filter(function (pk) {
+      return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0;
+    }) : [];
+    if (existingActivePkgs.length > 0) {
+      var actPk = existingActivePkgs[existingActivePkgs.length - 1];
+      var actInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(actPk, prof.charges) : null;
+      var blockBody =
+        '<div class="alert alert-warning"><strong>Only 1 Active Package Allowed Per Patient!</strong><br>' +
+          UI.esc(patientName) + ' already has an active package: <strong>' + UI.esc(actPk.Package_ID) + ' — ' + UI.esc(actPk.Package_Name) + '</strong> (' +
+          UI.money(actPk.Package_Amount) + ' • From ' + UI.esc(UI.date(actPk.Start_Date)) + ' • ' + actPk.Sessions_Remaining + '/' + actPk.Total_Sessions + ' left).' +
+        '</div>' +
+        '<div style="font-size:13.5px;color:var(--navy);line-height:1.5;">' +
+          (existingActivePkgs.length > 1 ? '<p style="color:var(--danger);font-weight:700;">Note: This patient currently has ' + existingActivePkgs.length + ' duplicate active packages. Tap below to keep only the latest and delete older duplicates.</p>' : '') +
+          'You can <strong>Edit</strong> or <strong>Delete</strong> the existing package cleanly below.' +
+        '</div>';
+      var blockFooter =
+        '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
+        (existingActivePkgs.length > 1 ? '<button type="button" class="btn btn-danger-outline" onclick="App.closeModal(); App.cleanupDuplicatePackagesView(\'' + UI.esc(patientId) + '\', \'' + UI.esc(actPk.Package_ID) + '\')">Remove ' + (existingActivePkgs.length - 1) + ' Duplicate(s)</button>' : '') +
+        '<button type="button" class="btn btn-danger-outline" onclick="App.closeModal(); App.openDeletePackageModal(\'' + UI.esc(actPk.Package_ID) + '\', \'' + UI.esc(patientId) + '\', \'' + UI.esc(actPk.Package_Name) + '\')">Delete Package</button>' +
+        '<button type="button" class="btn btn-teal" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(patientId) + '\', \'payments\')">Manage Package</button>';
+      openModal('Active Package Already Assigned', blockBody, blockFooter, false);
+      return;
+    }
     var defaultAmt = (prof && prof.patient && Number(prof.patient.Agreed_Fee || 0) >= 500) ? Number(prof.patient.Agreed_Fee) : 5000;
     var body =
       '<div class="form-grid">' +
@@ -4892,6 +4961,8 @@ var App = (function () {
   }
 
   function submitCreatePackage(patientId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
     var billingChecked = document.querySelector('input[name="pkgBillingMode"]:checked');
     var billingMode = billingChecked ? billingChecked.value : 'Prepaid';
     var preset = (document.getElementById('pkgPreset') || {}).value || '30d';
@@ -4910,7 +4981,14 @@ var App = (function () {
       idempotencyKey: UI.generateIdempotencyKey('PKG')
     };
     if (Store.hasSnapshot() && Store.applyOptimisticPackage) {
-      Store.applyOptimisticPackage(payload);
+      var createdOpt = Store.applyOptimisticPackage(payload);
+      if (!createdOpt) {
+        state.activeModalSubmitLock = false;
+        closeModal();
+        toast('This patient already has an active package. Delete or edit the existing package first.', 'warning');
+        openProfile(resolvedPid, 'payments');
+        return;
+      }
       invalidateViewCache();
       closeModal();
       toast('✓ Package added (' + billingMode + ')', 'success');
@@ -4924,6 +5002,63 @@ var App = (function () {
     callApi('apiCreateSessionPackage', payload).then(function () {
       closeModal();
       toast('Session package created (' + billingMode + ').', 'success');
+      openProfile(resolvedPid, 'payments');
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function openDeletePackageModal(packageId, patientId, pkgName) {
+    var body =
+      '<div class="alert alert-danger"><strong>Delete Package ' + UI.esc(packageId) + '?</strong><br>' +
+        'Package: <strong>' + UI.esc(pkgName || packageId) + '</strong><br>' +
+        'This removes the package row, its linked package charge, and any mistaken payment recorded for this package from Google Sheets and recalculates monthly totals cleanly.' +
+      '</div>';
+    var footer =
+      '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button type="button" class="btn btn-danger-outline" style="background:var(--danger);color:#fff;border-color:var(--danger);" onclick="App.confirmDeletePackage(\'' + UI.esc(packageId) + '\', \'' + UI.esc(patientId) + '\')">Yes, Delete Package</button>';
+    openModal('Delete Mistaken / Duplicate Package', body, footer, false);
+  }
+
+  function confirmDeletePackage(packageId, patientId) {
+    if (state.activeModalSubmitLock) return;
+    state.activeModalSubmitLock = true;
+    var resolvedPid = resolveAliasedId(patientId);
+    if (Store.hasSnapshot() && Store.applyOptimisticDeletePackage && String(packageId || '').indexOf('PKG_TMP_') === -1) {
+      Store.applyOptimisticDeletePackage(packageId);
+      invalidateViewCache();
+      closeModal();
+      toast('✓ Deleted package ' + packageId + ' and recalculated totals.', 'success');
+      openProfile(resolvedPid, 'payments');
+      enqueueBackgroundWrite('Delete Package', function () {
+        return callRawGas('apiRpc', _authToken, 'apiDeletePackage', [packageId, 'Deleted from patient profile']);
+      });
+      return;
+    }
+    callApi('apiDeletePackage', packageId, 'Deleted from patient profile').then(function () {
+      closeModal();
+      toast('Deleted package ' + packageId + '.', 'success');
+      openProfile(resolvedPid, 'payments');
+    }).catch(function () {
+      state.activeModalSubmitLock = false;
+    });
+  }
+
+  function cleanupDuplicatePackagesView(patientId, keepPackageId) {
+    var resolvedPid = resolveAliasedId(patientId);
+    if (Store.hasSnapshot() && Store.applyOptimisticCleanupDuplicatePackages) {
+      var removed = Store.applyOptimisticCleanupDuplicatePackages(resolvedPid, keepPackageId);
+      invalidateViewCache();
+      toast('✓ Removed ' + removed.length + ' duplicate package(s) & recalculated totals.', 'success');
+      openProfile(resolvedPid, 'payments');
+      enqueueBackgroundWrite('Cleanup Duplicate Packages', function () {
+        return callRawGas('apiRpc', _authToken, 'apiCleanupDuplicatePackages', [resolvedPid, keepPackageId]);
+      });
+      return;
+    }
+    callApi('apiCleanupDuplicatePackages', resolvedPid, keepPackageId).then(function (res) {
+      var n = (res && res.removedPackageIds && res.removedPackageIds.length) || 0;
+      toast('Removed ' + n + ' duplicate package(s).', 'success');
       openProfile(resolvedPid, 'payments');
     });
   }
@@ -7861,6 +7996,9 @@ var App = (function () {
     submitVoidPayment: submitVoidPayment,
     openEditPackageModal: openEditPackageModal,
     submitEditPackage: submitEditPackage,
+    openDeletePackageModal: openDeletePackageModal,
+    confirmDeletePackage: confirmDeletePackage,
+    cleanupDuplicatePackagesView: cleanupDuplicatePackagesView,
     openTreatmentRecordModal: openTreatmentRecordModal,
     submitTreatmentRecord: submitTreatmentRecord,
     loadAuditLogsView: loadAuditLogsView,

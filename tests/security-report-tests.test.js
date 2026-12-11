@@ -1787,3 +1787,77 @@ test('45) Unified Paid + Due day-by-day breakdown, net refund deduction & non-em
   const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
   assert.doesNotMatch(jsSrc, /sum\.modes\b/);
 });
+
+test('46) Enforce single active package per patient + apiDeletePackage cleanly removes package, charge & mistaken payment', () => {
+  const env = createGasTestEnv();
+  const pt = env.apiRegisterPatient({
+    patientName: 'Single Pkg Pt',
+    phoneNumber: '9800445566',
+    age: 35,
+    primaryReason: 'Knee pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  assert.equal(pt.ok, true);
+  const pid = pt.data.patient.Patient_ID;
+
+  // 1. Create first Prepaid package ₹5,000
+  const pkg1 = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Package 1',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Prepaid',
+    amountPaidNow: 5000,
+    paymentMode: 'Cash',
+    startDate: '2026-12-08'
+  });
+  assert.equal(pkg1.ok, true);
+  assert.equal(env.apiGetDashboard('2026-12-11').data.allTimeCollection, 5000);
+
+  // 2. Attempting to create a second active package for the same patient MUST be blocked!
+  const pkgDup = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Duplicate Package',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    startDate: '2026-12-08'
+  });
+  assert.equal(pkgDup.ok, false);
+  assert.match(pkgDup.error, /already has an active package/i);
+
+  // Client Store also blocks optimistic duplicate package creation
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+  assert.equal(compCtx.Store.applyOptimisticPackage({
+    patientId: pid, durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', startDate: '2026-12-08'
+  }), null);
+
+  // 3. Delete mistaken package -> erases Package, Charge & ₹5,000 payment cleanly, then allows assigning new Postpaid package
+  const delRes = env.apiDeletePackage(pkg1.data.pkg.Package_ID, 'Mistaken prepaid entry');
+  assert.equal(delRes.ok, true);
+  assert.equal(env.apiGetDashboard('2026-12-11').data.allTimeCollection, 0);
+  assert.equal(env.apiGetPatientProfile(pid).data.packages.length, 0);
+  assert.equal(env.apiGetPatientProfile(pid).data.financialSummary.totalCharges, 0);
+
+  const pkg2 = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Postpaid Clean',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    startDate: '2026-12-08'
+  });
+  assert.equal(pkg2.ok, true);
+  assert.equal(env.apiGetPatientProfile(pid).data.packages.length, 1);
+});

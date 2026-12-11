@@ -435,14 +435,25 @@ var Store = (function () {
     if (chgList && chgList.length > 0) {
       var pkgIdStr = String(pkg.Package_ID || '');
       var linkedChg = null;
-      for (var c = 0; c < chgList.length; c++) {
-        var ch = chgList[c];
-        if (!ch || ch.Charge_Status === 'Cancelled') continue;
-        var desc = String(ch.Description || '');
-        if ((pkgIdStr && desc.indexOf('[' + pkgIdStr + ']') !== -1) ||
-            (ch.Charge_Type === 'Package' && String(ch.Charge_Date || '') === String(pkg.Start_Date || '') && toPaise(ch.Net_Amount || 0) === amtP)) {
-          linkedChg = ch;
+      var anyTaggedPkgCharge = false;
+      for (var c0 = 0; c0 < chgList.length; c0++) {
+        var ch0 = chgList[c0];
+        if (!ch0 || ch0.Charge_Status === 'Cancelled') continue;
+        var desc0 = String(ch0.Description || '');
+        if (/\[PKG[^\]]+\]/i.test(desc0)) anyTaggedPkgCharge = true;
+        if (pkgIdStr && desc0.indexOf('[' + pkgIdStr + ']') !== -1) {
+          linkedChg = ch0;
           break;
+        }
+      }
+      if (!linkedChg && !anyTaggedPkgCharge) {
+        for (var c1 = 0; c1 < chgList.length; c1++) {
+          var ch1 = chgList[c1];
+          if (!ch1 || ch1.Charge_Status === 'Cancelled') continue;
+          if (ch1.Charge_Type === 'Package' && String(ch1.Charge_Date || '') === String(pkg.Start_Date || '') && toPaise(ch1.Net_Amount || 0) === amtP) {
+            linkedChg = ch1;
+            break;
+          }
         }
       }
       if (linkedChg) {
@@ -492,6 +503,12 @@ var Store = (function () {
 
   function applyOptimisticPackageInternal_(payload) {
     if (!_snap || !payload || !payload.patientId) return null;
+    var curPtPkgs = (_byPt && _byPt.packages && _byPt.packages[payload.patientId]) || [];
+    for (var ep = 0; ep < curPtPkgs.length; ep++) {
+      if (curPtPkgs[ep].Package_Status === 'Active' && Number(curPtPkgs[ep].Sessions_Remaining || 0) > 0) {
+        return null;
+      }
+    }
     var dur = parseInt(payload.durationDays || payload.packageDays || 0, 10);
     var startDate = payload.startDate || _snap.today;
     var expiryDate = payload.expiryDate || (dur > 0 ? addDays(startDate, dur - 1) : '');
@@ -2167,6 +2184,50 @@ var Store = (function () {
     };
   }
 
+  function applyOptimisticDeletePackage(packageId) {
+    if (!_snap || !packageId) return false;
+    var removedChgIds = {};
+    _snap.charges = (_snap.charges || []).filter(function (c) {
+      if (String(c.Description || '').indexOf('[' + packageId + ']') !== -1) {
+        removedChgIds[c.Charge_ID] = true;
+        return false;
+      }
+      return true;
+    });
+    _snap.allocations = (_snap.allocations || []).filter(function (a) {
+      return !removedChgIds[a.Charge_ID];
+    });
+    _snap.payments = (_snap.payments || []).filter(function (py) {
+      if (py.Related_Charge_ID && removedChgIds[py.Related_Charge_ID]) return false;
+      if (String(py.Notes || '').indexOf(packageId) !== -1) return false;
+      return true;
+    });
+    _snap.packages = (_snap.packages || []).filter(function (pk) {
+      return pk.Package_ID !== packageId;
+    });
+    setSnapshot(_snap);
+    return true;
+  }
+
+  function applyOptimisticCleanupDuplicatePackages(patientId, keepPackageId) {
+    if (!_snap || !patientId) return [];
+    var active = (_snap.packages || []).filter(function (pk) {
+      return pk.Patient_ID === patientId && pk.Package_Status === 'Active';
+    }).sort(function (a, b) {
+      return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+    });
+    if (active.length <= 1) return [];
+    var keepId = keepPackageId || active[0].Package_ID;
+    var removed = [];
+    for (var i = 0; i < active.length; i++) {
+      if (active[i].Package_ID !== keepId) {
+        removed.push(active[i].Package_ID);
+        applyOptimisticDeletePackage(active[i].Package_ID);
+      }
+    }
+    return removed;
+  }
+
   return {
     setSnapshot: setSnapshot,
     mergePartialSnapshot: mergePartialSnapshot,
@@ -2175,6 +2236,8 @@ var Store = (function () {
     predictNextPatientId: predictNextPatientId,
     applyOptimisticPatient: applyOptimisticPatient,
     applyOptimisticPackage: applyOptimisticPackage,
+    applyOptimisticDeletePackage: applyOptimisticDeletePackage,
+    applyOptimisticCleanupDuplicatePackages: applyOptimisticCleanupDuplicatePackages,
     getPackageBillingInfo: getPackageBillingInfo,
     applyOptimisticPresent: applyOptimisticPresent,
     applyOptimisticPatientPatch: applyOptimisticPatientPatch,

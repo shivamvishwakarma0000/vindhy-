@@ -101,14 +101,25 @@ var PackagesService = (function () {
     if (ptCharges && ptCharges.length > 0) {
       var pkgIdStr = String(pkg.Package_ID || '');
       var linkedChg = null;
-      for (var c = 0; c < ptCharges.length; c++) {
-        var ch = ptCharges[c];
-        if (!ch || ch.Charge_Status === 'Cancelled') continue;
-        var desc = String(ch.Description || '');
-        if ((pkgIdStr && desc.indexOf('[' + pkgIdStr + ']') !== -1) ||
-            (ch.Charge_Type === 'Package' && String(ch.Charge_Date || '') === String(pkg.Start_Date || '') && Validation.toPaise(ch.Net_Amount || 0) === amtP)) {
-          linkedChg = ch;
+      var anyTaggedPkgCharge = false;
+      for (var c0 = 0; c0 < ptCharges.length; c0++) {
+        var ch0 = ptCharges[c0];
+        if (!ch0 || ch0.Charge_Status === 'Cancelled') continue;
+        var desc0 = String(ch0.Description || '');
+        if (/\[PKG[^\]]+\]/i.test(desc0)) anyTaggedPkgCharge = true;
+        if (pkgIdStr && desc0.indexOf('[' + pkgIdStr + ']') !== -1) {
+          linkedChg = ch0;
           break;
+        }
+      }
+      if (!linkedChg && !anyTaggedPkgCharge) {
+        for (var c1 = 0; c1 < ptCharges.length; c1++) {
+          var ch1 = ptCharges[c1];
+          if (!ch1 || ch1.Charge_Status === 'Cancelled') continue;
+          if (ch1.Charge_Type === 'Package' && String(ch1.Charge_Date || '') === String(pkg.Start_Date || '') && Validation.toPaise(ch1.Net_Amount || 0) === amtP) {
+            linkedChg = ch1;
+            break;
+          }
         }
       }
       if (linkedChg) {
@@ -307,6 +318,28 @@ var PackagesService = (function () {
     var ctx = ctxOverride || Security.getCurrentContext();
     var patientId = Validation.cleanText(payload.patientId, 30);
     if (!patientId) throw new Error('Patient ID is required.');
+
+    // Enforce single active package rule per patient (prevent duplicate/accidental multi-package assignment)
+    var existingPtPkgs = getPatientPackages(patientId);
+    var idempKey = Validation.cleanText(payload.idempotencyKey || '', 80);
+    if (idempKey) {
+      for (var ik = 0; ik < existingPtPkgs.length; ik++) {
+        if (String(existingPtPkgs[ik].Notes || '').indexOf('[KEY:' + idempKey + ']') !== -1) {
+          return { pkg: existingPtPkgs[ik], charge: null, billingInfo: getPackageBillingInfo(existingPtPkgs[ik]) };
+        }
+      }
+    }
+    var activeExisting = null;
+    for (var ep = 0; ep < existingPtPkgs.length; ep++) {
+      var ePkg = existingPtPkgs[ep];
+      if (ePkg.Package_Status === 'Active' && Number(ePkg.Sessions_Remaining || 0) > 0) {
+        activeExisting = ePkg;
+        break;
+      }
+    }
+    if (activeExisting) {
+      throw new Error('Patient already has an active package (' + activeExisting.Package_ID + ': ' + activeExisting.Package_Name + ', ' + activeExisting.Sessions_Remaining + ' left). Edit or delete the existing active package first instead of adding another.');
+    }
 
     var durationDays = parseInt(payload.durationDays || payload.packageDays || 0, 10);
     var defaultName = durationDays === 30
@@ -512,6 +545,108 @@ var PackagesService = (function () {
     });
   }
 
+  function deletePackageInternal_(packageId, reason) {
+    var pkgs = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    var target = null;
+    for (var i = 0; i < pkgs.length; i++) {
+      if (pkgs[i].Package_ID === packageId) { target = pkgs[i]; break; }
+    }
+    if (!target) throw new Error('Package "' + packageId + '" was not found.');
+
+    var pid = target.Patient_ID;
+    var allChgs = Database.readSheetObjects(CONFIG.SHEETS.CHARGES).filter(function (c) { return c.Patient_ID === pid; });
+    var linkedChgIds = {};
+    for (var c = 0; c < allChgs.length; c++) {
+      var ch = allChgs[c];
+      if (String(ch.Description || '').indexOf('[' + packageId + ']') !== -1) {
+        linkedChgIds[ch.Charge_ID] = true;
+      }
+    }
+
+    var allocs = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS).filter(function (a) { return a.Patient_ID === pid; });
+    var deletedAllocs = 0, deletedPays = 0, deletedCharges = 0;
+    var txIdsToDelete = {};
+    for (var al = 0; al < allocs.length; al++) {
+      if (linkedChgIds[allocs[al].Charge_ID] && allocs[al].Transaction_ID) {
+        txIdsToDelete[allocs[al].Transaction_ID] = true;
+      }
+    }
+    var pays = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS).filter(function (py) { return py.Patient_ID === pid; });
+    for (var py = 0; py < pays.length; py++) {
+      var pObj = pays[py];
+      if ((pObj.Related_Charge_ID && linkedChgIds[pObj.Related_Charge_ID]) || String(pObj.Notes || '').indexOf(packageId) !== -1) {
+        txIdsToDelete[pObj.Transaction_ID] = true;
+      }
+    }
+
+    for (var chId in linkedChgIds) {
+      if (linkedChgIds.hasOwnProperty(chId)) {
+        deletedAllocs += Database.deleteRowsByColumn(CONFIG.SHEETS.ALLOCATIONS, 'Charge_ID', chId);
+        deletedCharges += Database.deleteRowsByColumn(CONFIG.SHEETS.CHARGES, 'Charge_ID', chId);
+      }
+    }
+    for (var txId in txIdsToDelete) {
+      if (txIdsToDelete.hasOwnProperty(txId)) {
+        deletedAllocs += Database.deleteRowsByColumn(CONFIG.SHEETS.ALLOCATIONS, 'Transaction_ID', txId);
+        deletedPays += Database.deleteRowsByColumn(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', txId);
+      }
+    }
+    var deletedPkgRows = Database.deleteRowsByColumn(CONFIG.SHEETS.PACKAGES, 'Package_ID', packageId);
+
+    // Re-sync remaining active package on patient if one exists; otherwise leave fee type untouched or revert only if Advance/Package with no active pkgs
+    var remainingPkgs = getPatientPackages(pid).filter(function (pk) { return pk.Package_Status === 'Active'; });
+    if (remainingPkgs.length > 0) {
+      syncPatientPlanForActivePackageInternal_(pid, remainingPkgs[remainingPkgs.length - 1], null);
+    }
+
+    Security.logAudit('Package', packageId, 'DELETE_PACKAGE', Validation.cleanText(reason || ('Deleted duplicate/mistaken package ' + packageId + ' for ' + pid), 250), target, {
+      deletedPkgRows: deletedPkgRows,
+      deletedCharges: deletedCharges,
+      deletedPays: deletedPays,
+      deletedAllocs: deletedAllocs
+    });
+    return {
+      deletedPackageId: packageId,
+      patientId: pid,
+      deletedPkgRows: deletedPkgRows,
+      deletedCharges: deletedCharges,
+      deletedPays: deletedPays
+    };
+  }
+
+  function deletePackage(packageId, reason) {
+    return Database.withLock(function () {
+      Security.requirePermission('package.write');
+      return deletePackageInternal_(packageId, reason);
+    });
+  }
+
+  function cleanupDuplicatePackages(patientId, keepPackageId) {
+    return Database.withLock(function () {
+      Security.requirePermission('package.write');
+      var pid = Validation.cleanText(patientId, 30);
+      if (!pid) throw new Error('Patient ID is required.');
+      var activePkgs = getPatientPackages(pid).filter(function (pk) { return pk.Package_Status === 'Active'; });
+      if (activePkgs.length <= 1) {
+        return { patientId: pid, keptPackageId: activePkgs[0] ? activePkgs[0].Package_ID : '', removedPackageIds: [] };
+      }
+      activePkgs.sort(function (a, b) {
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      });
+      var keepId = keepPackageId && activePkgs.some(function (x) { return x.Package_ID === keepPackageId; })
+        ? keepPackageId
+        : activePkgs[0].Package_ID;
+      var removed = [];
+      for (var i = 0; i < activePkgs.length; i++) {
+        if (activePkgs[i].Package_ID !== keepId) {
+          deletePackageInternal_(activePkgs[i].Package_ID, 'Auto-removed duplicate active package; kept ' + keepId);
+          removed.push(activePkgs[i].Package_ID);
+        }
+      }
+      return { patientId: pid, keptPackageId: keepId, removedPackageIds: removed };
+    });
+  }
+
   return {
     getPatientPackages: getPatientPackages,
     getPackageBillingInfo: getPackageBillingInfo,
@@ -521,6 +656,8 @@ var PackagesService = (function () {
     reconcileAllActivePackageOverlaps: reconcileAllActivePackageOverlaps,
     createSessionPackage: createSessionPackage,
     updateSessionPackage: updateSessionPackage,
+    deletePackage: deletePackage,
+    cleanupDuplicatePackages: cleanupDuplicatePackages,
     consumePackageSession: consumePackageSession,
     restorePackageSession: restorePackageSession
   };

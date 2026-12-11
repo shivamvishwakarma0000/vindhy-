@@ -405,6 +405,8 @@ function apiRpc(token, fnName, args) {
     apiAdjustCharge: apiAdjustCharge,
     apiCreateSessionPackage: apiCreateSessionPackage,
     apiUpdateSessionPackage: apiUpdateSessionPackage,
+    apiDeletePackage: apiDeletePackage,
+    apiCleanupDuplicatePackages: apiCleanupDuplicatePackages,
     apiGetDailyReport: apiGetDailyReport,
     apiGetMonthlyReport: apiGetMonthlyReport,
     apiExportReportCsv: apiExportReportCsv,
@@ -443,8 +445,10 @@ function apiRpc(token, fnName, args) {
     apiCreateMonthlyCharge: ['charges'],
     apiCreateCustomCharge: ['charges'],
     apiAdjustCharge: ['charges', 'packages'],
-    apiCreateSessionPackage: ['packages', 'charges', 'payments', 'allocations'],
-    apiUpdateSessionPackage: ['packages'],
+    apiCreateSessionPackage: ['patients', 'packages', 'charges', 'payments', 'allocations'],
+    apiUpdateSessionPackage: ['patients', 'packages'],
+    apiDeletePackage: ['patients', 'packages', 'charges', 'payments', 'allocations'],
+    apiCleanupDuplicatePackages: ['patients', 'packages', 'charges', 'payments', 'allocations'],
     apiSaveSettings: 'SETTINGS',
     apiRunManualBackup: [],
     apiConfigureScheduledBackup: [],
@@ -718,6 +722,18 @@ function apiCreateSessionPackage(payload) {
 function apiUpdateSessionPackage(packageId, payload) {
   return executeApi_('package.write', function () {
     return PackagesService.updateSessionPackage(packageId, payload);
+  });
+}
+
+function apiDeletePackage(packageId, reason) {
+  return executeApi_('package.write', function () {
+    return PackagesService.deletePackage(packageId, reason);
+  });
+}
+
+function apiCleanupDuplicatePackages(patientId, keepPackageId) {
+  return executeApi_('package.write', function () {
+    return PackagesService.cleanupDuplicatePackages(patientId, keepPackageId);
   });
 }
 
