@@ -1977,10 +1977,20 @@ var App = (function () {
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
-        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
-          '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
-          '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
-          '<div class="kpi-sub">Per-day present accrued • Not in earned</div>' +
+        '<div class="kpi-card accent-danger kpi-due-card">' +
+          '<div class="kpi-label"><span>Outstanding Dues</span><button type="button" class="kpi-link-btn" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="View all unpaid patients">View →</button></div>' +
+          '<div class="kpi-dual-split">' +
+            '<div class="kpi-dual-col" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all clinic dues">' +
+              '<div class="kpi-dual-lbl">Total Due</div>' +
+              '<div class="kpi-value kpi-due-val" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
+            '</div>' +
+            '<div class="kpi-dual-divider"></div>' +
+            '<div class="kpi-dual-col" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')" title="Tap to view dues generated on ' + UI.esc(dispDate) + '">' +
+              '<div class="kpi-dual-lbl">' + (isToday ? 'Today Due' : UI.esc(dispDate) + ' Due') + '</div>' +
+              '<div class="kpi-value kpi-due-val" style="color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--navy)') + ';">' + UI.money(d.todayNewDues || 0) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthUnpaidPending || 0) + ' • Tap Total or ' + (isToday ? 'Today' : 'Date') + '</div>' +
         '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
@@ -7863,6 +7873,72 @@ var App = (function () {
     if (bannerEl) {
       if (info.isVisited) {
         bannerEl.innerHTML =
+          '<div style="background:#FEF6E7;border:1px solid #F4D59A;border-left:4px solid #D99527;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7C4F08;">' +
+            '<strong>Already marked Visited on ' + UI.esc(UI.date(dateVal)) + '</strong>' +
+            (info.log && info.log.Visit_Time ? ' at ' + UI.esc(info.log.Visit_Time) : '') +
+            '. Pick any older/unmarked date above to mark a missed day.' +
+          '</div>';
+      } else if (info.isMissed) {
+        bannerEl.innerHTML =
+          '<div style="background:#FFFBEB;border:1px solid #FCD34D;border-left:4px solid #B45309;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#92400E;">' +
+            'Previously marked <strong>' + UI.esc(info.log.Visit_Status) + '</strong> on ' + UI.esc(UI.date(dateVal)) + ' — saving will update it to <strong>Visited</strong>.' +
+          '</div>';
+      } else {
+        bannerEl.innerHTML =
+          '<div style="background:#ECFDF5;border:1px solid #86EFAC;border-left:4px solid #16865B;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#166534;">' +
+            '✓ <strong>' + UI.esc(UI.date(dateVal)) + '</strong> is unmarked — ready to save Home Visit.' +
+          '</div>';
+      }
+    }
+    if (saveBtn) {
+      saveBtn.disabled = info.isVisited;
+      saveBtn.innerHTML = info.isVisited
+        ? ('Already Visited on ' + UI.esc(UI.date(dateVal)))
+        : '✓ Save Home Visit';
+    }
+  }
+
+  function openHvVisitModal(hvId, dateStr) {
+    var prof = HomeVisitStore.getPatientProfile(hvId);
+    if (!prof) return;
+    var pt = prof.patient;
+    var targetDate = dateStr || state.hvDate || state.today;
+    var paySection = renderHvVisitPaySectionHtml_(pt, targetDate);
+
+    var body =
+      '<div style="margin-bottom:10px;"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ')</div>' +
+      '<div class="form-grid" style="margin-bottom:10px;">' +
+        '<div class="form-group full">' +
+          '<label for="hvVisitDate">Visit Date * (Default Today — pick any old or today date)</label>' +
+          '<input id="hvVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.onHvVisitDateChange(\'' + UI.esc(hvId) + '\')" oninput="App.onHvVisitDateChange(\'' + UI.esc(hvId) + '\')">' +
+          '<div id="hvVisitDateBanner" style="margin-top:6px;"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div id="hvVisitPayWrap">' + paySection + '</div>' +
+      '<div class="form-group" style="margin-top:8px;"><label>Visit / Exercise Notes (optional)</label><input id="hvVisitNotes" class="input" placeholder="e.g., Knee flexion 110°, IFT + exercise done"></div>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button id="hvVisitSaveBtn" type="button" class="btn btn-teal" onclick="App.submitHvVisit(\'' + UI.esc(hvId) + '\', \'' + UI.esc(targetDate) + '\')">✓ Save Home Visit</button>';
+    openModal('Mark Home Visit — Present / Visited', body, footer, true);
+    onHvVisitDateChange(hvId);
+  }
+
+  function submitHvVisit(hvId, dateStr) {
+    var dateEl = document.getElementById('hvVisitDate');
+    var chosenDate = (dateEl && dateEl.value) ? dateEl.value.trim() : (dateStr || state.today);
+    if (!chosenDate) {
+      toast('Please select a valid Visit Date.', 'warning');
+      return;
+    }
+    var lookup = getHvDateLookup_(hvId, chosenDate);
+    if (lookup.isVisited) {
+      toast('Already marked Visited on ' + UI.date(chosenDate) + '. Choose another old/unmarked date.', 'warning');
+      return;
+    }
+    var actEl = document.getElementById('hvVisitPayAction');
+    var amtEl = document.getElementById('hvVisitPayAmt');
+    var modeEl = document.getElementById('hvVisitPayMode');
+    var notesEl = document.getElementById('hvVisitNotes');
+    var payAction = actEl ? actEl.value : 'later';
     var collectingNow = payAction === 'paid' || payAction === 'collect_advance';
     var payload = {
       hvPatientId: hvId,

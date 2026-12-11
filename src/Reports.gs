@@ -97,6 +97,7 @@ var ReportsService = (function () {
     }
 
     var totalOutstandingDuesPaise = 0;
+    var todayNewDuesPaise = 0;
     var monthBilledBudgetPaise = 0;
     var monthUnpaidPendingPaise = 0;
     var allTimeBilledBudgetPaise = 0;
@@ -107,6 +108,9 @@ var ReportsService = (function () {
       var cRemP = cAcc.effectiveDuePaise;
       totalOutstandingDuesPaise += cRemP;
       allTimeBilledBudgetPaise += cNetP;
+      if (String(charges[c].Charge_Date || '') === date) {
+        todayNewDuesPaise += cRemP;
+      }
       if (String(charges[c].Charge_Date || '').slice(0, 7) === monthKey) {
         monthBilledBudgetPaise += cNetP;
         monthUnpaidPendingPaise += cRemP;
@@ -165,6 +169,7 @@ var ReportsService = (function () {
       allTimeRefunds: Validation.fromPaise(allTimeRefundsPaise),
       allTimeNetCollection: Validation.fromPaise(allTimeCollectedPaise - allTimeRefundsPaise),
       allTimeBilledBudget: Validation.fromPaise(allTimeBilledBudgetPaise),
+      todayNewDues: Validation.fromPaise(todayNewDuesPaise),
       outstandingPatientDues: Validation.fromPaise(totalOutstandingDuesPaise),
       upcomingFollowups: upcomingFollowups,
       overdueFollowups: overdueFollowups,

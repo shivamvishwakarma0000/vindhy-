@@ -2262,3 +2262,38 @@ test('51) Mobile / Browser Back button steps back 1 screen at a time (Overlay ->
   popHandler();
   assert.equal(elems.topbarTitle.textContent, 'Dashboard');
 });
+
+test('52) Dashboard Due KPI box displays both Total Due and Today Due consistently across Store, Reports.gs, and UI', () => {
+  const env = createGasTestEnv({ today: '2026-12-11' });
+  const p1 = env.apiRegisterPatient({ patientName: 'Aman Verma', phoneNumber: '9111111111', age: 35, primaryReason: 'Neck pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const p2 = env.apiRegisterPatient({ patientName: 'Rohit Singh', phoneNumber: '9222222222', age: 42, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 300 }).data.patient.Patient_ID;
+
+  // Earlier date unpaid charge (₹200 on 09/12/2026) + Today unpaid charge (₹300 on 11/12/2026)
+  env.apiMarkAttendance({ patientId: p1, visitDate: '2026-12-09', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+  env.apiMarkAttendance({ patientId: p2, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+
+  const dashServer = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashServer.outstandingPatientDues, 500);
+  assert.equal(dashServer.todayNewDues, 300);
+
+  // Verify Store.getDashboardSummary produces the exact same Total Due & Today Due
+  const vm = require('vm');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  const snap = env.apiGetClinicSnapshot(true).data;
+  compSandbox.Store.setSnapshot(snap);
+  const dashStore = compSandbox.Store.getDashboardSummary('2026-12-11');
+  assert.equal(dashStore.outstandingPatientDues, 500);
+  assert.equal(dashStore.todayNewDues, 300);
+
+  // Verify JavaScript.html renders both Total Due and Today Due inside the single Due box with separate drill-downs
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.match(jsSrc, /kpi-dual-split/);
+  assert.match(jsSrc, /Total Due/);
+  assert.match(jsSrc, /Today Due/);
+  assert.match(jsSrc, /todayNewDues/);
+  assert.match(jsSrc, /openPendingDuesModal[^;\n]*\\'all\\'/);
+  assert.match(jsSrc, /openPendingDuesModal[^;\n]*\\'date\\'/);
+});

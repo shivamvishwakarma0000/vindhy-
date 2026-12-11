@@ -659,6 +659,53 @@
   .kpi-card.accent-success { border-color: #BBE5D0; border-left: 4px solid var(--success); background: #F4FBF7; }
   .kpi-card.accent-warning { border-color: #F4D8A2; border-left: 4px solid var(--warning); background: #FFFBF3; }
   .kpi-card.accent-danger { border-color: #F4C7C7; border-left: 4px solid var(--danger); background: #FEF6F6; }
+  .kpi-link-btn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--danger);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .kpi-link-btn:hover { text-decoration: underline; }
+  .kpi-dual-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+    margin: 2px 0;
+  }
+  .kpi-dual-col {
+    min-width: 0;
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    transition: background 0.15s ease;
+  }
+  .kpi-dual-col:hover { background: rgba(185, 28, 28, 0.06); }
+  .kpi-dual-lbl {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kpi-due-val {
+    font-size: 18.5px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .kpi-dual-divider {
+    background: #F1BABA;
+    width: 1px;
+    margin: 2px 0;
+  }
 
   .grid-2 {
     display: grid;
@@ -1817,6 +1864,9 @@
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
     .kpi-card { padding: 11px 12px; }
     .kpi-value { font-size: 17px; }
+    .kpi-dual-split { gap: 5px; }
+    .kpi-dual-lbl { font-size: 9.5px; }
+    .kpi-due-val { font-size: 14.5px; }
     .dash-mini-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .stat-row-box:not(.dash-mini-strip):not(.pay-stat-4) > .stat-mini:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .stat-mini { padding: 9px 10px; display: flex; flex-direction: column; justify-content: center; }
@@ -4633,7 +4683,7 @@ var Store = (function () {
         if (txD === date) refP += amtP;
       }
     }
-    var duesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
+    var duesP = 0, todayDuesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
     for (var c = 0; c < _snap.charges.length; c++) {
       var chRow = _snap.charges[c];
       if (chRow.Charge_Status === 'Cancelled') continue;
@@ -4641,6 +4691,9 @@ var Store = (function () {
       var chRem = getChargeAccruedBreakdown(chRow).effectiveDuePaise;
       duesP += chRem;
       aBilledP += chNet;
+      if (String(chRow.Charge_Date || '') === date) {
+        todayDuesP += chRem;
+      }
       if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
         mBilledP += chNet;
         mPendingP += chRem;
@@ -4676,6 +4729,7 @@ var Store = (function () {
       allTimeCollection: fromPaise(Math.max(0, aColP - aRefP)), allTimeDirectPayments: fromPaise(aDirP),
       allTimeAdvanceDeposits: fromPaise(aAdvP), allTimeRefunds: fromPaise(aRefP),
       allTimeNetCollection: fromPaise(aColP - aRefP), allTimeBilledBudget: fromPaise(aBilledP),
+      todayNewDues: fromPaise(todayDuesP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
       paymentModesBreakdown: buildModes(modeP),
       monthModesBreakdown: buildModes(mModeP),
@@ -8848,10 +8902,20 @@ var App = (function () {
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
-        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
-          '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
-          '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
-          '<div class="kpi-sub">Per-day present accrued • Not in earned</div>' +
+        '<div class="kpi-card accent-danger kpi-due-card">' +
+          '<div class="kpi-label"><span>Outstanding Dues</span><button type="button" class="kpi-link-btn" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="View all unpaid patients">View →</button></div>' +
+          '<div class="kpi-dual-split">' +
+            '<div class="kpi-dual-col" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all clinic dues">' +
+              '<div class="kpi-dual-lbl">Total Due</div>' +
+              '<div class="kpi-value kpi-due-val" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
+            '</div>' +
+            '<div class="kpi-dual-divider"></div>' +
+            '<div class="kpi-dual-col" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')" title="Tap to view dues generated on ' + UI.esc(dispDate) + '">' +
+              '<div class="kpi-dual-lbl">' + (isToday ? 'Today Due' : UI.esc(dispDate) + ' Due') + '</div>' +
+              '<div class="kpi-value kpi-due-val" style="color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--navy)') + ';">' + UI.money(d.todayNewDues || 0) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthUnpaidPending || 0) + ' • Tap Total or ' + (isToday ? 'Today' : 'Date') + '</div>' +
         '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
@@ -15547,7 +15611,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj3cjsp","builtAt":"2026-12-11T14:38:28.921Z","parentCommit":"8dd483c767880db4f805ab51ce96fd5290822e35","parentShort":"8dd483c"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj3ss0r","builtAt":"2026-12-11T14:51:06.075Z","parentCommit":"df83478b1a64073d0f3eee3a3ca6b6d3dfa1717a","parentShort":"df83478"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

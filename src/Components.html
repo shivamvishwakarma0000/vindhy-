@@ -1774,7 +1774,7 @@ var Store = (function () {
         if (txD === date) refP += amtP;
       }
     }
-    var duesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
+    var duesP = 0, todayDuesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
     for (var c = 0; c < _snap.charges.length; c++) {
       var chRow = _snap.charges[c];
       if (chRow.Charge_Status === 'Cancelled') continue;
@@ -1782,6 +1782,9 @@ var Store = (function () {
       var chRem = getChargeAccruedBreakdown(chRow).effectiveDuePaise;
       duesP += chRem;
       aBilledP += chNet;
+      if (String(chRow.Charge_Date || '') === date) {
+        todayDuesP += chRem;
+      }
       if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
         mBilledP += chNet;
         mPendingP += chRem;
@@ -1817,6 +1820,7 @@ var Store = (function () {
       allTimeCollection: fromPaise(Math.max(0, aColP - aRefP)), allTimeDirectPayments: fromPaise(aDirP),
       allTimeAdvanceDeposits: fromPaise(aAdvP), allTimeRefunds: fromPaise(aRefP),
       allTimeNetCollection: fromPaise(aColP - aRefP), allTimeBilledBudget: fromPaise(aBilledP),
+      todayNewDues: fromPaise(todayDuesP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
       paymentModesBreakdown: buildModes(modeP),
       monthModesBreakdown: buildModes(mModeP),
