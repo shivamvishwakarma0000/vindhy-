@@ -1973,4 +1973,25 @@ test('47) Critical 2nd Visit Same Day: strict default block intact, intentional 
   assert.equal(pkgSep.ok, true);
   assert.equal(pkgSep.data.charge.Net_Amount, 200);
   assert.equal(env.apiGetPatientProfile(pkgPid).data.packages[0].Sessions_Used, 1);
+
+  // 8. Home Visit Visit Date picker & backdated Visited entry check (default today, old date allowed & deduped)
+  const hvReg = env.apiRegisterHvPatient({
+    patientName: 'HV Backdate Check',
+    phoneNumber: '9876500099',
+    address: 'Civil Lines',
+    planType: 'Postpaid After Month',
+    billingBasis: 'Monthly Fixed',
+    agreedFee: 10000,
+    planStartDate: '2026-12-01'
+  });
+  assert.equal(hvReg.ok, true);
+  const hvPid = hvReg.data.patient.HV_Patient_ID;
+  const hvToday = env.apiMarkHvVisit({ hvPatientId: hvPid, visitDate: '2026-12-11', visitStatus: 'Visited', paymentAction: 'later' });
+  assert.equal(hvToday.ok, true);
+  const hvOld = env.apiMarkHvVisit({ hvPatientId: hvPid, visitDate: '2026-12-08', visitStatus: 'Visited', paymentAction: 'later' });
+  assert.equal(hvOld.ok, true);
+  assert.equal(Boolean(hvOld.data.duplicatePrevented), false);
+  const hvOldDup = env.apiMarkHvVisit({ hvPatientId: hvPid, visitDate: '2026-12-08', visitStatus: 'Visited', paymentAction: 'later' });
+  assert.equal(hvOldDup.ok, true);
+  assert.equal(hvOldDup.data.duplicatePrevented, true);
 });
