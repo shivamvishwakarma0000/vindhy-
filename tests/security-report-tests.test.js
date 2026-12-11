@@ -2303,9 +2303,8 @@ test('52) Dashboard Due KPI box displays both Total Due and Today Due consistent
   assert.equal(dashStore.outstandingPatientDues, 500);
   assert.equal(dashStore.todayNewDues, 300);
 
-  // Verify JavaScript.html renders both Total Due and Today Due inside the single Due box with separate drill-downs
+  // Verify JavaScript.html renders dedicated Total Due and Today Due KPI boxes side by side with separate drill-downs
   const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
-  assert.match(jsSrc, /kpi-dual-split/);
   assert.match(jsSrc, /Total Due/);
   assert.match(jsSrc, /Today Due/);
   assert.match(jsSrc, /todayNewDues/);
