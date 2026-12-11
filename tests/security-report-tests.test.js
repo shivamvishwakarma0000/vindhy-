@@ -1411,3 +1411,17 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   assert.match(cPre.Package_Info.detailedBadge, /Package Prepaid • Paid \(29\/30 left\)/);
   assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • Unpaid ₹6000 \(30\/30 left\)/);
 });
+
+test('Viewport shell keeps topbar pinned and mobile bottom-nav docked at bottom on phones while hidden on laptop', () => {
+  const stylesHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+
+  assert.match(stylesHtml, /body\s*\{[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
+  assert.match(stylesHtml, /\.main-content\s*\{[^}]*overflow-y:\s*auto;/s);
+  assert.match(stylesHtml, /@media\s*\(min-width:\s*901px\)\s*\{\s*\.mobile-bottom-nav\s*\{\s*display:\s*none\s*!important;/s);
+  assert.match(stylesHtml, /\.mobile-bottom-nav\s*\{[^}]*flex-shrink:\s*0;/s);
+  assert.match(jsSrc, /mbClinic\.classList\.toggle\('nav-hidden-mode'/);
+  assert.match(jsSrc, /mbHv\.classList\.toggle\('nav-hidden-mode'/);
+  assert.match(indexHtml, /nav-hidden-mode"[^>]*id="mobileBottomHv"/);
+});

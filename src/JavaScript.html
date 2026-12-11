@@ -491,8 +491,14 @@ var App = (function () {
 
     var mbClinic = document.getElementById('mobileBottomClinic');
     var mbHv = document.getElementById('mobileBottomHv');
-    if (mbClinic) mbClinic.style.display = inHv ? 'none' : 'flex';
-    if (mbHv) mbHv.style.display = inHv ? 'flex' : 'none';
+    if (mbClinic) {
+      mbClinic.style.display = '';
+      mbClinic.classList.toggle('nav-hidden-mode', inHv);
+    }
+    if (mbHv) {
+      mbHv.style.display = '';
+      mbHv.classList.toggle('nav-hidden-mode', !inHv);
+    }
 
     var brandName = document.getElementById('brandClinicName');
     var brandSub = document.getElementById('brandClinicTagline');
@@ -1023,6 +1029,8 @@ var App = (function () {
 
   function navigate(page, param) {
     state.page = page;
+    var mc = document.getElementById('mainContent');
+    if (mc) mc.scrollTop = 0;
     if (!state.configured && page !== 'settings') {
       renderSetupRequired(state.dbStatus);
       return;
@@ -2380,6 +2388,8 @@ var App = (function () {
     state.selectedPatientId = patientId;
     if (tab) state.profileTab = tab;
     state.page = 'profile';
+    var mc = document.getElementById('mainContent');
+    if (mc) mc.scrollTop = 0;
     updateChrome('patients', 'Patient Profile');
     var localProf = Store.getPatientProfile(patientId);
     if (localProf) {
