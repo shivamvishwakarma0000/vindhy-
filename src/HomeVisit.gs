@@ -28,9 +28,18 @@ var HomeVisitService = (function () {
     throw new Error('Home Visit patient "' + cleanId + '" was not found.');
   }
 
-  function normalizePlanCycleDays_(days) {
-    var n = parseInt(days || 30, 10);
-    if (!isFinite(n) || n < 1 || n > 365) return 30;
+  function isAdvancePlan_(plan) {
+    return plan === 'Monthly Advance' || plan === '15-Day Advance';
+  }
+
+  function isPostpaidPlan_(plan) {
+    return plan === 'Postpaid After Month' || plan === 'Postpaid After 15 Days';
+  }
+
+  function normalizePlanCycleDays_(days, plan) {
+    var def = (plan === '15-Day Advance' || plan === 'Postpaid After 15 Days') ? 15 : 30;
+    var n = parseInt(days || def, 10);
+    if (!isFinite(n) || n < 1 || n > 365) return def;
     return n;
   }
 
@@ -69,7 +78,7 @@ var HomeVisitService = (function () {
       if (py.Payment_Type === 'Refund') {
         paidTotalPaise -= amtP;
         nonCyclePaidPaise -= amtP;
-      } else if (py.Payment_Type === 'Monthly Advance' && pt.Billing_Basis !== 'Per-Visit') {
+      } else if ((py.Payment_Type === 'Monthly Advance' || py.Payment_Type === '15-Day Advance') && pt.Billing_Basis !== 'Per-Visit') {
         paidTotalPaise += amtP;
         advanceCyclePaidPaise += amtP;
       } else {
@@ -78,19 +87,19 @@ var HomeVisitService = (function () {
       }
     }
 
-    var effectivePaidForLogsP = (pt.Plan_Type === 'Monthly Advance' && pt.Billing_Basis !== 'Per-Visit')
+    var effectivePaidForLogsP = (isAdvancePlan_(pt.Plan_Type) && pt.Billing_Basis !== 'Per-Visit')
       ? nonCyclePaidPaise
       : paidTotalPaise;
 
     var pendingDueP = Math.max(0, billedPaise - Math.max(0, effectivePaidForLogsP));
     var advanceBalP = 0;
-    if (pt.Plan_Type === 'Monthly Advance' && pt.Billing_Basis === 'Per-Visit') {
+    if (isAdvancePlan_(pt.Plan_Type) && pt.Billing_Basis === 'Per-Visit') {
       advanceBalP = Math.max(0, paidTotalPaise - billedPaise);
     } else if (effectivePaidForLogsP > billedPaise) {
       advanceBalP = effectivePaidForLogsP - billedPaise;
     }
 
-    var accruedPostpaidP = pt.Plan_Type === 'Postpaid After Month' ? pendingDueP : 0;
+    var accruedPostpaidP = isPostpaidPlan_(pt.Plan_Type) ? pendingDueP : 0;
 
     // Synchronize log Payment_Status FIFO based on effective cumulative payments
     var remainingCreditP = Math.max(0, effectivePaidForLogsP);
@@ -108,9 +117,9 @@ var HomeVisitService = (function () {
         }
       } else if (newPaidP > 0) {
         targetStatus = 'Partially Paid';
-      } else if (pt.Plan_Type === 'Postpaid After Month') {
+      } else if (isPostpaidPlan_(pt.Plan_Type)) {
         if (String(row.Payment_Status || '').indexOf('Postpaid') !== 0) {
-          targetStatus = 'Postpaid (Pay After Month)';
+          targetStatus = pt.Plan_Type === 'Postpaid After 15 Days' ? 'Postpaid (Pay After 15D)' : 'Postpaid (Pay After Month)';
         }
       } else {
         targetStatus = 'Due';
@@ -161,7 +170,7 @@ var HomeVisitService = (function () {
         'Home Visit Plan Type'
       );
       var billingBasis = Validation.assertEnum(
-        p.billingBasis || (planType === 'Monthly Advance' ? 'Monthly Fixed' : 'Per-Visit'),
+        p.billingBasis || (isAdvancePlan_(planType) ? 'Monthly Fixed' : 'Per-Visit'),
         CONFIG.ENUMS.HV_BILLING_BASIS,
         'Billing Basis'
       );
@@ -169,7 +178,7 @@ var HomeVisitService = (function () {
         p.agreedFee !== undefined && p.agreedFee !== '' ? p.agreedFee : 300,
         'Home Visit Fee'
       );
-      var cycleDays = normalizePlanCycleDays_(p.planCycleDays);
+      var cycleDays = normalizePlanCycleDays_(p.planCycleDays, planType);
       var startDate = Validation.assertValidDate(p.planStartDate || Validation.todayIST(), 'Start Date');
       var collectAdvanceNow = Boolean(p.collectAdvanceNow);
       var advancePaidAmt = collectAdvanceNow
@@ -185,7 +194,7 @@ var HomeVisitService = (function () {
       );
 
       var endDate = '';
-      if (planType === 'Postpaid After Month' || (planType === 'Monthly Advance' && collectAdvanceNow)) {
+      if (isPostpaidPlan_(planType) || (isAdvancePlan_(planType) && collectAdvanceNow)) {
         endDate = Validation.addDaysIST(startDate, cycleDays - 1);
       }
 
@@ -222,18 +231,19 @@ var HomeVisitService = (function () {
       var advancePayment = null;
       if (collectAdvanceNow && advancePaidAmt > 0) {
         var payId = Database.generateNextId('HVP', CONFIG.SHEETS.HV_PAYMENTS, 'HV_Payment_ID', 5);
+        var advPayType = planType === '15-Day Advance' ? '15-Day Advance' : 'Monthly Advance';
         advancePayment = Database.appendRowObject(CONFIG.SHEETS.HV_PAYMENTS, {
           HV_Payment_ID: payId,
           HV_Patient_ID: hvId,
           HV_Visit_ID: '',
           Payment_Date: startDate,
           Payment_Time: Validation.currentTimeIST(),
-          Payment_Type: 'Monthly Advance',
+          Payment_Type: advPayType,
           Billing_Mode: billingBasis,
           Payment_Mode: paymentMode,
           Amount: Validation.roundMoney(advancePaidAmt),
           Cycle_Period: startDate + '_to_' + (endDate || Validation.addDaysIST(startDate, cycleDays - 1)),
-          Notes: '1-Month Advance Deposit (' + billingBasis + ')',
+          Notes: (planType === '15-Day Advance' ? '15-Day Advance Deposit (' : '1-Month Advance Deposit (') + billingBasis + ')',
           Recorded_By: ctx.email,
           Status: 'Active',
           Idempotency_Key: Validation.cleanText(p.idempotencyKey || '', 80),
@@ -276,7 +286,7 @@ var HomeVisitService = (function () {
       if (p.planType !== undefined) patch.Plan_Type = Validation.assertEnum(p.planType, CONFIG.ENUMS.HV_PLAN_TYPES, 'Plan Type');
       if (p.billingBasis !== undefined) patch.Billing_Basis = Validation.assertEnum(p.billingBasis, CONFIG.ENUMS.HV_BILLING_BASIS, 'Billing Basis');
       if (p.agreedFee !== undefined && p.agreedFee !== '') patch.Agreed_Fee = Validation.assertNonNegativeMoney(p.agreedFee, 'Home Visit Fee');
-      if (p.planCycleDays !== undefined) patch.Plan_Cycle_Days = normalizePlanCycleDays_(p.planCycleDays);
+      if (p.planCycleDays !== undefined) patch.Plan_Cycle_Days = normalizePlanCycleDays_(p.planCycleDays, patch.Plan_Type || existing.Plan_Type);
       if (p.planStartDate !== undefined && p.planStartDate !== '') patch.Plan_Start_Date = Validation.assertValidDate(p.planStartDate, 'Cycle Start Date');
       if (p.planEndDate !== undefined) patch.Plan_End_Date = p.planEndDate ? Validation.assertValidDate(p.planEndDate, 'Cycle End Date') : '';
       if (p.status !== undefined) patch.Status = Validation.assertEnum(p.status, CONFIG.ENUMS.PATIENT_STATUS, 'Status');
@@ -361,20 +371,21 @@ var HomeVisitService = (function () {
       var cycleKey = '';
       var paymentRecord = null;
       var agreedFee = Validation.roundMoney(pt.Agreed_Fee || 0);
-      var cycleDays = normalizePlanCycleDays_(pt.Plan_Cycle_Days);
+      var cycleDays = normalizePlanCycleDays_(pt.Plan_Cycle_Days, pt.Plan_Type);
 
       if (visitStatus === 'Visited') {
-        if (pt.Plan_Type === 'Monthly Advance') {
+        if (isAdvancePlan_(pt.Plan_Type)) {
+          var advLabel = pt.Plan_Type === '15-Day Advance' ? '15D Advance' : '1M Advance';
           var cycleActive = Boolean(
             pt.Plan_Start_Date && pt.Plan_End_Date &&
             visitDate >= pt.Plan_Start_Date && visitDate <= pt.Plan_End_Date
           );
 
-          // Allow collecting/renewing 1-Month Advance right inside the Mark Visited action
+          // Allow collecting/renewing 15-Day or 1-Month Advance right inside the Mark Visited action
           if (!cycleActive && p.paymentAction === 'collect_advance') {
             var advAmt = Validation.assertPositiveMoney(
               p.paymentAmount !== undefined && p.paymentAmount !== '' ? p.paymentAmount : agreedFee,
-              '1-Month Advance Amount'
+              advLabel + ' Amount'
             );
             var newEnd = Validation.addDaysIST(visitDate, cycleDays - 1);
             cycleKey = visitDate + '_to_' + newEnd;
@@ -393,12 +404,12 @@ var HomeVisitService = (function () {
               HV_Visit_ID: existingLog ? existingLog.HV_Visit_ID : '',
               Payment_Date: visitDate,
               Payment_Time: visitTime || Validation.currentTimeIST(),
-              Payment_Type: 'Monthly Advance',
+              Payment_Type: pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : 'Monthly Advance',
               Billing_Mode: pt.Billing_Basis || 'Monthly Fixed',
               Payment_Mode: paymentMode,
               Amount: Validation.roundMoney(advAmt),
               Cycle_Period: cycleKey,
-              Notes: Validation.cleanText(p.notes, 200) || '1-Month Advance Deposit',
+              Notes: Validation.cleanText(p.notes, 200) || (advLabel + ' Deposit'),
               Recorded_By: ctx.email,
               Status: 'Active',
               Idempotency_Key: Validation.cleanText(p.idempotencyKey || '', 80),
@@ -414,13 +425,14 @@ var HomeVisitService = (function () {
               ? Validation.assertNonNegativeMoney(p.sessionFee, 'Visit Fee')
               : agreedFee;
             paymentStatus = Number(pt.Advance_Balance || 0) >= sessionFee
-              ? 'Paid (1M Advance)'
+              ? ('Paid (' + advLabel + ')')
               : 'Due';
           } else {
             sessionFee = 0;
-            paymentStatus = cycleActive ? 'Paid (1M Advance)' : '1M Advance Pending / Renew';
+            paymentStatus = cycleActive ? ('Paid (' + advLabel + ')') : (advLabel + ' Pending / Renew');
           }
-        } else if (pt.Plan_Type === 'Postpaid After Month') {
+        } else if (isPostpaidPlan_(pt.Plan_Type)) {
+          var postLbl = pt.Plan_Type === 'Postpaid After 15 Days' ? '15D' : '1M';
           var startD = pt.Plan_Start_Date || visitDate;
           var endD = pt.Plan_End_Date || Validation.addDaysIST(startD, cycleDays - 1);
           // Start a fresh postpaid cycle if previous cycle already finished
@@ -446,12 +458,14 @@ var HomeVisitService = (function () {
                 (!existingLog || ol.HV_Visit_ID !== existingLog.HV_Visit_ID);
             });
             sessionFee = alreadyBilledCycle ? 0 : agreedFee;
-            paymentStatus = alreadyBilledCycle ? 'Postpaid (1M Cycle Covered)' : 'Postpaid (Pay After Month)';
+            paymentStatus = alreadyBilledCycle
+              ? ('Postpaid (' + postLbl + ' Cycle Covered)')
+              : ('Postpaid (Pay After ' + postLbl + ')');
           } else {
             sessionFee = p.sessionFee !== undefined && p.sessionFee !== ''
               ? Validation.assertNonNegativeMoney(p.sessionFee, 'Visit Fee')
               : agreedFee;
-            paymentStatus = 'Postpaid (Pay After Month)';
+            paymentStatus = 'Postpaid (Pay After ' + postLbl + ')';
           }
 
           if (p.paymentAction === 'paid' && Number(p.paymentAmount || 0) > 0) {
@@ -504,7 +518,7 @@ var HomeVisitService = (function () {
       }
 
       if (visitStatus === 'Visited' && paidAmtNow > 0 && !paymentRecord) {
-        var payType = pt.Plan_Type === 'Postpaid After Month' ? 'Postpaid Settlement' : 'Per-Day Payment';
+        var payType = isPostpaidPlan_(pt.Plan_Type) ? 'Postpaid Settlement' : 'Per-Day Payment';
         var pId = Database.generateNextId('HVP', CONFIG.SHEETS.HV_PAYMENTS, 'HV_Payment_ID', 5);
         paymentRecord = Database.appendRowObject(CONFIG.SHEETS.HV_PAYMENTS, {
           HV_Payment_ID: pId,
@@ -562,7 +576,7 @@ var HomeVisitService = (function () {
       }
 
       var paymentType = Validation.assertEnum(
-        p.paymentType || (pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : (pt.Plan_Type === 'Postpaid After Month' ? 'Postpaid Settlement' : 'Per-Day Payment')),
+        p.paymentType || (pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : (pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : (isPostpaidPlan_(pt.Plan_Type) ? 'Postpaid Settlement' : 'Per-Day Payment'))),
         CONFIG.ENUMS.HV_PAYMENT_TYPES,
         'Home Visit Payment Type'
       );
@@ -571,15 +585,17 @@ var HomeVisitService = (function () {
       var payDate = Validation.assertValidDate(p.paymentDate || Validation.todayIST(), 'Payment Date');
       var payTime = Validation.cleanText(p.paymentTime, 20) || Validation.currentTimeIST();
       var now = Validation.nowTimestampIST();
-      var cycleDays = normalizePlanCycleDays_(p.planCycleDays || pt.Plan_Cycle_Days);
+      var defaultCycleDays = paymentType === '15-Day Advance' ? 15 : (paymentType === 'Monthly Advance' ? 30 : pt.Plan_Cycle_Days);
+      var cycleDays = normalizePlanCycleDays_(p.planCycleDays || defaultCycleDays, pt.Plan_Type);
       var cyclePeriod = Validation.cleanText(p.cyclePeriod, 40);
 
-      if (paymentType === 'Monthly Advance') {
+      if (paymentType === 'Monthly Advance' || paymentType === '15-Day Advance') {
         var cStart = Validation.assertValidDate(p.cycleStartDate || payDate, 'Advance Cycle Start');
         var cEnd = Validation.addDaysIST(cStart, cycleDays - 1);
         cyclePeriod = cStart + '_to_' + cEnd;
         Database.updateRowById(CONFIG.SHEETS.HV_PATIENTS, 'HV_Patient_ID', hvId, {
-          Plan_Type: 'Monthly Advance',
+          Plan_Type: paymentType === '15-Day Advance' ? '15-Day Advance' : 'Monthly Advance',
+          Plan_Cycle_Days: cycleDays,
           Plan_Start_Date: cStart,
           Plan_End_Date: cEnd,
           Updated_At: now

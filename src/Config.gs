@@ -256,9 +256,9 @@ var CONFIG = {
     CHARGE_STATUS: ['Paid', 'Partially Paid', 'Due', 'Cancelled'],
     PACKAGE_STATUS: ['Active', 'Completed', 'Expired', 'Cancelled'],
     UNPAID_REASONS: ['Payment not done (Due)', 'Will pay tomorrow', 'Financial difficulty', 'Forgot money', 'Partial payment', 'Other'],
-    HV_PLAN_TYPES: ['Per-Day', 'Monthly Advance', 'Postpaid After Month'],
+    HV_PLAN_TYPES: ['Per-Day', '15-Day Advance', 'Monthly Advance', 'Postpaid After 15 Days', 'Postpaid After Month'],
     HV_BILLING_BASIS: ['Per-Visit', 'Monthly Fixed'],
     HV_VISIT_STATUS: ['Visited', 'Missed - Patient Refused', 'Missed - Doctor Unavailable', 'Pending'],
-    HV_PAYMENT_TYPES: ['Per-Day Payment', 'Monthly Advance', 'Postpaid Settlement', 'Refund']
+    HV_PAYMENT_TYPES: ['Per-Day Payment', '15-Day Advance', 'Monthly Advance', 'Postpaid Settlement', 'Refund']
   }
 };

@@ -71,7 +71,7 @@ var UI = (function () {
     if (s === 'Present' || s === 'Visited' || s === 'Paid' || s.indexOf('Paid (') === 0 || s === 'Active' || s === 'Completed' || s === 'Clear') cls = 'badge-success';
     else if (s === 'Absent' || s === 'Missed - Patient Refused' || s === 'Due' || s === 'Unpaid' || s.indexOf('Due ') === 0 || s === 'Cancelled' || s === 'Inactive' || s === 'Overdue' || s === 'Dropped') cls = 'badge-danger';
     else if (s === 'Pending' || s === 'Missed - Doctor Unavailable' || s === 'Partially Paid' || s.indexOf('Partially Paid') === 0 || s.indexOf('Postpaid') === 0 || s.indexOf('1M Advance Pending') === 0 || s === 'Paused' || s === 'Scheduled' || s === 'Rescheduled' || s === 'Registered Only') cls = 'badge-warning';
-    else if (s === 'New' || s === 'Registered' || s === 'Monthly Advance' || s === 'Postpaid After Month' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
+    else if (s === 'New' || s === 'Registered' || s === '15-Day Advance' || s === 'Monthly Advance' || s === 'Postpaid After 15 Days' || s === 'Postpaid After Month' || s.indexOf('Advance ') === 0 || s.indexOf('Package ') === 0) cls = 'badge-teal';
     else if (s === 'Existing' || s === 'Per-Day') cls = 'badge-navy';
     return '<span class="badge ' + cls + '">' + esc(s) + '</span>';
   }
@@ -2266,37 +2266,64 @@ var HomeVisitStore = (function () {
     return d;
   }
 
+  function isAdvancePlan(plan) {
+    return plan === 'Monthly Advance' || plan === '15-Day Advance';
+  }
+
+  function isPostpaidPlan(plan) {
+    return plan === 'Postpaid After Month' || plan === 'Postpaid After 15 Days';
+  }
+
+  function addDays(dateStr, days) {
+    var parts = String(dateStr).split('-').map(Number);
+    var d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
+    d.setUTCDate(d.getUTCDate() + Number(days));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+
+  function diffDays(dStart, dEnd) {
+    if (!dStart || !dEnd) return 0;
+    return Math.round((new Date(dEnd + 'T00:00:00Z') - new Date(dStart + 'T00:00:00Z')) / 86400000);
+  }
+
   function getCycleStatus(pt, refDate) {
     var plan = pt.Plan_Type || 'Per-Day';
     var ref = refDate || getState().today;
     var start = pt.Plan_Start_Date || '';
     var end = pt.Plan_End_Date || '';
-    if (plan === 'Monthly Advance') {
+    var shortAdv = plan === '15-Day Advance' ? '15D Advance' : '1M Advance';
+    var shortPost = plan === 'Postpaid After 15 Days' ? 'After 15D' : 'After 1M';
+    if (isAdvancePlan(plan)) {
       if (pt.Billing_Basis === 'Per-Visit') {
         var bal = Number(pt.Advance_Balance || 0);
         return {
-          label: bal > 0 ? ('1M Advance Bal: ' + UI.money(bal)) : 'Advance Empty — Collect',
-          active: bal > 0
+          label: bal > 0 ? (shortAdv + ' Bal: ' + UI.money(bal)) : (shortAdv + ' Empty — Collect'),
+          active: bal > 0,
+          daysLeft: (start && end && ref <= end) ? (diffDays(ref, end) + 1) : 0
         };
       }
       var isAct = Boolean(start && end && ref >= start && ref <= end);
+      var daysLeft = isAct ? (diffDays(ref, end) + 1) : 0;
       return {
         label: isAct
-          ? ('1M Advance Active (' + UI.date(start) + ' → ' + UI.date(end) + ')')
-          : (end && ref > end ? '1M Cycle Expired — Renew' : '1M Advance Pending'),
-        active: isAct
+          ? (shortAdv + ' Active (' + UI.date(start) + ' → ' + UI.date(end) + ' • ' + daysLeft + 'd left)')
+          : (end && ref > end ? (shortAdv + ' Expired — Renew') : (shortAdv + ' Payment Pending')),
+        active: isAct,
+        daysLeft: daysLeft
       };
     }
-    if (plan === 'Postpaid After Month') {
-      var basisLbl = pt.Billing_Basis === 'Monthly Fixed' ? 'Fixed/Month' : 'Per-Visit Monthly';
+    if (isPostpaidPlan(plan)) {
+      var basisLbl = pt.Billing_Basis === 'Monthly Fixed' ? 'Fixed' : 'Per-Visit';
+      var remDays = (start && end && ref <= end) ? (diffDays(ref, end) + 1) : 0;
       return {
         label: start && end
-          ? ('Pay After 1M (' + basisLbl + ': ' + UI.date(start) + ' → ' + UI.date(end) + ')')
-          : ('Pay After 1M (' + basisLbl + ')'),
-        active: true
+          ? ('Pay ' + shortPost + ' (' + basisLbl + ': ' + UI.date(start) + ' → ' + UI.date(end) + (remDays > 0 ? ' • ' + remDays + 'd left' : ' • Cycle Due') + ')')
+          : ('Pay ' + shortPost + ' (' + basisLbl + ')'),
+        active: true,
+        daysLeft: remDays
       };
     }
-    return { label: 'Per-Day (' + UI.money(pt.Agreed_Fee || 0) + '/visit)', active: true };
+    return { label: 'Per-Day (' + UI.money(pt.Agreed_Fee || 0) + '/visit)', active: true, daysLeft: 0 };
   }
 
   function searchPatients(query, filter, dateStr) {
@@ -2313,8 +2340,8 @@ var HomeVisitStore = (function () {
       if (flt === 'MissedDoctor' && st !== 'Missed - Doctor Unavailable') return false;
       if (flt === 'Pending' && st !== 'Pending') return false;
       if (flt === 'Due' && toP(r.Pending_Due) <= 0) return false;
-      if (flt === 'Advance' && r.Plan_Type !== 'Monthly Advance') return false;
-      if (flt === 'Postpaid' && r.Plan_Type !== 'Postpaid After Month') return false;
+      if (flt === 'Advance' && !isAdvancePlan(r.Plan_Type)) return false;
+      if (flt === 'Postpaid' && !isPostpaidPlan(r.Plan_Type)) return false;
 
       if (!q) return true;
       var hay = [
@@ -2413,7 +2440,7 @@ var HomeVisitStore = (function () {
 
       var dueP = toP(pt.Pending_Due);
       totalPendingP += dueP;
-      if (pt.Plan_Type === 'Postpaid After Month') postpaidDueP += dueP;
+      if (isPostpaidPlan(pt.Plan_Type)) postpaidDueP += dueP;
       if (dueP > 0) {
         var lastUnpaidLog = (ptLogsMap[pt.HV_Patient_ID] || []).filter(function (x) {
           return x.Visit_Status === 'Visited' && toP(x.Session_Fee) > toP(x.Paid_Amount);
@@ -2511,12 +2538,77 @@ var HomeVisitStore = (function () {
     };
   }
 
+  function getPaymentsOverview(filters) {
+    var st = getState();
+    var flt = filters || {};
+    var targetDate = flt.endDate || st.today;
+    var daysNum = Math.max(1, parseInt(flt.days || 15, 10) || 15);
+    var startDate = flt.startDate || addDays(targetDate, -(daysNum - 1));
+    if (startDate > targetDate) { var tmp = startDate; startDate = targetDate; targetDate = tmp; }
+    var targetMonth = (flt.month && /^\d{4}-\d{2}$/.test(flt.month)) ? flt.month : st.currentMonth;
+    var ov = getOverview(st.today);
+    var ptMap = {};
+    for (var i = 0; i < st.patients.length; i++) ptMap[st.patients[i].HV_Patient_ID] = st.patients[i];
+
+    var calcRange = function (matchFn) {
+      var colP = 0, refP = 0, txCount = 0;
+      var mP = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+      var mCnt = { Cash: 0, UPI: 0, Card: 0, 'Bank Transfer': 0, Other: 0 };
+      var list = [];
+      for (var p = 0; p < st.payments.length; p++) {
+        var py = st.payments[p];
+        if (py.Status === 'Voided' || !matchFn(py.Payment_Date)) continue;
+        var aP = toP(py.Amount);
+        var mode = mP.hasOwnProperty(py.Payment_Mode) ? py.Payment_Mode : 'Other';
+        if (py.Payment_Type === 'Refund') { refP += aP; txCount++; }
+        else { colP += aP; mP[mode] += aP; mCnt[mode]++; txCount++; }
+        var ptObj = ptMap[py.HV_Patient_ID] || {};
+        list.push(Object.assign({}, py, { Patient_Name: ptObj.Patient_Name || py.HV_Patient_ID }));
+      }
+      list.sort(function (a, b) {
+        if (a.Payment_Date !== b.Payment_Date) return a.Payment_Date > b.Payment_Date ? -1 : 1;
+        return String(a.HV_Payment_ID) > String(b.HV_Payment_ID) ? -1 : 1;
+      });
+      return {
+        totalEarning: fromP(colP),
+        refunds: fromP(refP),
+        netEarning: fromP(colP - refP),
+        txCount: txCount,
+        modes: { Cash: fromP(mP.Cash), UPI: fromP(mP.UPI), Card: fromP(mP.Card), 'Bank Transfer': fromP(mP['Bank Transfer']), Other: fromP(mP.Other) },
+        modeCounts: mCnt,
+        transactions: list
+      };
+    };
+
+    var monthSummary = calcRange(function (d) { return String(d || '').slice(0, 7) === targetMonth; });
+    monthSummary.month = targetMonth;
+    var periodSummary = calcRange(function (d) { return d && d >= startDate && d <= targetDate; });
+    periodSummary.startDate = startDate;
+    periodSummary.endDate = targetDate;
+    periodSummary.days = Math.max(1, diffDays(startDate, targetDate) + 1);
+
+    var advancePlans = ov.rows.filter(function (r) { return isAdvancePlan(r.Plan_Type); });
+    var postpaidPlans = ov.rows.filter(function (r) { return isPostpaidPlan(r.Plan_Type); });
+
+    return {
+      overview: ov,
+      monthSummary: monthSummary,
+      periodSummary: periodSummary,
+      advancePlans: advancePlans,
+      postpaidPlans: postpaidPlans,
+      unpaidList: ov.unpaidList
+    };
+  }
+
   return {
     setFallbackData: setFallbackData,
     getState: getState,
+    isAdvancePlan: isAdvancePlan,
+    isPostpaidPlan: isPostpaidPlan,
     getCycleStatus: getCycleStatus,
     searchPatients: searchPatients,
     getOverview: getOverview,
+    getPaymentsOverview: getPaymentsOverview,
     getPatientProfile: getPatientProfile
   };
 })();
@@ -2554,7 +2646,7 @@ var HomeVisitAI = (function () {
       };
     }
 
-    if (/(due|unpaid|pending|postpaid|month|advance|earning|upi|cash|pay|money|collection|rupee)/i.test(ql)) {
+    if (/(due|unpaid|pending|postpaid|month|15|advance|earning|upi|cash|pay|money|collection|rupee)/i.test(ql)) {
       return {
         type: 'financial',
         title: 'Home Visit Earnings, Advances & Dues',

@@ -79,42 +79,77 @@
       </div>
 
       <nav class="sidebar-nav" id="sidebarNav">
-        <button class="nav-item active" data-page="dashboard" onclick="App.navigate('dashboard')">
-          <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
-        </button>
-        <button class="nav-item" data-page="ai" onclick="App.navigate('ai')">
-          <i data-lucide="sparkles"></i><span>Clinic AI Assistant</span>
-        </button>
-        <button class="nav-item" data-page="patients" onclick="App.navigate('patients')">
-          <i data-lucide="users"></i><span>Patients</span>
-        </button>
-        <button class="nav-item" data-page="register" onclick="App.navigate('register')">
-          <i data-lucide="user-plus"></i><span>Register Patient</span>
-        </button>
-        <button class="nav-item" data-page="attendance" onclick="App.navigate('attendance')">
-          <i data-lucide="calendar-check"></i><span>Attendance</span>
-        </button>
-        <button class="nav-item" data-page="eod" onclick="App.navigate('eod')">
-          <i data-lucide="moon-star"></i><span>End of Day Summary</span>
-        </button>
-        <button class="nav-item" data-page="followups" onclick="App.navigate('followups')">
-          <i data-lucide="calendar-clock"></i><span>Follow-ups</span>
-        </button>
-        <button class="nav-item" data-page="payments" onclick="App.navigate('payments')">
-          <i data-lucide="indian-rupee"></i><span>Payments &amp; Dues</span>
-        </button>
-        <button class="nav-item" data-page="reports" onclick="App.navigate('reports')">
-          <i data-lucide="bar-chart-3"></i><span>Reports</span>
-        </button>
-        <button class="nav-item nav-item-homevisit" data-page="homevisit" onclick="App.navigate('homevisit')">
-          <i data-lucide="house"></i><span>Home Visit</span><span class="hv-pill-badge">Portal</span>
-        </button>
-        <button class="nav-item" data-page="settings" onclick="App.navigate('settings')">
-          <i data-lucide="settings"></i><span>Settings</span>
-        </button>
-        <button class="nav-item" id="sidebarInstallBtn" onclick="App.openInstallAppModal()" style="color:#7CE3DE;">
-          <i data-lucide="download"></i><span>Install / Download App</span>
-        </button>
+        <div id="sidebarNavClinic" style="display:flex;flex-direction:column;gap:3px;">
+          <button class="nav-item active" data-page="dashboard" onclick="App.navigate('dashboard')">
+            <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
+          </button>
+          <button class="nav-item" data-page="ai" onclick="App.navigate('ai')">
+            <i data-lucide="sparkles"></i><span>Clinic AI Assistant</span>
+          </button>
+          <button class="nav-item" data-page="patients" onclick="App.navigate('patients')">
+            <i data-lucide="users"></i><span>Patients</span>
+          </button>
+          <button class="nav-item" data-page="register" onclick="App.navigate('register')">
+            <i data-lucide="user-plus"></i><span>Register Patient</span>
+          </button>
+          <button class="nav-item" data-page="attendance" onclick="App.navigate('attendance')">
+            <i data-lucide="calendar-check"></i><span>Attendance</span>
+          </button>
+          <button class="nav-item" data-page="eod" onclick="App.navigate('eod')">
+            <i data-lucide="moon-star"></i><span>End of Day Summary</span>
+          </button>
+          <button class="nav-item" data-page="followups" onclick="App.navigate('followups')">
+            <i data-lucide="calendar-clock"></i><span>Follow-ups</span>
+          </button>
+          <button class="nav-item" data-page="payments" onclick="App.navigate('payments')">
+            <i data-lucide="indian-rupee"></i><span>Payments &amp; Dues</span>
+          </button>
+          <button class="nav-item" data-page="reports" onclick="App.navigate('reports')">
+            <i data-lucide="bar-chart-3"></i><span>Reports</span>
+          </button>
+          <button class="nav-item nav-item-homevisit" data-page="hv-dashboard" onclick="App.navigate('hv-dashboard')">
+            <i data-lucide="house"></i><span>Home Visit</span><span class="hv-pill-badge">Portal</span>
+          </button>
+          <button class="nav-item" data-page="settings" onclick="App.navigate('settings')">
+            <i data-lucide="settings"></i><span>Settings</span>
+          </button>
+          <button class="nav-item" id="sidebarInstallBtn" onclick="App.openInstallAppModal()" style="color:#7CE3DE;">
+            <i data-lucide="download"></i><span>Install / Download App</span>
+          </button>
+        </div>
+
+        <div id="sidebarNavHv" style="display:none;flex-direction:column;gap:3px;">
+          <button class="nav-item nav-item-backclinic" onclick="App.navigate('dashboard')">
+            <i data-lucide="arrow-left"></i><span>Back to Clinic Portal</span>
+          </button>
+          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#FCD34D;padding:8px 10px 4px;">
+            🏠 Home Visit Only
+          </div>
+          <button class="nav-item" data-page="hv-dashboard" onclick="App.navigate('hv-dashboard')">
+            <i data-lucide="layout-dashboard"></i><span>HV Dashboard</span>
+          </button>
+          <button class="nav-item" data-page="hv-ai" onclick="App.navigate('hv-ai')">
+            <i data-lucide="sparkles"></i><span>HV AI Assistant</span>
+          </button>
+          <button class="nav-item" data-page="hv-attendance" onclick="App.navigate('hv-attendance')">
+            <i data-lucide="calendar-check"></i><span>HV Attendance</span>
+          </button>
+          <button class="nav-item" data-page="hv-patients" onclick="App.navigate('hv-patients')">
+            <i data-lucide="users"></i><span>HV Patients</span>
+          </button>
+          <button class="nav-item" data-page="hv-register" onclick="App.navigate('hv-register')">
+            <i data-lucide="user-plus"></i><span>Register HV Patient</span>
+          </button>
+          <button class="nav-item" data-page="hv-eod" onclick="App.navigate('hv-eod')">
+            <i data-lucide="moon-star"></i><span>HV End of Day</span>
+          </button>
+          <button class="nav-item" data-page="hv-payments" onclick="App.navigate('hv-payments')">
+            <i data-lucide="indian-rupee"></i><span>HV Payments &amp; Plans</span>
+          </button>
+          <button class="nav-item" data-page="hv-reports" onclick="App.navigate('hv-reports')">
+            <i data-lucide="bar-chart-3"></i><span>HV Reports (PDF)</span>
+          </button>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -201,7 +236,7 @@
             <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
             <span class="role-tag" id="topbarUserRole">...</span>
           </div>
-          <button class="btn btn-teal btn-sm" id="topbarAiBtn" onclick="App.navigate('ai')" title="Open Vindhy Clinic AI Assistant">
+          <button class="btn btn-teal btn-sm" id="topbarAiBtn" onclick="App.openTopbarAi()" title="Open AI Assistant">
             <i data-lucide="sparkles"></i><span class="hide-xs">AI</span>
           </button>
           <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow(false, true)" title="Sync latest data from Google Sheets">
@@ -225,7 +260,7 @@
   </div>
 
   <!-- Mobile Bottom Navigation -->
-  <nav class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
+  <nav class="mobile-bottom-nav" id="mobileBottomClinic" aria-label="Mobile Clinic Quick Navigation">
     <button class="bottom-nav-btn active" data-page="dashboard" onclick="App.navigate('dashboard')">
       <i data-lucide="layout-dashboard"></i><span>Home</span>
     </button>
@@ -239,6 +274,24 @@
       <i data-lucide="users"></i><span>Patients</span>
     </button>
     <button class="bottom-nav-btn" data-page="payments" onclick="App.navigate('payments')">
+      <i data-lucide="indian-rupee"></i><span>Payments</span>
+    </button>
+  </nav>
+
+  <nav class="mobile-bottom-nav" id="mobileBottomHv" style="display:none;" aria-label="Mobile Home Visit Navigation">
+    <button class="bottom-nav-btn" data-page="hv-dashboard" onclick="App.navigate('hv-dashboard')">
+      <i data-lucide="house"></i><span>HV Home</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="hv-attendance" onclick="App.navigate('hv-attendance')">
+      <i data-lucide="calendar-check"></i><span>Attendance</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="hv-register" onclick="App.navigate('hv-register')">
+      <i data-lucide="user-plus"></i><span>Register</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="hv-patients" onclick="App.navigate('hv-patients')">
+      <i data-lucide="users"></i><span>Patients</span>
+    </button>
+    <button class="bottom-nav-btn" data-page="hv-payments" onclick="App.navigate('hv-payments')">
       <i data-lucide="indian-rupee"></i><span>Payments</span>
     </button>
   </nav>

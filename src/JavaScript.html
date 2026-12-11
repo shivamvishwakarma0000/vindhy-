@@ -20,7 +20,13 @@ var App = (function () {
     hvDate: '',
     hvQuery: '',
     hvFilter: 'All',
-    hvTab: 'route',
+    hvPatientsFilter: 'All',
+    hvPayTab: 'dues',
+    hvPayDays: 15,
+    hvPayStart: '',
+    hvPayEnd: '',
+    hvPayMonth: '',
+    hvReportTab: 'daily',
     hvAiMessages: [],
     aiMessages: [],
     aiAutoSpeak: false,
@@ -456,12 +462,59 @@ var App = (function () {
     state.activeModalSubmitLock = false;
   }
 
+  function isHvPage(pageKey) {
+    var p = String(pageKey || state.page || '');
+    return p === 'homevisit' || p.indexOf('hv-') === 0;
+  }
+
+  function openTopbarAi() {
+    if (isHvPage(state.page)) navigate('hv-ai');
+    else navigate('ai');
+  }
+
   function updateChrome(pageKey, title) {
+    var inHv = isHvPage(pageKey);
     document.getElementById('topbarTitle').textContent = title;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('hv-mode-active', inHv);
+    }
+    var sbClinic = document.getElementById('sidebarNavClinic');
+    var sbHv = document.getElementById('sidebarNavHv');
+    if (sbClinic) sbClinic.style.display = inHv ? 'none' : 'flex';
+    if (sbHv) sbHv.style.display = inHv ? 'flex' : 'none';
+
+    var mbClinic = document.getElementById('mobileBottomClinic');
+    var mbHv = document.getElementById('mobileBottomHv');
+    if (mbClinic) mbClinic.style.display = inHv ? 'none' : 'flex';
+    if (mbHv) mbHv.style.display = inHv ? 'flex' : 'none';
+
+    var brandName = document.getElementById('brandClinicName');
+    var brandSub = document.getElementById('brandClinicTagline');
+    if (brandName) {
+      brandName.textContent = inHv ? 'Home Visit Portal' : (state.settings.clinic_name || 'Vindhy Clinic');
+    }
+    if (brandSub) {
+      brandSub.textContent = inHv ? 'ISOLATED FROM CLINIC' : (state.settings.clinic_tagline || 'MOVE BETTER • FEEL BETTER');
+    }
+
+    var searchInp = document.getElementById('globalSearchInput');
+    if (searchInp) {
+      searchInp.placeholder = inHv
+        ? 'Search Home Visit patient, phone, area, ID...'
+        : 'Search or speak patient, phone, ID...';
+    }
+    var dd = document.getElementById('globalSearchDropdown');
+    if (dd && dd.dataset.mode !== (inHv ? 'hv' : 'clinic')) {
+      dd.classList.remove('open');
+      dd.innerHTML = '';
+      dd.dataset.mode = inHv ? 'hv' : 'clinic';
+    }
+
+    var normKey = pageKey === 'homevisit' ? 'hv-dashboard' : pageKey;
     var navBtns = document.querySelectorAll('.nav-item, .bottom-nav-btn');
     for (var i = 0; i < navBtns.length; i++) {
       var p = navBtns[i].getAttribute('data-page');
-      navBtns[i].classList.toggle('active', p === pageKey || (pageKey === 'profile' && p === 'patients'));
+      navBtns[i].classList.toggle('active', p === normKey || (normKey === 'profile' && p === 'patients'));
     }
     var sbInstall = document.getElementById('sidebarInstallBtn');
     if (sbInstall) sbInstall.style.display = isAppStandaloneOrFramed() ? 'none' : '';
@@ -495,7 +548,7 @@ var App = (function () {
     else if (state.page === 'followups') loadFollowups();
     else if (state.page === 'payments') loadPayments();
     else if (state.page === 'reports') loadReports();
-    else if (state.page === 'homevisit') loadHomeVisitPortal();
+    else if (isHvPage(state.page)) loadHomeVisitPortal();
     else if (state.page === 'profile' && state.selectedPatientId) {
       openProfile(resolveAliasedId(state.selectedPatientId));
     }
@@ -977,7 +1030,14 @@ var App = (function () {
     else if (page === 'followups') { updateChrome('followups', 'Follow-up Management'); loadFollowups(); }
     else if (page === 'payments') { updateChrome('payments', 'Payments & Dues'); loadPayments(); }
     else if (page === 'reports') { updateChrome('reports', 'Clinic Reports'); loadReports(); }
-    else if (page === 'homevisit') { updateChrome('homevisit', 'Home Visit Portal'); loadHomeVisitPortal(); }
+    else if (page === 'homevisit' || page === 'hv-dashboard') { state.page = 'hv-dashboard'; updateChrome('hv-dashboard', 'HV Dashboard'); loadHomeVisitPortal(); }
+    else if (page === 'hv-attendance') { updateChrome('hv-attendance', 'HV Attendance'); loadHomeVisitPortal(); }
+    else if (page === 'hv-patients') { updateChrome('hv-patients', 'HV Patients'); loadHomeVisitPortal(); }
+    else if (page === 'hv-register') { updateChrome('hv-register', 'Register HV Patient'); loadHomeVisitPortal(); }
+    else if (page === 'hv-payments') { updateChrome('hv-payments', 'HV Payments & Plans'); loadHomeVisitPortal(); }
+    else if (page === 'hv-eod') { updateChrome('hv-eod', 'HV End of Day'); loadHomeVisitPortal(); }
+    else if (page === 'hv-reports') { updateChrome('hv-reports', 'HV Reports'); loadHomeVisitPortal(); }
+    else if (page === 'hv-ai') { updateChrome('hv-ai', 'HV AI Assistant'); loadHomeVisitPortal(); }
     else if (page === 'settings') { updateChrome('settings', 'Settings & Database'); loadSettings(); }
     else if (page === 'profile' && param) { openProfile(param); }
   }
@@ -1097,6 +1157,54 @@ var App = (function () {
       UI.refreshIcons();
     }
 
+    function renderHvSearchRes(hvRows, q) {
+      var safeQ = UI.esc(q.replace(/'/g, ''));
+      var askAiFooter = '<div class="search-ai-footer" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')">' +
+        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask Home Visit AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
+        '<span>Ask HV AI →</span>' +
+      '</div>';
+      if (!hvRows || hvRows.length === 0) {
+        dropdown.innerHTML =
+          '<div style="padding:18px 14px;text-align:center;">' +
+            '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No Home Visit patient found for "' + UI.esc(q) + '"</div>' +
+            '<div class="help-text" style="margin-bottom:10px;">Showing only Home Visit records (separate from Clinic). Ask HV AI or register a new Home Visit patient.</div>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')"><i data-lucide="sparkles"></i> Ask HV AI</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'hv-register\')">+ Register HV Patient</button>' +
+            '</div>' +
+          '</div>';
+        dropdown.classList.add('open');
+        UI.refreshIcons();
+        return;
+      }
+      dropdown.innerHTML =
+        '<div class="search-dropdown-header">Matching Home Visit Patients (' + hvRows.length + ')</div>' +
+        hvRows.slice(0, 8).map(function (pt) {
+          var callHref = UI.phoneHref(pt.Phone_Number);
+          var waHref = UI.whatsappHref(pt.Phone_Number);
+          return '<div class="search-result-item" onclick="App.selectGlobalPatient(\'' + UI.esc(pt.HV_Patient_ID) + '\')">' +
+            '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+              '<div class="search-avatar" style="background:#D97706;">' + UI.esc(patientInitials(pt.Patient_Name)) + '</div>' +
+              '<div style="min-width:0;">' +
+                '<div class="search-result-title"><span>' + UI.esc(pt.Patient_Name) + '</span><span class="badge badge-navy">' + UI.esc(pt.HV_Patient_ID) + '</span></div>' +
+                '<div class="search-result-meta">' + UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Address || '') + ' • ' + UI.esc(pt.Plan_Type) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="search-result-right" style="gap:6px;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;flex-shrink:0;">' +
+              (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+              (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="btn btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;background:#E8FAF0;color:#128C4A;border:1px solid #B7E4C7;"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+              '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">' +
+                (Number(pt.Pending_Due || 0) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Pending_Due) + '</span>' : UI.statusBadge(pt.todayStatus || pt.Status)) +
+                '<span style="font-size:11px;color:var(--teal);font-weight:600;">Open HV →</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
+        askAiFooter;
+      dropdown.classList.add('open');
+      UI.refreshIcons();
+    }
+
     input.addEventListener('input', function () {
       clearTimeout(timer);
       var q = input.value.trim();
@@ -1105,6 +1213,10 @@ var App = (function () {
       if (q.length < 2) {
         dropdown.classList.remove('open');
         dropdown.innerHTML = '';
+        return;
+      }
+      if (isHvPage(state.page)) {
+        renderHvSearchRes(HomeVisitStore.searchPatients(q, 'All', state.hvDate || state.today), q);
         return;
       }
       if (Store.hasSnapshot()) {
@@ -1123,6 +1235,20 @@ var App = (function () {
       if (e.key === 'Enter') {
         var q = input.value.trim();
         if (!q) return;
+        if (isHvPage(state.page)) {
+          var hvHits = HomeVisitStore.searchPatients(q, 'All', state.hvDate || state.today);
+          if (hvHits.length === 1) {
+            e.preventDefault();
+            selectGlobalPatient(hvHits[0].HV_Patient_ID);
+            return;
+          }
+          if (hvHits.length === 0) {
+            e.preventDefault();
+            dropdown.classList.remove('open');
+            askHvAi(q);
+          }
+          return;
+        }
         if (Store.hasSnapshot()) {
           var hit = Store.searchPatients(q, { page: 1, pageSize: 2 });
           if (hit.items && hit.items.length === 1) {
@@ -1382,6 +1508,20 @@ var App = (function () {
       input.focus();
       return;
     }
+    if (isHvPage(state.page)) {
+      var hvHits = HomeVisitStore.searchPatients(q, 'All', state.hvDate || state.today);
+      if (hvHits.length === 1 && q.toUpperCase() === String(hvHits[0].HV_Patient_ID).toUpperCase()) {
+        selectGlobalPatient(hvHits[0].HV_Patient_ID);
+        return;
+      }
+      if (hvHits.length > 0) {
+        input.dispatchEvent(new Event('input'));
+        return;
+      }
+      if (dropdown) dropdown.classList.remove('open');
+      askHvAi(q);
+      return;
+    }
     if (Store.hasSnapshot()) {
       var res = Store.searchPatients(q, { page: 1, pageSize: 8 });
       if (res.items && res.items.length === 1 && res.items[0].Patient_ID && q.toUpperCase() === String(res.items[0].Patient_ID).toUpperCase()) {
@@ -1413,6 +1553,10 @@ var App = (function () {
     document.getElementById('globalSearchInput').value = '';
     var clearBtn = document.getElementById('globalSearchClearBtn');
     if (clearBtn) clearBtn.classList.remove('visible');
+    if (isHvPage(state.page) || /^HV\d+/i.test(String(patientId || ''))) {
+      openHvPatientProfileModal(patientId);
+      return;
+    }
     openProfile(patientId);
   }
 
@@ -1514,7 +1658,8 @@ var App = (function () {
         input.dispatchEvent(new Event('input'));
         if (/\b(call|dial|ring|whatsapp|what\s*app)\b/i.test(spoken)) {
           if (dropdown) dropdown.classList.remove('open');
-          askAi(spoken);
+          if (isHvPage(state.page)) askHvAi(spoken);
+          else askAi(spoken);
         }
       }
     });
@@ -5827,13 +5972,14 @@ var App = (function () {
 
   function loadHomeVisitPortal(forceRefresh) {
     state.hvDate = state.hvDate || state.today;
+    state.hvPayMonth = state.hvPayMonth || state.currentMonth;
     if (!forceRefresh && Store.hasSnapshot()) {
       renderHomeVisitPortal();
       return;
     }
     callApi('apiGetHomeVisitData', state.hvDate).then(function (hvData) {
       HomeVisitStore.setFallbackData(hvData);
-      if (state.page === 'homevisit') renderHomeVisitPortal();
+      if (isHvPage(state.page)) renderHomeVisitPortal();
     });
   }
 
@@ -5844,8 +5990,8 @@ var App = (function () {
   }
 
   function setHvTab(tab) {
-    state.hvTab = tab || 'route';
-    renderHomeVisitPortal();
+    var map = { route: 'hv-attendance', ai: 'hv-ai', payments: 'hv-payments', overview: 'hv-dashboard', dashboard: 'hv-dashboard', register: 'hv-register', patients: 'hv-patients', eod: 'hv-eod', reports: 'hv-reports' };
+    navigate(map[tab] || tab || 'hv-dashboard');
   }
 
   function setHvFilter(flt) {
@@ -5853,11 +5999,42 @@ var App = (function () {
     renderHomeVisitPortal();
   }
 
+  function setHvPatientsFilter(flt) {
+    state.hvPatientsFilter = flt || 'All';
+    renderHomeVisitPortal();
+  }
+
+  function switchHvPayTab(tab) {
+    state.hvPayTab = tab || 'dues';
+    renderHomeVisitPortal();
+  }
+
+  function setHvPayDays(days) {
+    state.hvPayDays = days;
+    state.hvPayStart = '';
+    state.hvPayEnd = '';
+    renderHomeVisitPortal();
+  }
+
+  function applyHvPayRange() {
+    var s = (document.getElementById('hvPayRangeStart') || {}).value;
+    var e = (document.getElementById('hvPayRangeEnd') || {}).value;
+    if (!s || !e) { toast('Select start and end date.', 'warning'); return; }
+    state.hvPayStart = s;
+    state.hvPayEnd = e;
+    renderHomeVisitPortal();
+  }
+
+  function setHvPayMonth(ym) {
+    if (!ym) return;
+    state.hvPayMonth = ym;
+    renderHomeVisitPortal();
+  }
+
   function onHvSearchInput(val) {
     state.hvQuery = String(val || '');
     var clr = document.getElementById('hvSearchClearBtn');
     if (clr) clr.style.display = state.hvQuery.trim() ? 'inline-flex' : 'none';
-    if (state.hvTab !== 'route') state.hvTab = 'route';
     renderHvPatientListOnly_();
   }
 
@@ -5887,7 +6064,7 @@ var App = (function () {
         if (!inp || !spoken) return;
         inp.value = spoken;
         onHvSearchInput(spoken);
-        if (/\b(call|dial|ring|whatsapp|missed|due|summary|report|month)\b/i.test(spoken)) {
+        if (/\b(call|dial|ring|whatsapp|missed|due|summary|report|month|15)\b/i.test(spoken)) {
           askHvAi(spoken);
         }
       }
@@ -5895,11 +6072,17 @@ var App = (function () {
   }
 
   function hvPlanBadgeHtml_(pt) {
+    if (pt.Plan_Type === '15-Day Advance') {
+      return '<span class="badge badge-teal">15-Day Advance (' + UI.esc(pt.Billing_Basis || 'Monthly Fixed') + ')</span>';
+    }
     if (pt.Plan_Type === 'Monthly Advance') {
       return '<span class="badge badge-teal">1M Advance (' + UI.esc(pt.Billing_Basis || 'Monthly Fixed') + ')</span>';
     }
+    if (pt.Plan_Type === 'Postpaid After 15 Days') {
+      return '<span class="badge badge-warning">After 15D Postpaid (' + UI.esc(pt.Billing_Basis || 'Per-Visit') + ')</span>';
+    }
     if (pt.Plan_Type === 'Postpaid After Month') {
-      return '<span class="badge badge-warning">Pay After 1M (' + UI.esc(pt.Billing_Basis || 'Per-Visit') + ')</span>';
+      return '<span class="badge badge-warning">After 1M Postpaid (' + UI.esc(pt.Billing_Basis || 'Per-Visit') + ')</span>';
     }
     return '<span class="badge badge-navy">Per-Day (' + UI.money(pt.Agreed_Fee || 0) + ')</span>';
   }
@@ -5910,9 +6093,9 @@ var App = (function () {
         'house',
         state.hvQuery ? 'No matching Home Visit patients' : 'No Home Visit patients yet',
         state.hvQuery
-          ? 'Searched only inside Home Visit records (Clinic patients stay separate). Clear search or register a new Home Visit patient.'
-          : 'Tap "+ Add Home Visit Patient" to register your first home visit patient with Per-Day, 1-Month Advance, or Pay After 1-Month plan.',
-        '<button class="btn btn-teal" onclick="App.openHvRegisterModal()"><i data-lucide="user-plus"></i> Add Home Visit Patient</button>'
+          ? 'Searched ONLY Home Visit records (Clinic patients stay separate).'
+          : 'Register your first Home Visit patient with Per-Day, 15-Day / 1-Month Advance, or Pay After 15D / 1M Postpaid plan.',
+        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register HV Patient</button>'
       );
     }
 
@@ -5932,14 +6115,14 @@ var App = (function () {
       var logInfoHtml = '';
       if (log && st === 'Visited') {
         logInfoHtml = '<div style="font-size:12.5px;color:#166534;background:#DCFCE7;padding:6px 10px;border-radius:8px;font-weight:600;">' +
-          '✅ Visited on ' + UI.esc(UI.date(log.Visit_Date)) + (log.Visit_Time ? ' at ' + UI.esc(log.Visit_Time) : '') +
+          '✅ Present / Visited on ' + UI.esc(UI.date(log.Visit_Date)) + (log.Visit_Time ? ' at ' + UI.esc(log.Visit_Time) : '') +
           ' • ' + UI.esc(log.Payment_Status || '') +
           (log.Treatment_Notes ? ' • Note: ' + UI.esc(log.Treatment_Notes) : '') +
         '</div>';
       } else if (log && (st === 'Missed - Patient Refused' || st === 'Missed - Doctor Unavailable')) {
         var isDoc = st === 'Missed - Doctor Unavailable';
         logInfoHtml = '<div style="font-size:12.5px;color:' + (isDoc ? '#92400E' : '#991B1B') + ';background:' + (isDoc ? '#FEF3C7' : '#FEE2E2') + ';padding:6px 10px;border-radius:8px;font-weight:600;">' +
-          (isDoc ? '🚫 Doctor Missed' : '❌ Patient Refused / Cancelled') +
+          (isDoc ? '🚫 Doctor Missed (Absent)' : '❌ Patient Refused (Absent)') +
           ' on ' + UI.esc(UI.date(log.Visit_Date)) + (log.Visit_Time ? ' (' + UI.esc(log.Visit_Time) + ')' : '') +
           ' — Reason: ' + UI.esc(log.Missed_Reason || 'Not specified') +
         '</div>';
@@ -5980,11 +6163,11 @@ var App = (function () {
         logInfoHtml +
         '<div class="hv-action-row">' +
           '<button type="button" class="btn btn-sm ' + (isVisited ? 'btn-marked-today' : 'btn-teal') + '" onclick="App.openHvVisitModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'' + UI.esc(targetDate) + '\')">' +
-            (isVisited ? '✓ Visited Today' : '✓ Mark Visited') +
+            (isVisited ? '✓ Present / Visited' : '✓ Mark Present / Visited') +
           '</button>' +
           '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.openHvMissedModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'Patient\', \'' + UI.esc(targetDate) + '\')">Patient Refused</button>' +
           '<button type="button" class="btn btn-warning-outline btn-sm" onclick="App.openHvMissedModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'Doctor\', \'' + UI.esc(targetDate) + '\')">Doctor Missed</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openHvPaymentModal(\'' + UI.esc(r.HV_Patient_ID) + '\')">₹ Pay / Month</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openHvPaymentModal(\'' + UI.esc(r.HV_Patient_ID) + '\')">₹ Pay / Cycle</button>' +
           (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
           (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
           (mapHref ? '<a href="' + UI.esc(mapHref) + '" target="_blank" rel="noopener" class="btn btn-soft-blue btn-sm" style="text-decoration:none;"><i data-lucide="map-pin"></i> Map</a>' : '') +
@@ -5998,9 +6181,98 @@ var App = (function () {
     var box = document.getElementById('hvPatientListBox');
     if (!box) return;
     var targetDate = state.hvDate || state.today;
-    var rows = HomeVisitStore.searchPatients(state.hvQuery, state.hvFilter, targetDate);
+    var activeFilter = state.page === 'hv-patients' ? (state.hvPatientsFilter || 'All') : (state.hvFilter || 'All');
+    var rows = HomeVisitStore.searchPatients(state.hvQuery, activeFilter, targetDate);
     box.innerHTML = renderHvPatientCardsHtml_(rows, targetDate);
     UI.refreshIcons();
+  }
+
+  function renderHvSearchBox_(placeholderText) {
+    return '<div class="hv-search-bar">' +
+      '<i data-lucide="search" style="width:17px;height:17px;color:var(--text-muted);flex-shrink:0;"></i>' +
+      '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="' + UI.esc(placeholderText || 'Search ONLY Home Visit patient, phone, address, or area...') + '" oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
+      '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
+      '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
+      '<button type="button" class="btn btn-teal btn-sm" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask HV AI</button>' +
+    '</div>';
+  }
+
+  function renderHvHeroBanner_(titleText, subText, targetDate) {
+    return '<div class="hv-portal-hero">' +
+      '<div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<h2 style="margin:0;font-size:18px;font-weight:800;color:#fff;">' + titleText + '</h2>' +
+          '<span class="hv-isolation-note">🔒 Home Visit Only • Separate from Clinic</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:#CBE4E9;margin-top:4px;">' + subText + '</div>' +
+      '</div>' +
+      '<div class="toolbar-group" style="width:auto;">' +
+        '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="App.navigate(\'dashboard\')"><i data-lucide="arrow-left"></i> Clinic</button>' +
+        '<input type="date" class="input" style="width:145px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
+        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register HV</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderHvKpiStrip_(ov, targetDate) {
+    var c = ov.counts, f = ov.financials;
+    return '<div class="kpi-grid">' +
+      '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.navigate(\'hv-attendance\'); App.setHvFilter(\'Visited\');"><div class="kpi-label">Visited (' + UI.esc(UI.date(targetDate)) + ')</div><div class="kpi-value">' + c.visitedToday + ' <span style="font-size:13px;color:var(--text-muted);font-weight:500;">/ ' + c.activePatients + ' active</span></div><div class="kpi-sub">Pending: ' + c.pendingToday + ' • Total HV: ' + c.totalPatients + '</div></div>' +
+      '<div class="kpi-card accent-warning" style="cursor:pointer;" onclick="App.openHvMissedSummaryModal()"><div class="kpi-label"><span>Not Visited / Missed</span><span style="font-size:11px;font-weight:600;color:#B45309;">Tap Reasons →</span></div><div class="kpi-value">' + (c.missedPatientToday + c.missedDoctorToday) + '</div><div class="kpi-sub">Patient Refused: ' + c.missedPatientToday + ' • Doctor Missed: ' + c.missedDoctorToday + '</div></div>' +
+      '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'hv-payments\')"><div class="kpi-label">Home Visit Collection</div><div class="kpi-value">' + UI.money(f.todayCollected) + '</div><div class="kpi-sub">Month (' + UI.esc(UI.month(ov.month)) + '): ' + UI.money(f.monthCollected) + '</div></div>' +
+      '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="kpi-label"><span>HV Pending / Postpaid</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div><div class="kpi-value">' + UI.money(f.totalPendingDues) + '</div><div class="kpi-sub">Postpaid 15D/1M: ' + UI.money(f.postpaidAccruedDues) + ' • ' + ov.unpaidList.length + ' unpaid</div></div>' +
+    '</div>';
+  }
+
+  function renderHvPlanFormHtml_(existing, formPrefix) {
+    var pfx = formPrefix || 'hv';
+    var isEdit = !!existing;
+    var curPlan = (existing && existing.Plan_Type) || 'Per-Day';
+    var curBasis = (existing && existing.Billing_Basis) || 'Per-Visit';
+    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
+      return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
+    }).join('');
+    var showAdv = curPlan === '15-Day Advance' || curPlan === 'Monthly Advance';
+
+    return '<div class="form-grid">' +
+      '<div class="form-group"><label>Patient Full Name <span class="req">*</span></label><input id="' + pfx + 'Name" class="input" value="' + UI.esc(existing ? existing.Patient_Name : '') + '" placeholder="e.g., Sharma Ji"></div>' +
+      '<div class="form-group"><label>Phone Number</label><input id="' + pfx + 'Phone" type="tel" class="input" value="' + UI.esc(existing ? existing.Phone_Number : '') + '" placeholder="10-digit mobile"></div>' +
+      '<div class="form-group"><label>Age</label><input id="' + pfx + 'Age" class="input" value="' + UI.esc(existing ? existing.Age : '') + '" placeholder="e.g., 64"></div>' +
+      '<div class="form-group"><label>Gender</label><select id="' + pfx + 'Gender" class="select">' +
+        ['Male', 'Female', 'Other'].map(function (g) { return '<option' + (existing && existing.Gender === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="form-group full"><label>Home Address &amp; Area <span class="req">*</span></label><input id="' + pfx + 'Address" class="input" value="' + UI.esc(existing ? existing.Address : '') + '" placeholder="House No, Street, Colony / Sector"></div>' +
+      '<div class="form-group"><label>Landmark / Map Hint</label><input id="' + pfx + 'Landmark" class="input" value="' + UI.esc(existing ? existing.Landmark_Or_Map : '') + '" placeholder="Near Temple / Gate 2"></div>' +
+      '<div class="form-group"><label>Preferred Visit Time Slot</label><input id="' + pfx + 'Slot" class="input" value="' + UI.esc(existing ? existing.Preferred_Time_Slot : '') + '" placeholder="e.g., Morning 9:30 AM"></div>' +
+      '<div class="form-group full"><label>Condition / Reason</label><input id="' + pfx + 'Reason" class="input" value="' + UI.esc(existing ? existing.Primary_Reason : '') + '" placeholder="e.g., Post-TKR rehab, Paralysis, Back pain"></div>' +
+      '<div class="form-group"><label>Payment Plan Type *</label><select id="' + pfx + 'PlanType" class="select" onchange="App.onHvPlanSelectChange_(\'' + pfx + '\')">' +
+        '<option value="Per-Day"' + (curPlan === 'Per-Day' ? ' selected' : '') + '>Per-Day Payment (Pay per visit)</option>' +
+        '<option value="15-Day Advance"' + (curPlan === '15-Day Advance' ? ' selected' : '') + '>15-Day Advance (Prepaid upfront 15 days)</option>' +
+        '<option value="Monthly Advance"' + (curPlan === 'Monthly Advance' ? ' selected' : '') + '>1-Month Advance (Prepaid upfront 30 days)</option>' +
+        '<option value="Postpaid After 15 Days"' + (curPlan === 'Postpaid After 15 Days' ? ' selected' : '') + '>Pay After 15 Days (Postpaid)</option>' +
+        '<option value="Postpaid After Month"' + (curPlan === 'Postpaid After Month' ? ' selected' : '') + '>Pay After 1 Month (Postpaid)</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label>Rate Calculation Basis</label><select id="' + pfx + 'BillingBasis" class="select" onchange="this.dataset.touched=\'1\'; App.onHvPlanSelectChange_(\'' + pfx + '\')">' +
+        '<option value="Per-Visit"' + (curBasis === 'Per-Visit' ? ' selected' : '') + '>Per-Visit Fee × Days Visited</option>' +
+        '<option value="Monthly Fixed"' + (curBasis === 'Monthly Fixed' ? ' selected' : '') + '>Fixed Package (15D / 1M Full Cycle)</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label id="' + pfx + 'FeeLabel">Home Visit Fee (₹)</label><input id="' + pfx + 'Fee" type="number" min="0" step="1" class="input" value="' + UI.esc(existing ? existing.Agreed_Fee : 300) + '"></div>' +
+      '<div class="form-group"><label>Plan Start Date</label><input id="' + pfx + 'StartDate" type="date" class="input" value="' + UI.esc((existing && existing.Plan_Start_Date) || state.hvDate || state.today) + '"></div>' +
+      (isEdit
+        ? '<div class="form-group"><label>Status</label><select id="' + pfx + 'Status" class="select">' + ['Active', 'Completed', 'Paused', 'Dropped'].map(function (s) { return '<option' + (existing.Status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>'
+        : '') +
+      '<div class="form-group full"><label>Notes</label><input id="' + pfx + 'Notes" class="input" value="' + UI.esc(existing ? existing.Notes : '') + '" placeholder="Special instructions / precautions"></div>' +
+    '</div>' +
+    (!isEdit
+      ? '<div id="' + pfx + 'RegAdvanceBox" class="alert alert-info" style="display:' + (showAdv ? 'block' : 'none') + ';margin-top:10px;">' +
+          '<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="' + pfx + 'CollectAdvNow" checked> Collect Advance Payment Right Now</label>' +
+          '<div class="form-grid" style="margin-top:8px;">' +
+            '<div class="form-group"><label>Advance Amount (₹)</label><input id="' + pfx + 'AdvAmt" type="number" min="1" class="input" placeholder="Leave blank to use Fee above"></div>' +
+            '<div class="form-group"><label>Payment Mode</label><select id="' + pfx + 'AdvMode" class="select">' + modesOpts + '</select></div>' +
+          '</div>' +
+        '</div>'
+      : '');
   }
 
   function buildHvAiReplyHtml_(reply) {
@@ -6047,7 +6319,7 @@ var App = (function () {
   function askHvAi(queryText) {
     var q = String(queryText || '').trim();
     if (!q) return;
-    if (state.hvTab !== 'ai') state.hvTab = 'ai';
+    if (state.page !== 'hv-ai') state.page = 'hv-ai';
     var reply = HomeVisitAI.answer(q, state.hvDate || state.today);
     state.hvAiMessages.push({ role: 'user', text: q });
     var geminiActive = state.settings && state.settings.gemini_configured === 'true';
@@ -6066,11 +6338,11 @@ var App = (function () {
         botMsg.geminiLoading = false;
         if (res && res.ok && res.data && res.data.answer) botMsg.geminiAnswer = res.data.answer;
         else if (res && res.error) botMsg.geminiError = res.error;
-        if (state.page === 'homevisit' && state.hvTab === 'ai') renderHomeVisitPortal();
+        if (state.page === 'hv-ai') renderHomeVisitPortal();
       }, function (err) {
         botMsg.geminiLoading = false;
         botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI.';
-        if (state.page === 'homevisit' && state.hvTab === 'ai') renderHomeVisitPortal();
+        if (state.page === 'hv-ai') renderHomeVisitPortal();
       });
     }
   }
@@ -6135,7 +6407,7 @@ var App = (function () {
     var list = ov.unpaidList || [];
     var body = '<div class="stat-row-box" style="margin-bottom:12px;">' +
         '<div class="stat-mini status-box-due"><div class="lbl">Total HV Pending Dues</div><div class="val mono" style="color:var(--danger);">' + UI.money(ov.financials.totalPendingDues) + '</div></div>' +
-        '<div class="stat-mini status-box-pending"><div class="lbl">After 1-Month Postpaid</div><div class="val mono">' + UI.money(ov.financials.postpaidAccruedDues) + '</div></div>' +
+        '<div class="stat-mini status-box-pending"><div class="lbl">After 15D/1M Postpaid</div><div class="val mono">' + UI.money(ov.financials.postpaidAccruedDues) + '</div></div>' +
         '<div class="stat-mini"><div class="lbl">Patients with Dues</div><div class="val">' + list.length + '</div></div>' +
       '</div>' +
       (list.length === 0 ? '<div class="empty-state">All Home Visit payments are clear!</div>' :
@@ -6156,14 +6428,120 @@ var App = (function () {
   }
 
   function renderHomeVisitPortal() {
-    updateChrome('homevisit', 'Home Visit Portal');
+    var page = state.page === 'homevisit' ? 'hv-dashboard' : state.page;
     var targetDate = state.hvDate || state.today;
     var ov = HomeVisitStore.getOverview(targetDate);
     var c = ov.counts, f = ov.financials;
-    var rows = HomeVisitStore.searchPatients(state.hvQuery, state.hvFilter, targetDate);
+    var main = document.getElementById('mainContent');
 
-    var bodyHtml = '';
-    if (state.hvTab === 'ai') {
+    if (page === 'hv-register') {
+      updateChrome('hv-register', 'Register Home Visit Patient');
+      main.innerHTML =
+        renderHvHeroBanner_('Register Home Visit Patient', 'Creates patient strictly inside separate Home_Visit_Patients sheet (never mixed with Clinic).', targetDate) +
+        '<div class="card"><div class="card-header"><h3 class="card-title">New Home Visit Patient Registration</h3>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'hv-patients\')">View All HV Patients (' + c.totalPatients + ')</button>' +
+        '</div><div class="card-body">' +
+          renderHvPlanFormHtml_(null, 'hvPage') +
+          '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-secondary" onclick="App.navigate(\'hv-dashboard\')">Cancel</button>' +
+            '<button type="button" class="btn btn-teal" onclick="App.submitHvPatientModal(\'\', \'hvPage\')"><i data-lucide="user-plus"></i> Register Home Visit Patient</button>' +
+          '</div>' +
+        '</div></div>';
+      onHvPlanSelectChange_('hvPage');
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-attendance') {
+      updateChrome('hv-attendance', 'HV Attendance');
+      var attRows = HomeVisitStore.searchPatients(state.hvQuery, state.hvFilter, targetDate);
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Attendance (' + UI.date(targetDate) + ')', 'Mark Visited (Present), Patient Refused (Absent), or Doctor Missed separately from Clinic Attendance.', targetDate) +
+        renderHvSearchBox_('Search Home Visit patient for attendance, phone, area...') +
+        '<div class="pay-preset-bar" style="margin-bottom:14px;">' +
+          [['All', 'All (' + ov.rows.length + ')'],
+           ['Pending', 'Pending (' + c.pendingToday + ')'],
+           ['Visited', 'Present / Visited (' + c.visitedToday + ')'],
+           ['MissedPatient', 'Patient Refused (' + c.missedPatientToday + ')'],
+           ['MissedDoctor', 'Doctor Missed (' + c.missedDoctorToday + ')']].map(function (item) {
+            return '<button type="button" class="chip-btn ' + (state.hvFilter === item[0] ? 'chip-teal' : '') + '" onclick="App.setHvFilter(\'' + item[0] + '\')">' + UI.esc(item[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(attRows, targetDate) + '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-patients') {
+      updateChrome('hv-patients', 'HV Patients');
+      var pRows = HomeVisitStore.searchPatients(state.hvQuery, state.hvPatientsFilter || 'All', targetDate);
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Patients Directory', 'Only Home Visit patients (' + ov.rows.length + ') — Clinic patients never appear here.', targetDate) +
+        renderHvSearchBox_('Search ONLY Home Visit patients by name, phone, area, ID...') +
+        '<div class="pay-preset-bar" style="margin-bottom:14px;">' +
+          [['All', 'All (' + ov.rows.length + ')'],
+           ['Active', 'Active (' + c.activePatients + ')'],
+           ['Due', 'With Dues (' + ov.unpaidList.length + ')'],
+           ['Advance', '15D / 1M Advance'],
+           ['Postpaid', 'After 15D / 1M Postpaid']].map(function (item) {
+            return '<button type="button" class="chip-btn ' + ((state.hvPatientsFilter || 'All') === item[0] ? 'chip-teal' : '') + '" onclick="App.setHvPatientsFilter(\'' + item[0] + '\')">' + UI.esc(item[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(pRows, targetDate) + '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-eod') {
+      updateChrome('hv-eod', 'HV End of Day');
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit End of Day (' + UI.date(targetDate) + ')', 'Daily Home Visit route closing, Patient/Doctor missed reasons, and collection tally.', targetDate) +
+        renderHvKpiStrip_(ov, targetDate) +
+        '<div class="grid-2">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Missed Today (' + ov.missedList.length + ')</h3></div><div class="card-body">' +
+            (ov.missedList.length === 0 ? '<div class="help-text">No missed visits recorded on ' + UI.esc(UI.date(targetDate)) + '.</div>' :
+              ov.missedList.map(function (m) {
+                return '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">' +
+                  '<strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(m.HV_Patient_ID) + ') • ' + UI.statusBadge(m.Visit_Status) +
+                  '<div class="help-text">' + UI.esc(m.Missed_By) + ': ' + UI.esc(m.Missed_Reason) + '</div></div>';
+              }).join('')) +
+          '</div></div>' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Today Mode Collection (' + UI.money(f.todayCollected) + ')</h3></div><div class="card-body">' +
+            ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
+              return profileRow(m, UI.money(f.modeToday[m] || 0));
+            }).join('') +
+          '</div></div>' +
+        '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-reports') {
+      updateChrome('hv-reports', 'HV Reports');
+      var paysR = ov.recentPayments || [];
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Reports (PDF / CSV)', 'Dedicated Home Visit financial & visit report — completely separate from Clinic Reports.', targetDate) +
+        '<div class="toolbar no-print">' +
+          '<div class="toolbar-group">' +
+            '<button type="button" class="btn btn-teal" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> Download Home Visit PDF</button>' +
+            '<button type="button" class="btn btn-secondary" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> Export CSV</button>' +
+            '<button type="button" class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print</button>' +
+          '</div>' +
+        '</div>' +
+        renderHvKpiStrip_(ov, targetDate) +
+        '<div class="card"><div class="card-header"><h3 class="card-title">Recent Home Visit Payments (' + paysR.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+          (paysR.length === 0 ? '<div class="empty-state">No payments recorded yet.</div>' :
+            '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Plan / Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
+            paysR.map(function (py) {
+              return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(py.Payment_Date)) + (py.Payment_Time ? ' <span class="help-text">' + UI.esc(py.Payment_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(py.Patient_Name) + '</strong> (' + UI.esc(py.HV_Patient_ID) + ')</td><td>' + UI.esc(py.Payment_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(py.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(py.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(py.Notes) || '—') + '</td></tr>';
+            }).join('') + '</tbody></table></div>') +
+        '</div></div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-ai') {
+      updateChrome('hv-ai', 'HV AI Assistant');
       if (!state.hvAiMessages || state.hvAiMessages.length === 0) {
         state.hvAiMessages = [{ role: 'bot', query: 'overview', reply: HomeVisitAI.answer('overview', targetDate) }];
       }
@@ -6175,14 +6553,11 @@ var App = (function () {
         return '<div class="ai-msg ai-msg-bot">' + buildHvAiReplyHtml_(m.reply) + gemHtml + '</div>';
       }).join('');
 
-      bodyHtml =
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit AI Assistant', 'Ask by voice or text about Home Visit patients, 15D/1M Advance, Postpaid dues, or Missed reasons.', targetDate) +
         '<div class="ai-composer-card">' +
-          '<div style="font-weight:700;color:var(--navy);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">' +
-            '<span><i data-lucide="sparkles" style="width:15px;height:15px;color:var(--teal);vertical-align:-2px;"></i> Home Visit AI Assistant (Isolated from Clinic)</span>' +
-            '<span class="badge badge-teal">Voice + Live Sheet</span>' +
-          '</div>' +
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitHvAiForm(event)">' +
-            '<input id="hvAiInput" class="input" placeholder="Ask Home Visit patient name, missed reason, postpaid due, UPI/Cash..." autocomplete="off">' +
+            '<input id="hvAiInput" class="input" placeholder="Ask Home Visit patient name, missed reason, 15-day/1M due, UPI/Cash..." autocomplete="off">' +
             '<button type="button" id="hvAiMicBtn" class="btn btn-secondary" onclick="App.toggleHvAiVoice()" title="Speak to Home Visit AI"><i data-lucide="mic"></i></button>' +
             '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
@@ -6190,113 +6565,119 @@ var App = (function () {
           '<div class="pay-preset-bar" style="margin-top:8px;">' +
             '<button type="button" class="chip-btn chip-teal" onclick="App.askHvAi(\'Today summary\')">Today Summary</button>' +
             '<button type="button" class="chip-btn" onclick="App.askHvAi(\'Missed and refused reasons\')">Missed Reasons</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askHvAi(\'Pending dues and postpaid\')">Pending &amp; Postpaid</button>' +
+            '<button type="button" class="chip-btn" onclick="App.askHvAi(\'Pending dues 15 day and postpaid\')">15D / 1M Dues</button>' +
             '<button type="button" class="chip-btn" onclick="App.askHvAi(\'Monthly collection UPI and Cash\')">UPI &amp; Cash</button>' +
           '</div>' +
         '</div>' +
         '<div class="ai-messages" style="margin-top:12px;">' + hvMsgsHtml + '</div>';
-    } else if (state.hvTab === 'payments') {
-      var pays = ov.recentPayments || [];
-      bodyHtml =
-        '<div class="grid-2" style="margin-bottom:16px;">' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Today Collection (' + UI.esc(UI.date(ov.date)) + ')</h3></div><div class="card-body">' +
-            ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
-              return profileRow(m, UI.money(f.modeToday[m] || 0));
-            }).join('') +
-            profileRow('Total Today', UI.money(f.todayCollected)) +
-          '</div></div>' +
-          '<div class="card"><div class="card-header"><h3 class="card-title">Month Collection (' + UI.esc(UI.month(ov.month)) + ')</h3>' +
-            '<div class="toolbar-group" style="width:auto;"><button class="btn btn-teal btn-sm" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> PDF</button><button class="btn btn-secondary btn-sm" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> CSV</button></div>' +
-          '</div><div class="card-body">' +
-            ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
-              return profileRow(m, UI.money(f.modeMonth[m] || 0));
-            }).join('') +
-            profileRow('Total in Month', UI.money(f.monthCollected)) +
-          '</div></div>' +
-        '</div>' +
-        '<div class="card"><div class="card-header"><h3 class="card-title">Home Visit Payment Ledger (' + pays.length + ')</h3></div><div class="card-body" style="padding:0;">' +
-          (pays.length === 0 ? '<div class="empty-state">No Home Visit payments recorded yet.</div>' :
-            '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Payment Plan / Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
-            pays.map(function (py) {
-              return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(py.Payment_Date)) + (py.Payment_Time ? ' <span class="help-text">' + UI.esc(py.Payment_Time) + '</span>' : '') + '</td>' +
-                '<td><strong>' + UI.esc(py.Patient_Name) + '</strong> (' + UI.esc(py.HV_Patient_ID) + ')</td>' +
-                '<td>' + UI.esc(py.Payment_Type) + '</td>' +
-                '<td><span class="badge badge-teal">' + UI.esc(py.Payment_Mode || 'Cash') + '</span></td>' +
-                '<td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(py.Amount) + '</td>' +
-                '<td class="help-text">' + UI.esc(UI.dateText(py.Notes) || '—') + '</td></tr>';
-            }).join('') + '</tbody></table></div>') +
-        '</div></div>';
-    } else {
-      bodyHtml =
-        '<div class="hv-search-bar">' +
-          '<i data-lucide="search" style="width:17px;height:17px;color:var(--text-muted);flex-shrink:0;"></i>' +
-          '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="Search ONLY Home Visit patient, phone, address, or area..." oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
-          '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
-          '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.askHvAi(document.getElementById(\'hvSearchInput\').value || \'Today summary\')">Ask AI</button>' +
-        '</div>' +
-        '<div class="pay-preset-bar" style="margin-bottom:14px;">' +
-          [['All', 'All (' + ov.rows.length + ')'],
-           ['Pending', 'Pending (' + c.pendingToday + ')'],
-           ['Visited', 'Visited (' + c.visitedToday + ')'],
-           ['MissedPatient', 'Patient Refused (' + c.missedPatientToday + ')'],
-           ['MissedDoctor', 'Doctor Missed (' + c.missedDoctorToday + ')'],
-           ['Due', 'With Dues (' + ov.unpaidList.length + ')'],
-           ['Advance', '1M Advance'],
-           ['Postpaid', 'After 1M Postpaid']].map(function (item) {
-            return '<button type="button" class="chip-btn ' + (state.hvFilter === item[0] ? 'chip-teal' : '') + '" onclick="App.setHvFilter(\'' + item[0] + '\')">' + UI.esc(item[1]) + '</button>';
-          }).join('') +
-        '</div>' +
-        '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(rows, targetDate) + '</div>';
+      UI.refreshIcons();
+      return;
     }
 
-    document.getElementById('mainContent').innerHTML =
-      '<div class="hv-portal-hero">' +
-        '<div>' +
-          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<h2 style="margin:0;font-size:19px;font-weight:800;color:#fff;">🏠 Home Visit Physiotherapy Portal</h2>' +
-            '<span class="hv-isolation-note">🔒 Separate Google Sheet Tabs • Never Mixed with Clinic</span>' +
+    if (page === 'hv-payments') {
+      updateChrome('hv-payments', 'HV Payments & Plans');
+      var payOv = HomeVisitStore.getPaymentsOverview({
+        days: state.hvPayDays || 15,
+        startDate: state.hvPayStart || '',
+        endDate: state.hvPayEnd || '',
+        month: state.hvPayMonth || state.currentMonth
+      });
+      var ps = payOv.periodSummary, ms = payOv.monthSummary;
+      var pTab = state.hvPayTab || 'dues';
+      var tabContent = '';
+      if (pTab === 'advances') {
+        tabContent = payOv.advancePlans.length === 0
+          ? UI.emptyState('calendar-check', 'No 15-Day / 1-Month Advance patients yet', 'Register or switch a Home Visit patient to 15-Day Advance or Monthly Advance.', '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')">+ Register Advance Patient</button>')
+          : renderHvPatientCardsHtml_(payOv.advancePlans, targetDate);
+      } else if (pTab === 'txns') {
+        var txList = ps.transactions || [];
+        tabContent = '<div class="card"><div class="card-header"><h3 class="card-title">Filtered Home Visit Transactions (' + txList.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+          (txList.length === 0 ? '<div class="empty-state">No payments in selected date range.</div>' :
+            '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Payment Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
+            txList.map(function (py) {
+              return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(py.Payment_Date)) + (py.Payment_Time ? ' <span class="help-text">' + UI.esc(py.Payment_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(py.Patient_Name) + '</strong> (' + UI.esc(py.HV_Patient_ID) + ')</td><td>' + UI.esc(py.Payment_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(py.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(py.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(py.Notes) || '—') + '</td></tr>';
+            }).join('') + '</tbody></table></div>') +
+        '</div></div>';
+      } else {
+        tabContent = payOv.unpaidList.length === 0
+          ? '<div class="empty-state" style="padding:24px;">All Home Visit Per-Day &amp; 15D/1M Postpaid bills are settled!</div>'
+          : payOv.unpaidList.map(function (u) {
+              return '<div class="hv-patient-card hv-status-patient-missed" style="flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;">' +
+                '<div><strong>' + UI.esc(u.Patient_Name) + '</strong> (' + UI.esc(u.HV_Patient_ID) + ') ' + hvPlanBadgeHtml_(u) +
+                  '<div class="help-text">📍 ' + UI.esc(u.Address) + ' • Visits: ' + u.Total_Visits + (u.Last_Unpaid_Date ? ' • Due Date: ' + UI.esc(UI.date(u.Last_Unpaid_Date)) : '') + '</div></div>' +
+                '<div style="display:flex;align-items:center;gap:8px;">' +
+                  '<span class="mono" style="font-size:17px;font-weight:800;color:var(--danger);">' + UI.money(u.Pending_Due) + '</span>' +
+                  '<button class="btn btn-teal btn-sm" onclick="App.openHvPaymentModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">Collect / Settle</button>' +
+                '</div>' +
+              '</div>';
+            }).join('');
+      }
+
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Payments, 15D/1M Advance & Postpaid', 'Separate Home Visit billing ledger — never mixed with Clinic payments.', targetDate) +
+        renderHvKpiStrip_(ov, targetDate) +
+        '<div class="card" style="margin-bottom:14px;"><div class="card-header"><h3 class="card-title">Filter Period: ' + UI.esc(UI.date(ps.startDate)) + ' → ' + UI.esc(UI.date(ps.endDate)) + ' (' + ps.days + ' days)</h3>' +
+          '<div class="toolbar-group" style="width:auto;">' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.setHvPayDays(1)">Today</button>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.setHvPayDays(10)">10D</button>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.setHvPayDays(15)">15D</button>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.setHvPayDays(30)">1 Month</button>' +
+            '<button class="btn btn-teal btn-sm" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> PDF</button>' +
           '</div>' +
-          '<div style="font-size:12.5px;color:#CBE4E9;margin-top:4px;">Track home visits, Patient/Doctor missed reasons, Per-Day, 1-Month Advance &amp; After 1-Month Postpaid billing cleanly.</div>' +
+        '</div><div class="card-body">' +
+          '<div class="stat-row-box pay-stat-4" style="margin-bottom:10px;">' +
+            '<div class="stat-mini status-box-present"><div class="lbl">Period Collection</div><div class="val mono">' + UI.money(ps.totalEarning) + '</div></div>' +
+            '<div class="stat-mini status-box-teal"><div class="lbl">UPI / Cash</div><div class="val mono">' + UI.money(ps.modes.UPI) + ' / ' + UI.money(ps.modes.Cash) + '</div></div>' +
+            '<div class="stat-mini"><div class="lbl">Month (' + UI.esc(UI.month(ms.month)) + ')</div><div class="val mono">' + UI.money(ms.totalEarning) + '</div></div>' +
+            '<div class="stat-mini status-box-due"><div class="lbl">Pending + Postpaid</div><div class="val mono">' + UI.money(f.totalPendingDues) + '</div></div>' +
+          '</div>' +
+        '</div></div>' +
+        '<div class="tabs">' +
+          '<button type="button" class="tab-btn ' + (pTab === 'dues' ? 'active' : '') + '" onclick="App.switchHvPayTab(\'dues\')">Unpaid &amp; Postpaid (' + payOv.unpaidList.length + ')</button>' +
+          '<button type="button" class="tab-btn ' + (pTab === 'advances' ? 'active' : '') + '" onclick="App.switchHvPayTab(\'advances\')">15D / 1M Advance Plans (' + payOv.advancePlans.length + ')</button>' +
+          '<button type="button" class="tab-btn ' + (pTab === 'txns' ? 'active' : '') + '" onclick="App.switchHvPayTab(\'txns\')">Transactions (' + ps.transactions.length + ')</button>' +
         '</div>' +
-        '<div class="toolbar-group" style="width:auto;">' +
-          '<input type="date" class="input" style="width:150px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
-          '<button type="button" class="btn" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.openHvRegisterModal()"><i data-lucide="user-plus"></i> Add Home Visit Patient</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> PDF</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
-        '</div>' +
-      '</div>' +
+        tabContent;
+      UI.refreshIcons();
+      return;
+    }
 
-      '<div class="kpi-grid">' +
-        '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.setHvTab(\'route\'); App.setHvFilter(\'Visited\');"><div class="kpi-label">Visited (' + UI.esc(UI.date(targetDate)) + ')</div><div class="kpi-value">' + c.visitedToday + ' <span style="font-size:13px;color:var(--text-muted);font-weight:500;">/ ' + c.activePatients + ' active</span></div><div class="kpi-sub">Pending today: ' + c.pendingToday + ' • Total registered: ' + c.totalPatients + '</div></div>' +
-        '<div class="kpi-card accent-warning" style="cursor:pointer;" onclick="App.openHvMissedSummaryModal()"><div class="kpi-label"><span>Not Visited / Missed</span><span style="font-size:11px;font-weight:600;color:#B45309;">Tap Reasons →</span></div><div class="kpi-value">' + (c.missedPatientToday + c.missedDoctorToday) + '</div><div class="kpi-sub">Patient Refused: ' + c.missedPatientToday + ' • Doctor Missed: ' + c.missedDoctorToday + '</div></div>' +
-        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.setHvTab(\'payments\')"><div class="kpi-label">Home Visit Collection</div><div class="kpi-value">' + UI.money(f.todayCollected) + '</div><div class="kpi-sub">This Month (' + UI.esc(UI.month(ov.month)) + '): ' + UI.money(f.monthCollected) + '</div></div>' +
-        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="kpi-label"><span>HV Pending / Postpaid</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div><div class="kpi-value">' + UI.money(f.totalPendingDues) + '</div><div class="kpi-sub">Postpaid Month-End: ' + UI.money(f.postpaidAccruedDues) + ' • ' + ov.unpaidList.length + ' unpaid</div></div>' +
+    // Default: hv-dashboard
+    updateChrome('hv-dashboard', 'HV Dashboard');
+    var dashRows = HomeVisitStore.searchPatients(state.hvQuery, state.hvFilter, targetDate);
+    main.innerHTML =
+      renderHvHeroBanner_('🏠 Home Visit Physiotherapy Dashboard', 'Separate patients, attendance (Visited / Patient Refused / Doctor Missed), 15D & 1M Advance/Postpaid billing.', targetDate) +
+      renderHvKpiStrip_(ov, targetDate) +
+      '<div class="stat-row-box dash-mini-strip" style="margin-bottom:14px;">' +
+        '<div class="stat-mini" style="cursor:pointer;" onclick="App.navigate(\'hv-patients\')"><div class="lbl">HV Registered</div><div class="val">' + c.totalPatients + '</div></div>' +
+        '<div class="stat-mini status-box-teal" style="cursor:pointer;" onclick="App.navigate(\'hv-patients\')"><div class="lbl">HV Active</div><div class="val">' + c.activePatients + '</div></div>' +
+        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'hv-attendance\')"><div class="lbl">Visited Today</div><div class="val">' + c.visitedToday + '</div></div>' +
+        '<div class="stat-mini status-box-pending" style="cursor:pointer;" onclick="App.navigate(\'hv-attendance\')"><div class="lbl">Pending Today</div><div class="val">' + c.pendingToday + '</div></div>' +
+        '<div class="stat-mini status-box-due" style="cursor:pointer;" onclick="App.openHvMissedSummaryModal()"><div class="lbl">Missed Today</div><div class="val">' + (c.missedPatientToday + c.missedDoctorToday) + '</div></div>' +
+        '<div class="stat-mini" style="cursor:pointer;" onclick="App.navigate(\'hv-register\')"><div class="lbl">+ Register HV</div><div class="val" style="color:var(--teal);">New</div></div>' +
       '</div>' +
-
-      '<div class="tabs">' +
-        '<button type="button" class="tab-btn ' + (state.hvTab === 'route' ? 'active' : '') + '" onclick="App.setHvTab(\'route\')">Daily Visits &amp; Patients (' + ov.rows.length + ')</button>' +
-        '<button type="button" class="tab-btn ' + (state.hvTab === 'ai' ? 'active' : '') + '" onclick="App.setHvTab(\'ai\')">✨ Home Visit AI (Voice + Text)</button>' +
-        '<button type="button" class="tab-btn ' + (state.hvTab === 'payments' ? 'active' : '') + '" onclick="App.setHvTab(\'payments\')">Payments, Advances &amp; Reports</button>' +
-      '</div>' +
-      bodyHtml;
-
+      renderHvSearchBox_('Search ONLY Home Visit patient, phone, address, or area...') +
+      '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(dashRows, targetDate) + '</div>';
     UI.refreshIcons();
   }
 
-  function onHvPlanSelectChange_() {
-    var planEl = document.getElementById('hvPlanType');
-    var basisEl = document.getElementById('hvBillingBasis');
-    var advBox = document.getElementById('hvRegAdvanceBox');
-    var feeLbl = document.getElementById('hvFeeLabel');
+  function onHvPlanSelectChange_(formPrefix) {
+    var pfx = formPrefix || 'hv';
+    var planEl = document.getElementById(pfx + 'PlanType');
+    var basisEl = document.getElementById(pfx + 'BillingBasis');
+    var advBox = document.getElementById(pfx + 'RegAdvanceBox');
+    var feeLbl = document.getElementById(pfx + 'FeeLabel');
     if (!planEl) return;
     var plan = planEl.value;
-    if (advBox) advBox.style.display = plan === 'Monthly Advance' ? 'block' : 'none';
-    if (plan === 'Monthly Advance') {
-      if (feeLbl) feeLbl.textContent = '1-Month Package / Advance Rate (₹)';
+    var isAdv = plan === 'Monthly Advance' || plan === '15-Day Advance';
+    var isPost = plan === 'Postpaid After Month' || plan === 'Postpaid After 15 Days';
+    if (advBox) advBox.style.display = isAdv ? 'block' : 'none';
+    if (isAdv) {
+      if (feeLbl) feeLbl.textContent = plan === '15-Day Advance' ? '15-Day Package / Advance Rate (₹)' : '1-Month Package / Advance Rate (₹)';
       if (basisEl && !basisEl.dataset.touched) basisEl.value = 'Monthly Fixed';
-    } else if (plan === 'Postpaid After Month') {
-      if (feeLbl) feeLbl.textContent = (basisEl && basisEl.value === 'Monthly Fixed') ? 'Monthly Fixed Fee (₹ after 1M)' : 'Per-Visit Fee (₹ accrued daily)';
+    } else if (isPost) {
+      var lblDays = plan === 'Postpaid After 15 Days' ? '15 Days' : '1 Month';
+      if (feeLbl) feeLbl.textContent = (basisEl && basisEl.value === 'Monthly Fixed') ? ('Fixed Fee (₹ after ' + lblDays + ')') : ('Per-Visit Fee (₹ paid after ' + lblDays + ')');
     } else {
       if (feeLbl) feeLbl.textContent = 'Per-Day Visit Fee (₹)';
       if (basisEl) basisEl.value = 'Per-Visit';
@@ -6306,76 +6687,37 @@ var App = (function () {
   function openHvRegisterModal(editHvId) {
     var existing = editHvId ? (HomeVisitStore.getPatientProfile(editHvId) || {}).patient : null;
     var isEdit = !!existing;
-    var curPlan = (existing && existing.Plan_Type) || 'Per-Day';
-    var curBasis = (existing && existing.Billing_Basis) || 'Per-Visit';
-    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
-      return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
-    }).join('');
-
-    var body =
-      '<div class="form-grid">' +
-        '<div class="form-group"><label>Patient Full Name <span class="req">*</span></label><input id="hvName" class="input" value="' + UI.esc(existing ? existing.Patient_Name : '') + '" placeholder="e.g., Sharma Ji"></div>' +
-        '<div class="form-group"><label>Phone Number</label><input id="hvPhone" type="tel" class="input" value="' + UI.esc(existing ? existing.Phone_Number : '') + '" placeholder="10-digit mobile"></div>' +
-        '<div class="form-group"><label>Age</label><input id="hvAge" class="input" value="' + UI.esc(existing ? existing.Age : '') + '" placeholder="e.g., 64"></div>' +
-        '<div class="form-group"><label>Gender</label><select id="hvGender" class="select">' +
-          ['Male', 'Female', 'Other'].map(function (g) { return '<option' + (existing && existing.Gender === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') +
-        '</select></div>' +
-        '<div class="form-group full"><label>Home Address &amp; Area <span class="req">*</span></label><input id="hvAddress" class="input" value="' + UI.esc(existing ? existing.Address : '') + '" placeholder="House No, Street, Colony / Sector"></div>' +
-        '<div class="form-group"><label>Landmark / Map Hint</label><input id="hvLandmark" class="input" value="' + UI.esc(existing ? existing.Landmark_Or_Map : '') + '" placeholder="Near Temple / Gate 2"></div>' +
-        '<div class="form-group"><label>Preferred Visit Time Slot</label><input id="hvSlot" class="input" value="' + UI.esc(existing ? existing.Preferred_Time_Slot : '') + '" placeholder="e.g., Morning 9:30 AM"></div>' +
-        '<div class="form-group full"><label>Condition / Reason</label><input id="hvReason" class="input" value="' + UI.esc(existing ? existing.Primary_Reason : '') + '" placeholder="e.g., Post-TKR rehab, Paralysis, Back pain"></div>' +
-        '<div class="form-group"><label>Payment Plan Type *</label><select id="hvPlanType" class="select" onchange="App.onHvPlanSelectChange_()">' +
-          '<option value="Per-Day"' + (curPlan === 'Per-Day' ? ' selected' : '') + '>Per-Day Payment (Pay per visit)</option>' +
-          '<option value="Monthly Advance"' + (curPlan === 'Monthly Advance' ? ' selected' : '') + '>1-Month Advance (Prepaid upfront)</option>' +
-          '<option value="Postpaid After Month"' + (curPlan === 'Postpaid After Month' ? ' selected' : '') + '>Pay After 1 Month (Postpaid)</option>' +
-        '</select></div>' +
-        '<div class="form-group"><label>Rate Calculation Basis</label><select id="hvBillingBasis" class="select" onchange="this.dataset.touched=\'1\'; App.onHvPlanSelectChange_()">' +
-          '<option value="Per-Visit"' + (curBasis === 'Per-Visit' ? ' selected' : '') + '>Per-Visit Fee × Visits</option>' +
-          '<option value="Monthly Fixed"' + (curBasis === 'Monthly Fixed' ? ' selected' : '') + '>Fixed 1-Month Package</option>' +
-        '</select></div>' +
-        '<div class="form-group"><label id="hvFeeLabel">Home Visit Fee (₹)</label><input id="hvFee" type="number" min="0" step="1" class="input" value="' + UI.esc(existing ? existing.Agreed_Fee : 300) + '"></div>' +
-        '<div class="form-group"><label>Plan Start Date</label><input id="hvStartDate" type="date" class="input" value="' + UI.esc((existing && existing.Plan_Start_Date) || state.hvDate || state.today) + '"></div>' +
-        (isEdit
-          ? '<div class="form-group"><label>Status</label><select id="hvStatus" class="select">' + ['Active', 'Completed', 'Paused', 'Dropped'].map(function (s) { return '<option' + (existing.Status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>'
-          : '') +
-        '<div class="form-group full"><label>Notes</label><input id="hvNotes" class="input" value="' + UI.esc(existing ? existing.Notes : '') + '" placeholder="Special instructions / precautions"></div>' +
-      '</div>' +
-      (!isEdit
-        ? '<div id="hvRegAdvanceBox" class="alert alert-info" style="display:' + (curPlan === 'Monthly Advance' ? 'block' : 'none') + ';margin-top:10px;">' +
-            '<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="hvCollectAdvNow" checked> Collect 1-Month Advance Payment Right Now</label>' +
-            '<div class="form-grid" style="margin-top:8px;">' +
-              '<div class="form-group"><label>Advance Amount (₹)</label><input id="hvAdvAmt" type="number" min="1" class="input" placeholder="Leave blank to use Fee above"></div>' +
-              '<div class="form-group"><label>Payment Mode</label><select id="hvAdvMode" class="select">' + modesOpts + '</select></div>' +
-            '</div>' +
-          '</div>'
-        : '');
-
+    var body = renderHvPlanFormHtml_(existing, 'hv');
     var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button type="button" class="btn btn-teal" onclick="App.submitHvPatientModal(\'' + UI.esc(editHvId || '') + '\')">' + (isEdit ? 'Save Changes' : 'Register Home Visit Patient') + '</button>';
+      '<button type="button" class="btn btn-teal" onclick="App.submitHvPatientModal(\'' + UI.esc(editHvId || '') + '\', \'hv\')">' + (isEdit ? 'Save Changes' : 'Register Home Visit Patient') + '</button>';
     openModal(isEdit ? ('Edit Home Visit — ' + existing.Patient_Name) : 'Add Home Visit Patient (Separate Sheet)', body, footer, true);
-    onHvPlanSelectChange_();
+    onHvPlanSelectChange_('hv');
   }
 
-  function submitHvPatientModal(editHvId) {
+  function submitHvPatientModal(editHvId, formPrefix) {
+    var pfx = formPrefix || 'hv';
+    var planType = document.getElementById(pfx + 'PlanType').value;
+    var defaultDays = (planType === '15-Day Advance' || planType === 'Postpaid After 15 Days') ? 15 : 30;
     var payload = {
-      patientName: document.getElementById('hvName').value.trim(),
-      phoneNumber: document.getElementById('hvPhone').value.trim(),
-      age: document.getElementById('hvAge').value.trim(),
-      gender: document.getElementById('hvGender').value,
-      address: document.getElementById('hvAddress').value.trim(),
-      landmarkOrMap: document.getElementById('hvLandmark').value.trim(),
-      preferredTimeSlot: document.getElementById('hvSlot').value.trim(),
-      primaryReason: document.getElementById('hvReason').value.trim(),
-      planType: document.getElementById('hvPlanType').value,
-      billingBasis: document.getElementById('hvBillingBasis').value,
-      agreedFee: Number(document.getElementById('hvFee').value || 0),
-      planStartDate: document.getElementById('hvStartDate').value,
-      notes: document.getElementById('hvNotes').value.trim()
+      patientName: document.getElementById(pfx + 'Name').value.trim(),
+      phoneNumber: document.getElementById(pfx + 'Phone').value.trim(),
+      age: document.getElementById(pfx + 'Age').value.trim(),
+      gender: document.getElementById(pfx + 'Gender').value,
+      address: document.getElementById(pfx + 'Address').value.trim(),
+      landmarkOrMap: document.getElementById(pfx + 'Landmark').value.trim(),
+      preferredTimeSlot: document.getElementById(pfx + 'Slot').value.trim(),
+      primaryReason: document.getElementById(pfx + 'Reason').value.trim(),
+      planType: planType,
+      billingBasis: document.getElementById(pfx + 'BillingBasis').value,
+      agreedFee: Number(document.getElementById(pfx + 'Fee').value || 0),
+      planCycleDays: defaultDays,
+      planStartDate: document.getElementById(pfx + 'StartDate').value,
+      notes: document.getElementById(pfx + 'Notes').value.trim()
     };
     if (!payload.patientName) { toast('Please enter patient name.', 'warning'); return; }
     if (!payload.address) { toast('Please enter home address / area.', 'warning'); return; }
     if (editHvId) {
-      payload.status = document.getElementById('hvStatus').value;
+      payload.status = document.getElementById(pfx + 'Status').value;
       callApi('apiUpdateHvPatient', editHvId, payload).then(function () {
         closeModal();
         persistLocalSnapshotCache_();
@@ -6384,19 +6726,21 @@ var App = (function () {
       });
       return;
     }
-    var advChk = document.getElementById('hvCollectAdvNow');
-    if (payload.planType === 'Monthly Advance' && advChk && advChk.checked) {
+    var advChk = document.getElementById(pfx + 'CollectAdvNow');
+    var isAdv = planType === 'Monthly Advance' || planType === '15-Day Advance';
+    if (isAdv && advChk && advChk.checked) {
       payload.collectAdvanceNow = true;
-      var customAdv = document.getElementById('hvAdvAmt').value;
+      var customAdv = document.getElementById(pfx + 'AdvAmt').value;
       payload.advanceAmount = customAdv ? Number(customAdv) : payload.agreedFee;
-      payload.paymentMode = document.getElementById('hvAdvMode').value;
+      payload.paymentMode = document.getElementById(pfx + 'AdvMode').value;
       payload.idempotencyKey = UI.generateIdempotencyKey('HVA');
     }
     callApi('apiRegisterHvPatient', payload).then(function (res) {
       closeModal();
       persistLocalSnapshotCache_();
       toast('Registered ' + (res && res.patient ? res.patient.Patient_Name : payload.patientName) + ' in Home Visit Sheet!', 'success');
-      renderHomeVisitPortal();
+      if (state.page === 'hv-register') navigate('hv-patients');
+      else renderHomeVisitPortal();
     });
   }
 
@@ -6409,23 +6753,27 @@ var App = (function () {
     var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
       return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
     }).join('');
+    var isAdv = pt.Plan_Type === 'Monthly Advance' || pt.Plan_Type === '15-Day Advance';
+    var isPost = pt.Plan_Type === 'Postpaid After Month' || pt.Plan_Type === 'Postpaid After 15 Days';
+    var advTitle = pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : '1-Month Advance';
+    var postTitle = pt.Plan_Type === 'Postpaid After 15 Days' ? 'Pay After 15 Days' : 'Pay After 1 Month';
 
     var paySection = '';
-    if (pt.Plan_Type === 'Monthly Advance') {
+    if (isAdv) {
       if (cyc.active) {
-        paySection = '<div class="alert alert-success"><strong>✅ Covered by 1-Month Advance</strong><br>' + UI.esc(cyc.label) + ' — ₹0 due today.</div>';
+        paySection = '<div class="alert alert-success"><strong>✅ Covered by ' + advTitle + '</strong><br>' + UI.esc(cyc.label) + ' — ₹0 due today.</div>';
       } else {
-        paySection = '<div class="alert alert-warning"><strong>⚠ 1-Month Advance Cycle Pending / Expired</strong><br>Collect 1-Month Advance (' + UI.money(pt.Agreed_Fee) + ') now, or mark visit and collect later.</div>' +
+        paySection = '<div class="alert alert-warning"><strong>⚠ ' + advTitle + ' Cycle Pending / Expired</strong><br>Collect ' + advTitle + ' (' + UI.money(pt.Agreed_Fee) + ') now, or mark visit and collect later.</div>' +
           '<div class="form-grid">' +
-            '<div class="form-group"><label>Action</label><select id="hvVisitPayAction" class="select"><option value="collect_advance">Collect 1-Month Advance Now (' + UI.money(pt.Agreed_Fee) + ')</option><option value="later">Visit Only (Collect Advance Later)</option></select></div>' +
+            '<div class="form-group"><label>Action</label><select id="hvVisitPayAction" class="select"><option value="collect_advance">Collect ' + advTitle + ' Now (' + UI.money(pt.Agreed_Fee) + ')</option><option value="later">Visit Only (Collect Advance Later)</option></select></div>' +
             '<div class="form-group"><label>Amount (₹)</label><input id="hvVisitPayAmt" type="number" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
             '<div class="form-group"><label>Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
           '</div>';
       }
-    } else if (pt.Plan_Type === 'Postpaid After Month') {
-      paySection = '<div class="alert alert-info"><strong>📅 Pay After 1 Month (Postpaid)</strong><br>' + UI.esc(cyc.label) + ' — adds ' + (pt.Billing_Basis === 'Monthly Fixed' ? 'to monthly cycle bill' : (UI.money(pt.Agreed_Fee) + ' per visit')) + ' (₹0 collected now).</div>' +
+    } else if (isPost) {
+      paySection = '<div class="alert alert-info"><strong>📅 ' + postTitle + ' (Postpaid)</strong><br>' + UI.esc(cyc.label) + ' — adds ' + (pt.Billing_Basis === 'Monthly Fixed' ? 'to cycle bill' : (UI.money(pt.Agreed_Fee) + ' per visit')) + ' (₹0 collected now).</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group"><label>Payment</label><select id="hvVisitPayAction" class="select"><option value="later">Add to After-1-Month Bill (Pay at Month End)</option><option value="paid">Patient Paid Spot Cash/UPI Today</option></select></div>' +
+          '<div class="form-group"><label>Payment</label><select id="hvVisitPayAction" class="select"><option value="later">Add to Postpaid Cycle Bill</option><option value="paid">Patient Paid Spot Cash/UPI Today</option></select></div>' +
           '<div class="form-group"><label>Spot Paid Amount (only if Paid Today)</label><input id="hvVisitPayAmt" type="number" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
           '<div class="form-group"><label>Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
         '</div>';
@@ -6443,7 +6791,7 @@ var App = (function () {
       '<div class="form-group" style="margin-top:8px;"><label>Visit / Exercise Notes (optional)</label><input id="hvVisitNotes" class="input" placeholder="e.g., Knee flexion 110°, IFT + exercise done"></div>';
     var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
       '<button type="button" class="btn btn-teal" onclick="App.submitHvVisit(\'' + UI.esc(hvId) + '\', \'' + UI.esc(targetDate) + '\')">✓ Save Home Visit</button>';
-    openModal('Mark Home Visit — Visited', body, footer, true);
+    openModal('Mark Home Visit — Present / Visited', body, footer, true);
   }
 
   function submitHvVisit(hvId, dateStr) {
@@ -6525,14 +6873,14 @@ var App = (function () {
     var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
       return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
     }).join('');
-    var defaultType = pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : (pt.Plan_Type === 'Postpaid After Month' ? 'Postpaid Settlement' : 'Per-Day Payment');
+    var defaultType = pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : (pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : ((pt.Plan_Type === 'Postpaid After Month' || pt.Plan_Type === 'Postpaid After 15 Days') ? 'Postpaid Settlement' : 'Per-Day Payment'));
     var defaultAmt = Number(pt.Pending_Due || 0) > 0 ? pt.Pending_Due : (pt.Agreed_Fee || 300);
 
     var body =
       '<div class="alert alert-info"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ') • Plan: <strong>' + UI.esc(pt.Plan_Type) + '</strong><br>Pending Due / Postpaid Bill: <strong style="color:var(--danger);">' + UI.money(pt.Pending_Due || 0) + '</strong> • Paid Total: <strong>' + UI.money(pt.Total_Paid || 0) + '</strong></div>' +
       '<div class="form-grid">' +
         '<div class="form-group"><label>Payment Type *</label><select id="hvPayType" class="select">' +
-          ['Per-Day Payment', 'Monthly Advance', 'Postpaid Settlement', 'Refund'].map(function (t) {
+          ['Per-Day Payment', '15-Day Advance', 'Monthly Advance', 'Postpaid Settlement', 'Refund'].map(function (t) {
             return '<option value="' + UI.esc(t) + '"' + (defaultType === t ? ' selected' : '') + '>' + UI.esc(t) + '</option>';
           }).join('') +
         '</select></div>' +
@@ -6704,6 +7052,7 @@ var App = (function () {
     openInstallAppModal: openInstallAppModal,
     copyAppInstallLink: copyAppInstallLink,
     toggleMobileSidebar: toggleMobileSidebar,
+    openTopbarAi: openTopbarAi,
     closeModal: closeModal,
     connectAndSetupSpreadsheet: connectAndSetupSpreadsheet,
     runSetupOnly: runSetupOnly,
@@ -6833,6 +7182,11 @@ var App = (function () {
     onHvDateChange: onHvDateChange,
     setHvTab: setHvTab,
     setHvFilter: setHvFilter,
+    setHvPatientsFilter: setHvPatientsFilter,
+    switchHvPayTab: switchHvPayTab,
+    setHvPayDays: setHvPayDays,
+    applyHvPayRange: applyHvPayRange,
+    setHvPayMonth: setHvPayMonth,
     onHvSearchInput: onHvSearchInput,
     clearHvSearch: clearHvSearch,
     toggleHvSearchVoice: toggleHvSearchVoice,

@@ -1054,3 +1054,83 @@ test('Isolated Home Visit portal separates sheets/search from Clinic, tracks Mis
   assert.equal(env.apiSearchPatients('ClinicOnly', { page: 1, pageSize: 20 }).data.items.length, 1);
   assert.equal(env.HomeVisitService.getHomeVisitDashboard(today).patients.length, 2);
 });
+
+test('Home Visit 15-Day Advance & 15-Day Postpaid plans plus full isolated sidebar/topbar/bottom-nav mode', () => {
+  const env = createGasTestEnv();
+  const today = env.apiGetBootstrapData().data.today;
+
+  const hv15Adv = env.apiRegisterHvPatient({
+    patientName: 'HV_15Day_Advance',
+    phoneNumber: '9833300001',
+    address: 'Gomti Nagar Block B',
+    planType: '15-Day Advance',
+    billingBasis: 'Monthly Fixed',
+    agreedFee: 3500,
+    planCycleDays: 15,
+    planStartDate: today,
+    collectAdvanceNow: true,
+    advanceAmount: 3500,
+    paymentMode: 'UPI',
+    idempotencyKey: 'HV_15A'
+  }).data.patient;
+  assert.equal(hv15Adv.Plan_Cycle_Days, 15);
+  assert.equal(hv15Adv.Total_Paid, 3500);
+  const vAdv = env.apiMarkHvVisit({ hvPatientId: hv15Adv.HV_Patient_ID, visitDate: today, visitStatus: 'Visited' }).data;
+  assert.equal(vAdv.visit.Payment_Status, 'Paid (15D Advance)');
+  assert.equal(vAdv.patient.Pending_Due, 0);
+
+  const hv15Post = env.apiRegisterHvPatient({
+    patientName: 'HV_15Day_Postpaid',
+    phoneNumber: '9833300002',
+    address: 'Indira Nagar Sector 8',
+    planType: 'Postpaid After 15 Days',
+    billingBasis: 'Per-Visit',
+    agreedFee: 250,
+    planCycleDays: 15,
+    planStartDate: today
+  }).data.patient;
+  env.apiMarkHvVisit({ hvPatientId: hv15Post.HV_Patient_ID, visitDate: today, visitStatus: 'Visited' });
+  const vPost2 = env.apiMarkHvVisit({
+    hvPatientId: hv15Post.HV_Patient_ID,
+    visitDate: env.Validation.addDaysIST(today, -1),
+    visitStatus: 'Visited'
+  }).data;
+  assert.equal(vPost2.visit.Payment_Status, 'Postpaid (Pay After 15D)');
+  assert.equal(vPost2.patient.Pending_Due, 500);
+
+  const settle15 = env.apiRecordHvPayment({
+    hvPatientId: hv15Post.HV_Patient_ID,
+    paymentType: 'Postpaid Settlement',
+    paymentMode: 'Cash',
+    amount: 500,
+    paymentDate: today,
+    idempotencyKey: 'HV_15P_SETTLE'
+  }).data;
+  assert.equal(settle15.patient.Pending_Due, 0);
+
+  // Verify Store.getPaymentsOverview({ days: 15 }) and dual-mode UI separation
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const sandbox = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(compRaw, sandbox);
+  sandbox.Store.setSnapshot(snap);
+
+  const hvPayOv = sandbox.HomeVisitStore.getPaymentsOverview({ days: 15 });
+  assert.equal(hvPayOv.periodSummary.totalEarning, 4000);
+  assert.equal(hvPayOv.advancePlans.length, 1);
+  assert.equal(hvPayOv.postpaidPlans.length, 1);
+
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+  assert.match(indexHtml, /id="sidebarNavHv"/);
+  assert.match(indexHtml, /id="mobileBottomHv"/);
+  assert.match(indexHtml, /Back to Clinic Portal/);
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.match(jsSrc, /function isHvPage\(/);
+  assert.match(jsSrc, /hv-attendance/);
+  assert.match(jsSrc, /hv-register/);
+  assert.match(jsSrc, /hv-patients/);
+  assert.match(jsSrc, /hv-payments/);
+});
