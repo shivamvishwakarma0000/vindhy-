@@ -4834,6 +4834,7 @@ var Store = (function () {
       }
     }
     var duesP = 0, todayDuesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
+    var chargeByAttP = {}, monthlyChgByPtP = {};
     for (var c = 0; c < _snap.charges.length; c++) {
       var chRow = _snap.charges[c];
       if (chRow.Charge_Status === 'Cancelled') continue;
@@ -4841,12 +4842,47 @@ var Store = (function () {
       var chRem = getChargeAccruedBreakdown(chRow).effectiveDuePaise;
       duesP += chRem;
       aBilledP += chNet;
+      if (chRow.Related_Attendance_ID) {
+        chargeByAttP[chRow.Related_Attendance_ID] = (chargeByAttP[chRow.Related_Attendance_ID] || 0) + chNet;
+      }
+      if (chRow.Charge_Type === 'Monthly' && String(chRow.Billing_Period || '') === monthKey) {
+        monthlyChgByPtP[chRow.Patient_ID] = chNet;
+      }
       if (String(chRow.Charge_Date || '') === date) {
         todayDuesP += chRem;
       }
       if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
         mBilledP += chNet;
         mPendingP += chRem;
+      }
+    }
+
+    var todayPresentValP = 0;
+    for (var ati = 0; ati < _snap.attendance.length; ati++) {
+      var attR = _snap.attendance[ati];
+      if (!attR || attR.Visit_Date !== date || attR.Attendance_Status !== 'Present') continue;
+      if (chargeByAttP[attR.Attendance_ID] > 0) {
+        todayPresentValP += chargeByAttP[attR.Attendance_ID];
+        continue;
+      }
+      var ptPks = ((_byPt && _byPt.packages && _byPt.packages[attR.Patient_ID]) || []).filter(function (pk) {
+        if (!pk || pk.Package_Status === 'Cancelled') return false;
+        if (Number(pk.Total_Sessions || 0) <= 0 || toPaise(pk.Package_Amount || 0) <= 0) return false;
+        if (pk.Start_Date && pk.Start_Date > date) return false;
+        if (pk.Package_Status === 'Active') return true;
+        return pk.Package_Status === 'Completed' && (!pk.End_Date || pk.End_Date >= date);
+      }).sort(function (a, b) {
+        if ((a.Package_Status === 'Active') !== (b.Package_Status === 'Active')) return a.Package_Status === 'Active' ? -1 : 1;
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      });
+      if (ptPks.length > 0) {
+        todayPresentValP += Math.round(toPaise(ptPks[0].Package_Amount || 0) / Number(ptPks[0].Total_Sessions || 1));
+        continue;
+      }
+      var ptObj = (_byPt && _byPt.ptMap && _byPt.ptMap[attR.Patient_ID]) || null;
+      if (ptObj && ptObj.Fee_Type === 'Monthly') {
+        var mRtP = monthlyChgByPtP[attR.Patient_ID] || toPaise(ptObj.Agreed_Fee || 0);
+        if (mRtP > 0) todayPresentValP += Math.round(mRtP / 30);
       }
     }
 
@@ -4870,7 +4906,7 @@ var Store = (function () {
       uniquePatientsPresentToday: board.summary.uniquePatientsPresent || board.summary.present,
       extraSameDayToday: board.summary.extraSameDayCount || 0,
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
-      todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayDirectPayments: fromPaise(directP),
+      todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayPresentTotalValue: fromPaise(todayPresentValP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
       monthCollection: fromPaise(Math.max(0, mColP - mRefP)), monthDirectPayments: fromPaise(mDirP),
       monthAdvanceDeposits: fromPaise(mAdvP), monthRefunds: fromPaise(mRefP),
@@ -9051,7 +9087,7 @@ var App = (function () {
       renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
-        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
+        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Received today &amp; total value of all Present patients today (Paid + Due + Package daily rate)"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">All Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + '): <strong class="mono" style="color:var(--navy);">' + UI.money(d.todayPresentTotalValue || 0) + '</strong></div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all pending clinic dues">' +
           '<div class="kpi-label"><span>Total Due</span><span style="font-size:11px;font-weight:600;color:var(--danger);">View All →</span></div>' +
           '<div class="kpi-value" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
@@ -15759,7 +15795,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj4nl49","builtAt":"2026-12-11T15:15:03.465Z","parentCommit":"cef5d464e7210922604bdafeda05c98ff0d3c01f","parentShort":"cef5d46"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj4sm8y","builtAt":"2026-12-11T15:18:58.210Z","parentCommit":"a9e8b18450c29f35067bccaea1660f95ca878233","parentShort":"a9e8b18"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

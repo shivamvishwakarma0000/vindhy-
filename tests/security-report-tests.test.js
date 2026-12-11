@@ -2307,3 +2307,49 @@ test('52) Dashboard Due KPI box displays both Total Due and Today Due consistent
   assert.match(jsSrc, /openPendingDuesModal[^;\n]*\\'all\\'/);
   assert.match(jsSrc, /openPendingDuesModal[^;\n]*\\'date\\'/);
 });
+
+test('53) Dashboard Collection card subline shows All Present Today total value across Paid + Due + Package per-day rate', () => {
+  const env = createGasTestEnv({ today: '2026-12-11' });
+  const vm = require('vm');
+
+  // 1) Per-session Paid ₹200
+  const pPaid = env.apiRegisterPatient({ patientName: 'Paid Pt', phoneNumber: '9300000001', age: 30, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  // 2) Per-session Partial ₹100 paid + ₹100 due = ₹200 value
+  const pPart = env.apiRegisterPatient({ patientName: 'Part Pt', phoneNumber: '9300000002', age: 34, primaryReason: 'Neck pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  // 3) Per-session Unpaid Due ₹300
+  const pDue = env.apiRegisterPatient({ patientName: 'Due Pt', phoneNumber: '9300000003', age: 40, primaryReason: 'Knee pain', feeType: 'Per-session', agreedFee: 300 }).data.patient.Patient_ID;
+  // 4) Postpaid Package ₹5,000 / 30 days (per-day = ₹166.67) + Prepaid Package ₹3,000 / 30 days (per-day = ₹100)
+  const pPostPkg = env.apiRegisterPatient({ patientName: 'Post Pkg Pt', phoneNumber: '9300000004', age: 45, primaryReason: 'Shoulder', feeType: 'Advance/Package', agreedFee: 5000 }).data.patient.Patient_ID;
+  const pPrePkg = env.apiRegisterPatient({ patientName: 'Pre Pkg Pt', phoneNumber: '9300000005', age: 50, primaryReason: 'Sciatica', feeType: 'Advance/Package', agreedFee: 3000 }).data.patient.Patient_ID;
+  // 5) Absent patient should contribute ₹0
+  const pAbs = env.apiRegisterPatient({ patientName: 'Absent Pt', phoneNumber: '9300000006', age: 28, primaryReason: 'Wrist', feeType: 'Per-session', agreedFee: 250 }).data.patient.Patient_ID;
+
+  env.apiCreateSessionPackage({ patientId: pPostPkg, packageName: '30-Day Postpaid', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', amountPaidNow: 0, startDate: '2026-12-08' });
+  env.apiCreateSessionPackage({ patientId: pPrePkg, packageName: '30-Day Prepaid', durationDays: 30, totalSessions: 30, packageAmount: 3000, packageBillingMode: 'Prepaid', paymentMode: 'UPI', amountPaidNow: 3000, startDate: '2026-12-10', transactionDate: '2026-12-10' });
+
+  env.apiMarkAttendance({ patientId: pPaid, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V53_1' });
+  env.apiMarkAttendance({ patientId: pPart, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 100, paymentMode: 'UPI', idempotencyKey: 'V53_2' });
+  env.apiMarkAttendance({ patientId: pDue, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  env.apiMarkAttendance({ patientId: pPostPkg, visitDate: '2026-12-11', status: 'Present', isWalkIn: true });
+  env.apiMarkAttendance({ patientId: pPrePkg, visitDate: '2026-12-11', status: 'Present', isWalkIn: true });
+  env.apiMarkAttendance({ patientId: pAbs, visitDate: '2026-12-11', status: 'Absent', isWalkIn: true });
+
+  // Expected All Present value on 2026-12-11: 200 + 200 + 300 + 166.67 + 100 + 0 = 966.67
+  // Today cash/UPI collection: 200 + 100 = 300
+  const dashSrv = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashSrv.todayPaymentCollection, 300);
+  assert.equal(dashSrv.todayPresentTotalValue, 966.67);
+
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  compSandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+  const dashStore = compSandbox.Store.getDashboardSummary('2026-12-11');
+  assert.equal(dashStore.todayPaymentCollection, 300);
+  assert.equal(dashStore.todayPresentTotalValue, 966.67);
+
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.match(jsSrc, /All Present/);
+  assert.match(jsSrc, /todayPresentTotalValue/);
+});
