@@ -2047,3 +2047,71 @@ test('48) Home Visit Edit & Delete Visit Log recalculates Monthly Fixed / Per-Da
   assert.equal(del10.data.patient.Total_Visits, 0);
   assert.equal(del10.data.patient.Pending_Due, 0);
 });
+
+test('49) Latest active package selection, 15/30-day labels, duplicate package alerts & Monthly Paid vs Due separation', () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+  const d = '2026-12-08';
+
+  const reg = env.apiRegisterPatient({
+    patientName: 'Ashish MultiCheck',
+    phoneNumber: '8318884849',
+    age: 40,
+    registrationDate: d,
+    primaryReason: 'Lower back rehab',
+    feeType: 'Advance/Package',
+    agreedFee: 5000
+  });
+  const pid = reg.data.patient.Patient_ID;
+
+  // 1. 15-Day Prepaid Package label check
+  const p15 = env.apiCreateSessionPackage({
+    patientId: pid, packageName: '15-Day Package', durationDays: 15, totalSessions: 15,
+    packageAmount: 3000, packageBillingMode: 'Prepaid', amountPaid: 3000, paymentMode: 'Cash', startDate: d
+  });
+  assert.equal(p15.ok, true);
+  assert.equal(p15.data.billingInfo.packageCycleLabel, '15-Day Package (Prepaid)');
+
+  // 2. Simulate legacy duplicate Sheet state where PKG00001 (Prepaid Cash ₹3,000) & PKG00002 (30-Day Postpaid ₹5,000) both exist
+  env.Database.appendRowObject('Patient_Packages', {
+    Package_ID: 'PKG00002', Patient_ID: pid, Package_Name: '30-Day Monthly Package',
+    Start_Date: d, Expiry_Date: '2027-01-06', Total_Sessions: 30, Sessions_Used: 0, Sessions_Remaining: 30,
+    Package_Amount: 5000, Amount_Paid: 0, Balance_Amount: 5000, Package_Status: 'Active',
+    Notes: '[Postpaid] Pay after cycle (Postpaid)'
+  });
+  env.ChargesService.createCharge({
+    patientId: pid, chargeDate: d, chargeType: 'Package',
+    description: '30-Day Monthly Package (30 days/sessions, Postpaid) [PKG00002]', grossAmount: 5000, discount: 0
+  });
+  env.apiMarkAttendance({ patientId: pid, visitDate: '2026-12-10', status: 'Present', isWalkIn: true });
+
+  // Latest active package (PKG00002 Postpaid) must be selected on Server & Client Store, plus duplicate alert surfaced
+  const searchSrv = env.apiSearchPatients('Ashish MultiCheck', {}).data;
+  assert.equal(searchSrv.items[0].Active_Package.Package_ID, 'PKG00002');
+  assert.equal(searchSrv.items[0].Package_Info.packageCycleLabel, '30-Day Package (Postpaid)');
+  const dashBefore = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashBefore.duplicateActivePackageAlerts.length, 1);
+  assert.equal(dashBefore.duplicateActivePackageAlerts[0].keepPackageId, 'PKG00002');
+  assert.equal(dashBefore.monthCollection, 3000);
+  assert.ok(dashBefore.monthUnpaidPending > 0);
+
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+  const cSearch = compCtx.Store.searchPatients('Ashish MultiCheck', {});
+  assert.equal(cSearch.items[0].Active_Package.Package_ID, 'PKG00002');
+  assert.equal(compCtx.Store.getDuplicatePackageAlerts().length, 1);
+
+  // 3. Cleanup duplicate removes PKG00001 (₹3,000 inflated Cash) and keeps PKG00002 Postpaid cleanly
+  const cleanRes = env.apiCleanupDuplicatePackages(pid, 'PKG00002');
+  assert.equal(cleanRes.ok, true);
+  assert.deepEqual(Array.from(cleanRes.data.removedPackageIds), ['PKG00001']);
+  const dashAfter = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashAfter.duplicateActivePackageAlerts.length, 0);
+  assert.equal(dashAfter.monthCollection, 0);
+  assert.equal(dashAfter.monthModesBreakdown.Cash, 0);
+});

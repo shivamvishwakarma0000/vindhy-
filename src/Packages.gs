@@ -14,7 +14,7 @@ var PackagesService = (function () {
   function findActiveEligiblePackage(patientId, visitDateStr) {
     var packages = getPatientPackages(patientId);
     var refDate = visitDateStr || Validation.todayIST();
-    for (var i = 0; i < packages.length; i++) {
+    for (var i = packages.length - 1; i >= 0; i--) {
       var pkg = packages[i];
       var remaining = Number(pkg.Sessions_Remaining || 0);
       if (pkg.Package_Status === 'Active' && remaining > 0) {
@@ -143,12 +143,15 @@ var PackagesService = (function () {
     var startDisplay = formatPkgDateDDMMYYYY_(pkg.Start_Date);
     var expDisplay = pkg.Expiry_Date ? formatPkgDateDDMMYYYY_(pkg.Expiry_Date) : '';
     var pkgAmtNum = Validation.fromPaise(amtP);
+    var cycleTitle = tot === 15 ? '15-Day Package' : (tot === 30 ? '30-Day Package' : (tot > 0 ? (tot + '-Session Package') : (pkg.Package_Name || 'Package')));
+    var packageCycleLabel = cycleTitle + ' (' + billingMode + ')';
     var detailedBadge = 'Package ' + billingMode + ' • ' + formatPkgMoney_(pkgAmtNum) +
       (startDisplay ? ' • From ' + startDisplay : '') +
       ' • ' + (balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due ' + formatPkgMoney_(Validation.fromPaise(accruedDueP))) : (paymentStatus + ' ' + formatPkgMoney_(Validation.fromPaise(balP))))) +
       ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
+      packageCycleLabel: packageCycleLabel,
       paymentStatus: paymentStatus,
       isPaid: balP <= 0,
       isPostpaid: isPostpaid,
@@ -660,11 +663,50 @@ var PackagesService = (function () {
     });
   }
 
+  function findDuplicateActivePackageAlerts(packagesList, chargesList, patientsList) {
+    var pkgs = packagesList || Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    var chgs = chargesList || Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var pts = patientsList || Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
+    var ptMap = {};
+    for (var i = 0; i < pts.length; i++) ptMap[pts[i].Patient_ID] = pts[i];
+    var byPt = {};
+    for (var j = 0; j < pkgs.length; j++) {
+      var pk = pkgs[j];
+      if (!pk || pk.Package_Status !== 'Active') continue;
+      if (!byPt[pk.Patient_ID]) byPt[pk.Patient_ID] = [];
+      byPt[pk.Patient_ID].push(pk);
+    }
+    var alerts = [];
+    for (var pid in byPt) {
+      if (!byPt.hasOwnProperty(pid) || byPt[pid].length <= 1) continue;
+      var group = byPt[pid].slice().sort(function (a, b) {
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      });
+      var keepPkg = group[0];
+      var ptChgs = chgs.filter(function (c) { return c.Patient_ID === pid; });
+      var extraPaidP = 0;
+      for (var k = 1; k < group.length; k++) {
+        extraPaidP += Validation.toPaise(getPackageBillingInfo(group[k], ptChgs).amountPaid || 0);
+      }
+      var ptObj = ptMap[pid] || {};
+      alerts.push({
+        patientId: pid,
+        patientName: ptObj.Patient_Name || pid,
+        count: group.length,
+        keepPackageId: keepPkg.Package_ID,
+        packageIds: group.map(function (x) { return x.Package_ID; }),
+        extraPaidAmount: Validation.fromPaise(extraPaidP)
+      });
+    }
+    return alerts;
+  }
+
   return {
     getPatientPackages: getPatientPackages,
     getPackageBillingInfo: getPackageBillingInfo,
     getChargeAccruedBreakdown: getChargeAccruedBreakdown,
     findActiveEligiblePackage: findActiveEligiblePackage,
+    findDuplicateActivePackageAlerts: findDuplicateActivePackageAlerts,
     createSessionPackageInternal: createSessionPackageInternal,
     reconcileAllActivePackageOverlaps: reconcileAllActivePackageOverlaps,
     createSessionPackage: createSessionPackage,

@@ -128,17 +128,22 @@ var UI = (function () {
       var stDisp = st ? date(st) : '';
       var expDisp = exp ? date(exp) : '';
       var mode = src.billingMode || '';
-      var label = 'Package: ' + money(amt) + (stDisp ? ' • From ' + stDisp : '');
+      var tot = Number(src.totalSessions !== undefined ? src.totalSessions : (src.Total_Sessions || 0));
+      var durLbl = tot === 15 ? '15-Day Package' : (tot === 30 ? '30-Day Package' : (tot > 0 ? (tot + '-Session Package') : 'Package'));
+      var label = durLbl + ': ' + money(amt) + (mode ? ' • ' + mode : '') + (stDisp ? ' • From ' + stDisp : '');
+      var modeBadgeHtml = mode ? ' <span class="badge ' + (mode === 'Postpaid' ? 'badge-warning' : 'badge-success') + '" style="font-size:10.5px;">' + esc(mode) + '</span>' : '';
       return {
         hasPackage: true,
         packageAmount: amt,
+        billingMode: mode,
+        durationLabel: durLbl,
         startDate: st,
         expiryDate: exp,
         startDisplay: stDisp,
         expiryDisplay: expDisp,
-        planName: mode ? ('Package (' + mode + ')') : 'Advance/Package',
+        planName: mode ? (durLbl + ' (' + mode + ')') : durLbl,
         label: label,
-        feeHtml: '<strong>Package: ' + money(amt) + '</strong>' + (stDisp ? ' <span class="mono" style="color:var(--teal);font-weight:600;">• From ' + esc(stDisp) + '</span>' : '')
+        feeHtml: '<strong>' + esc(durLbl) + ': ' + money(amt) + '</strong>' + modeBadgeHtml + (stDisp ? ' <span class="mono" style="color:var(--teal);font-weight:600;">• From ' + esc(stDisp) + '</span>' : '')
       };
     }
     var ft = (pt && pt.Fee_Type) || 'Per-session';
@@ -476,12 +481,15 @@ var Store = (function () {
     var startDisplay = pkg.Start_Date ? UI.date(pkg.Start_Date) : '';
     var expDisplay = pkg.Expiry_Date ? UI.date(pkg.Expiry_Date) : '';
     var pkgAmtNum = fromPaise(amtP);
+    var cycleTitle = tot === 15 ? '15-Day Package' : (tot === 30 ? '30-Day Package' : (tot > 0 ? (tot + '-Session Package') : (pkg.Package_Name || 'Package')));
+    var packageCycleLabel = cycleTitle + ' (' + billingMode + ')';
     var detailedBadge = 'Package ' + billingMode + ' • ' + UI.money(pkgAmtNum) +
       (startDisplay ? ' • From ' + startDisplay : '') +
       ' • ' + (balP <= 0 ? 'Paid' : (isPostpaid && !isCompleted ? ('Accrued Due ' + UI.money(fromPaise(accruedDueP))) : (paymentStatus + ' ' + UI.money(fromPaise(balP))))) +
       ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
+      packageCycleLabel: packageCycleLabel,
       paymentStatus: paymentStatus,
       isPaid: balP <= 0,
       isPostpaid: isPostpaid,
@@ -1080,7 +1088,12 @@ var Store = (function () {
       var fin = computeFinancialSummary(pt.Patient_ID);
       var ptPkgs = _byPt.packages[pt.Patient_ID] || [];
       var ptChgsList = _byPt.charges[pt.Patient_ID] || [];
-      var actPkg = ptPkgs.find(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; }) || null;
+      var activeList = ptPkgs.filter(function (pk) {
+        return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0;
+      }).sort(function (a, b) {
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      });
+      var actPkg = activeList[0] || null;
       var pkgInfo = actPkg ? getPackageBillingInfo(actPkg, ptChgsList) : null;
       var copy = {};
       for (var key in pt) if (pt.hasOwnProperty(key)) copy[key] = pt[key];
@@ -1439,7 +1452,9 @@ var Store = (function () {
     var date = dateStr || _snap.today;
     var pt = _byPt.ptMap[patientId];
     var fin = computeFinancialSummary(patientId);
-    var pkgs = _byPt.packages[patientId] || [];
+    var pkgs = (_byPt.packages[patientId] || []).slice().sort(function (a, b) {
+      return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+    });
     var activePkg = pkgs.find(function (pk) {
       return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0 && (!pk.Expiry_Date || pk.Expiry_Date >= date);
     }) || null;
@@ -1686,6 +1701,40 @@ var Store = (function () {
     };
   }
 
+  function getDuplicatePackageAlerts() {
+    if (!_snap) return [];
+    var byPt = {};
+    var pkgs = _snap.packages || [];
+    for (var i = 0; i < pkgs.length; i++) {
+      var pk = pkgs[i];
+      if (!pk || pk.Package_Status !== 'Active') continue;
+      if (!byPt[pk.Patient_ID]) byPt[pk.Patient_ID] = [];
+      byPt[pk.Patient_ID].push(pk);
+    }
+    var alerts = [];
+    for (var pid in byPt) {
+      if (!byPt.hasOwnProperty(pid) || byPt[pid].length <= 1) continue;
+      var group = byPt[pid].slice().sort(function (a, b) {
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      });
+      var ptObj = (_byPt && _byPt.ptMap[pid]) || {};
+      var ptChgs = (_byPt && _byPt.charges[pid]) || [];
+      var extraPaidP = 0;
+      for (var k = 1; k < group.length; k++) {
+        extraPaidP += toPaise(getPackageBillingInfo(group[k], ptChgs).amountPaid || 0);
+      }
+      alerts.push({
+        patientId: pid,
+        patientName: ptObj.Patient_Name || pid,
+        count: group.length,
+        keepPackageId: group[0].Package_ID,
+        packageIds: group.map(function (x) { return x.Package_ID; }),
+        extraPaidAmount: fromPaise(extraPaidP)
+      });
+    }
+    return alerts;
+  }
+
   function getDashboardSummary(dateStr) {
     if (!_snap) return null;
     var date = dateStr || _snap.today;
@@ -1773,7 +1822,8 @@ var Store = (function () {
       monthModesBreakdown: buildModes(mModeP),
       allTimeModesBreakdown: buildModes(aModeP),
       todayScheduleRows: board.rows.slice(0, 30),
-      duplicatePresentAlerts: board.duplicatePresentAlerts || []
+      duplicatePresentAlerts: board.duplicatePresentAlerts || [],
+      duplicateActivePackageAlerts: getDuplicatePackageAlerts()
     };
   }
 
@@ -2273,6 +2323,7 @@ var Store = (function () {
     applyOptimisticPackage: applyOptimisticPackage,
     applyOptimisticDeletePackage: applyOptimisticDeletePackage,
     applyOptimisticCleanupDuplicatePackages: applyOptimisticCleanupDuplicatePackages,
+    getDuplicatePackageAlerts: getDuplicatePackageAlerts,
     getPackageBillingInfo: getPackageBillingInfo,
     applyOptimisticPresent: applyOptimisticPresent,
     applyOptimisticPatientPatch: applyOptimisticPatientPatch,

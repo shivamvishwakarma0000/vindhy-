@@ -1785,26 +1785,28 @@ var App = (function () {
     }).join('');
 
     var monthAndTotalModesHtml =
-      '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px;">' +
-        '<div class="stat-mini status-box-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
-          '<div class="lbl">Monthly Earned (' + UI.esc(monLbl) + ')</div>' +
-          '<div class="val mono">' + UI.money(d.monthCollection || 0) + '</div>' +
+      '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px;">' +
+        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Money actually received this month (Cash, UPI, Card, Bank)">' +
+          '<div class="lbl">Already Paid (' + UI.esc(monLbl) + ')</div>' +
+          '<div class="val mono" style="color:var(--success);">' + UI.money(d.monthCollection || 0) + '</div>' +
+          '<div class="help-text" style="margin-top:3px;">All-Time Paid: <strong class="mono">' + UI.money(d.allTimeCollection || 0) + '</strong></div>' +
         '</div>' +
-        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
-          '<div class="lbl">All-Time Total Received</div>' +
-          '<div class="val mono" style="color:var(--success);">' + UI.money(d.allTimeCollection || 0) + '</div>' +
+        '<div class="stat-mini ' + (Number(d.monthUnpaidPending || 0) > 0 ? 'status-box-due' : '') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view unpaid / postponed dues for ' + UI.esc(monLbl) + '">' +
+          '<div class="lbl" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? '#991B1B' : 'inherit') + ';">Due Money (' + UI.esc(monLbl) + ') →</div>' +
+          '<div class="val mono" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + UI.money(d.monthUnpaidPending || 0) + '</div>' +
+          '<div class="help-text" style="margin-top:3px;">All-Time Clinic Dues: <strong class="mono">' + UI.money(d.outstandingPatientDues || 0) + '</strong></div>' +
         '</div>' +
       '</div>' +
-      '<div class="table-wrap"><table><thead><tr><th>Mode</th><th style="text-align:right;">Month (' + UI.esc(monLbl) + ')</th><th style="text-align:right;">All-Time Total</th></tr></thead><tbody>' +
+      '<div style="font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:0.3px;margin:4px 0 6px;">Payment Methods (' + UI.esc(monLbl) + ' &amp; All-Time)</div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Method</th><th style="text-align:right;">Month (' + UI.esc(monLbl) + ')</th><th style="text-align:right;">All-Time Paid</th></tr></thead><tbody>' +
       modesList.map(function (mode) {
-        return '<tr><td>' + UI.esc(mode) + '</td>' +
-          '<td class="mono" style="text-align:right;font-weight:600;">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
+        return '<tr><td><strong>' + UI.esc(mode) + '</strong></td>' +
+          '<td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
           '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);">' + UI.money(allTimeModesMap[mode] || 0) + '</td></tr>';
       }).join('') +
       '</tbody></table></div>' +
-      '<div class="help-text" style="margin-top:10px;">Received Cash/UPI only (Unpaid Postpaid / pending packages excluded until money is received). ' +
-        'Total Budget Billed: <strong class="mono">' + UI.money(d.allTimeBilledBudget || 0) + '</strong> • ' +
-        'Pending Unpaid / Postpaid Dues: <strong class="mono" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</strong>' +
+      '<div class="help-text" style="margin-top:10px;">Paid shows actual money received (Cash/UPI/etc.); Due Money shows unpaid &amp; accrued Postpaid balances separately. ' +
+        'Month Budget Billed: <strong class="mono">' + UI.money(d.monthBilledBudget || 0) + '</strong>' +
         ((d.monthRefunds > 0 || d.allTimeRefunds > 0) ? ' • Refunds (Mo/Total): ' + UI.money(d.monthRefunds || 0) + ' / ' + UI.money(d.allTimeRefunds || 0) : '') +
       '</div>';
 
@@ -1859,6 +1861,7 @@ var App = (function () {
       : '';
 
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
       '<div class="toolbar">' +
         '<div class="toolbar-group">' +
           '<label for="dashDatePicker" style="margin:0;">Statistics Date:</label>' +
@@ -1873,6 +1876,7 @@ var App = (function () {
       '</div>' +
 
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
+      renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
@@ -1905,7 +1909,7 @@ var App = (function () {
           '</div>' +
         '</div>' +
         '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Monthly &amp; Total Collection (Cash / UPI)</h3>' +
+          '<div class="card-header"><h3 class="card-title">Monthly Record (' + UI.esc(monLbl) + ') — Paid vs Due</h3>' +
             '<button class="btn btn-secondary btn-sm" onclick="App.navigate(\'payments\')">Payments →</button>' +
           '</div>' +
           '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
@@ -2030,15 +2034,16 @@ var App = (function () {
             '<td>' + todayBadgeHtml + '</td>' +
             '<td>' + UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') + '</td>' +
             '<td>' + (UI.packageMeta(pt).hasPackage
-              ? '<div><strong>Package: ' + UI.money(UI.packageMeta(pt).packageAmount) + '</strong></div>' +
-                (UI.packageMeta(pt).startDisplay ? '<div class="help-text mono">Start: ' + UI.esc(UI.packageMeta(pt).startDisplay) + '</div>' : '')
+              ? '<div>' + UI.packageMeta(pt).feeHtml + '</div>'
               : '<div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div>') +
             '</td>' +
             '<td class="mono"><span class="badge badge-sessions">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span></td>' +
             '<td class="mono">' +
               (pt.Package_Info ? UI.statusBadge(pt.Package_Info.detailedBadge) + ' ' : '') +
               (!pt.Package_Info && Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Unpaid • Due ' + UI.money(pt.Outstanding_Dues) + '</span> ' : '') +
-              (pt.Package_Info && Number(pt.Outstanding_Dues) > Number(pt.Package_Info.balanceDue || 0) ? '<span class="badge badge-danger">Other Due ' + UI.money(Number(pt.Outstanding_Dues) - Number(pt.Package_Info.balanceDue || 0)) + '</span> ' : '') +
+              (pt.Package_Info && Number(pt.Outstanding_Dues) > Math.max(Number(pt.Package_Info.balanceDue || 0), Number(pt.Package_Info.accruedDue || 0))
+                ? '<span class="badge badge-danger">Other Due ' + UI.money(Number(pt.Outstanding_Dues) - Math.max(Number(pt.Package_Info.balanceDue || 0), Number(pt.Package_Info.accruedDue || 0))) + '</span> '
+                : '') +
               (Number(pt.Available_Advance) > 0 ? '<span class="badge badge-teal">Adv ' + UI.money(pt.Available_Advance) + '</span> ' : '') +
               (!pt.Package_Info && Number(pt.Outstanding_Dues) === 0 && Number(pt.Available_Advance) === 0 ? '<span class="badge badge-success">Paid / Clear</span>' : '') +
             '</td>' +
@@ -2103,7 +2108,9 @@ var App = (function () {
 
     var totalPages = Math.max(1, Math.ceil((res.total || 0) / 30));
 
+    var pkgAlertsPt = (Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : [];
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml(pkgAlertsPt) +
       '<div class="card">' +
         '<div class="card-header">' +
           '<h2 class="card-title">All Patients (' + (res.total || 0) + ')</h2>' +
@@ -2188,6 +2195,12 @@ var App = (function () {
                   '<span>📦 Package / Monthly Duration &amp; Billing Timing</span>' +
                   '<span id="regPkgPreviewPill" class="badge badge-teal">30-Day Package • Daily Attendance Auto-List</span>' +
                 '</div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.applyRegPlanPreset(15, \'Prepaid\')">✓ 15-Day Prepaid</button>' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.applyRegPlanPreset(15, \'Postpaid\')">⏳ 15-Day Postpaid</button>' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.applyRegPlanPreset(30, \'Prepaid\')">✓ 30-Day Prepaid</button>' +
+                  '<button type="button" class="mini-filter-chip" onclick="App.applyRegPlanPreset(30, \'Postpaid\')">⏳ 30-Day Postpaid</button>' +
+                '</div>' +
                 '<div class="form-grid">' +
                   '<div class="form-group"><label>Plan / Package Option</label><select id="regPkgPreset" class="select" onchange="App.syncRegPkgSummary()">' +
                     '<option value="30d">30-Day Monthly Package (30 Days • Auto Attendance)</option>' +
@@ -2231,6 +2244,29 @@ var App = (function () {
         '</div>' +
       '</div>';
     UI.refreshIcons();
+  }
+
+  function applyRegPlanPreset(days, timing) {
+    var presetEl = document.getElementById('regPkgPreset');
+    var sessEl = document.getElementById('regPkgSessions');
+    if (presetEl) presetEl.value = days === 15 ? '15d' : (days === 30 ? '30d' : 'custom');
+    if (sessEl) sessEl.value = days;
+    var radio = document.querySelector('input[name="regPayTiming"][value="' + timing + '"]');
+    if (radio) radio.checked = true;
+    syncRegPkgSummary();
+  }
+
+  function applyPkgModalPreset(days, timing) {
+    var presetEl = document.getElementById('pkgPreset');
+    var sessEl = document.getElementById('pkgSessions');
+    if (presetEl) presetEl.value = days === 15 ? '15d' : (days === 30 ? '30d' : 'custom');
+    if (sessEl) sessEl.value = days;
+    var nmEl = document.getElementById('pkgName');
+    if (nmEl) nmEl.value = days + '-Day Physiotherapy Package';
+    onPkgPresetChange();
+    var radio = document.querySelector('input[name="pkgBillingMode"][value="' + timing + '"]');
+    if (radio) radio.checked = true;
+    onPkgTimingChange();
   }
 
   function onRegFeeTypeChange() {
@@ -3145,6 +3181,7 @@ var App = (function () {
     }
 
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
       '<div class="toolbar">' +
         '<div class="toolbar-group">' +
           '<label for="attDatePicker" style="margin:0;">Date:</label>' +
@@ -4036,6 +4073,7 @@ var App = (function () {
     }
 
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
       '<div class="toolbar">' +
         '<div class="toolbar-group">' +
           '<label for="fuRefDate" style="margin:0;">Reference Date:</label>' +
@@ -4363,6 +4401,7 @@ var App = (function () {
     var rangeEndVal = state.payFilterEnd || ps.endDate || state.today;
 
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
       '<div class="toolbar">' +
         '<div class="toolbar-group"><h2 style="margin:0;font-size:17px;color:var(--navy);">Financial Overview</h2></div>' +
         '<div class="toolbar-group">' +
@@ -4395,11 +4434,18 @@ var App = (function () {
         '</div>' +
         '<div class="card-body">' +
           '<div class="stat-row-box pay-stat-4">' +
-            '<div class="stat-mini status-box-present"><div class="lbl">Month Total Earning</div><div class="val mono">' + UI.money(ms.totalEarning) + '</div></div>' +
-            '<div class="stat-mini status-box-teal"><div class="lbl">Net After Refunds</div><div class="val mono">' + UI.money(ms.netEarning) + '</div></div>' +
-            '<div class="stat-mini"><div class="lbl">Total Billed (' + UI.esc(UI.month(ms.month)) + ')</div><div class="val mono">' + UI.money(ms.totalBilled) + '</div></div>' +
-            '<div class="stat-mini ' + (ms.pendingInRange > 0 ? 'status-box-due' : '') + '"><div class="lbl">Unpaid in Month</div><div class="val mono">' + UI.money(ms.pendingInRange) + '</div></div>' +
+            '<div class="stat-mini status-box-present"><div class="lbl">Already Paid (' + UI.esc(UI.month(ms.month)) + ')</div><div class="val mono" style="color:var(--success);">' + UI.money(ms.netEarning) + '</div>' +
+              (ms.refunds > 0 ? '<div class="help-text">Gross: ' + UI.money(ms.grossEarning || ms.totalEarning) + ' • Ref: ' + UI.money(ms.refunds) + '</div>' : '<div class="help-text">' + ms.txCount + ' paid txn(s)</div>') +
+            '</div>' +
+            '<div class="stat-mini ' + (ms.pendingInRange > 0 ? 'status-box-due' : '') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal()" title="Tap to view due patients">' +
+              '<div class="lbl" style="color:' + (ms.pendingInRange > 0 ? '#991B1B' : 'inherit') + ';">Due Money (' + UI.esc(UI.month(ms.month)) + ') →</div>' +
+              '<div class="val mono" style="color:' + (ms.pendingInRange > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + UI.money(ms.pendingInRange) + '</div>' +
+              '<div class="help-text">Unpaid / Postpaid Accrued</div>' +
+            '</div>' +
+            '<div class="stat-mini status-box-teal"><div class="lbl">Month Total (Paid + Due)</div><div class="val mono">' + UI.money(Number(ms.netEarning || 0) + Number(ms.pendingInRange || 0)) + '</div><div class="help-text">Billed Budget: ' + UI.money(ms.totalBilled) + '</div></div>' +
+            '<div class="stat-mini"><div class="lbl">All-Time Clinic Dues</div><div class="val mono" style="color:' + (Number(t.totalOutstandingDues || 0) > 0 ? 'var(--danger)' : 'inherit') + ';">' + UI.money(t.totalOutstandingDues) + '</div><div class="help-text">' + t.patientsWithDuesCount + ' patient(s) pending</div></div>' +
           '</div>' +
+          '<div style="font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:0.3px;margin:10px 0 6px;">Payment Methods Breakdown (' + UI.esc(UI.month(ms.month)) + ')</div>' +
           renderModeBreakdownGrid(ms) +
           (Store.hasSnapshot() ? '<div style="margin-top:14px;"><div style="font-weight:700;font-size:13px;color:var(--navy);margin-bottom:6px;">Day-by-Day Paid &amp; Accrued Due (' + UI.esc(UI.month(ms.month)) + ')</div>' +
             renderDailyBreakdownTableHtml(((Store.getMonthlyReport({ yearMonth: ms.month }) || {}).dailyBreakdown || [])) + '</div>' : '') +
@@ -5034,6 +5080,12 @@ var App = (function () {
       '<div class="form-grid">' +
         '<div class="form-group full"><label>Patient</label><input class="input" disabled value="' + UI.esc(patientName + ' (' + patientId + ')') + '"></div>' +
         '<div class="form-group full"><label>Package Plan Preset *</label>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' +
+            '<button type="button" class="mini-filter-chip" onclick="App.applyPkgModalPreset(15, \'Prepaid\')">✓ 15-Day Prepaid</button>' +
+            '<button type="button" class="mini-filter-chip" onclick="App.applyPkgModalPreset(15, \'Postpaid\')">⏳ 15-Day Postpaid</button>' +
+            '<button type="button" class="mini-filter-chip" onclick="App.applyPkgModalPreset(30, \'Prepaid\')">✓ 30-Day Prepaid</button>' +
+            '<button type="button" class="mini-filter-chip" onclick="App.applyPkgModalPreset(30, \'Postpaid\')">⏳ 30-Day Postpaid</button>' +
+          '</div>' +
           '<select id="pkgPreset" class="select" onchange="App.onPkgPresetChange()">' +
             '<option value="30d">30-Day Monthly Package (30 Days • Auto Daily Attendance)</option>' +
             '<option value="15d">15-Day Package (15 Days • Auto Daily Attendance)</option>' +
@@ -5543,6 +5595,21 @@ var App = (function () {
       return;
     }
     callApi('apiGetDailyReport', targetDate).then(buildAndDownloadDailyPdf_);
+  }
+
+  function renderDuplicatePackageAlertHtml(alerts) {
+    if (!alerts || !alerts.length) return '';
+    var items = alerts.map(function (a) {
+      var extraTxt = Number(a.extraPaidAmount || 0) > 0 ? ' • Extra Paid Inflating Totals: <strong>' + UI.money(a.extraPaidAmount) + '</strong>' : '';
+      return '<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;">' +
+        '<span><strong>' + UI.esc(a.patientName) + '</strong> (' + UI.esc(a.patientId) + ') has <strong>' + a.count + '</strong> active packages (' + (a.packageIds || []).map(UI.esc).join(', ') + ')' + extraTxt + '</span>' +
+        '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.cleanupDuplicatePackagesView(\'' + UI.esc(a.patientId) + '\', \'' + UI.esc(a.keepPackageId) + '\')">Keep Latest Only &amp; Fix Totals</button>' +
+      '</li>';
+    }).join('');
+    return '<div class="alert alert-danger no-print" style="margin-bottom:14px;flex-direction:column;align-items:stretch;">' +
+      '<div><strong>⚠ Duplicate Active Packages Found in Google Sheet!</strong> Multiple active packages on one patient inflate Monthly Cash/Total &amp; show wrong Prepaid/Due badges:</div>' +
+      '<ul style="margin:6px 0 0 18px;font-size:12.5px;">' + items + '</ul>' +
+    '</div>';
   }
 
   function renderDuplicateAttendanceAlertHtml(alerts, dateStr) {
@@ -6179,6 +6246,7 @@ var App = (function () {
     }).join('');
 
     document.getElementById('mainContent').innerHTML =
+      renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
       '<div class="toolbar">' +
         '<div class="toolbar-group">' +
           '<label for="eodDatePicker" style="margin:0;">Summary Date:</label>' +
@@ -7763,107 +7831,6 @@ var App = (function () {
     var modeEl = document.getElementById('hvVisitPayMode');
     var notesEl = document.getElementById('hvVisitNotes');
     var payAction = actEl ? actEl.value : 'later';
-    var collectingNow = payAction === 'paid' || payAction === 'collect_advance';
-    var payload = {
-      hvPatientId: hvId,
-      visitDate: chosenDate,
-      visitStatus: 'Visited',
-      paymentAction: payAction,
-      paymentAmount: collectingNow && amtEl ? Number(amtEl.value || 0) : 0,
-      paymentMode: collectingNow && modeEl ? modeEl.value : 'Cash',
-      treatmentNotes: notesEl ? notesEl.value.trim() : '',
-      idempotencyKey: UI.generateIdempotencyKey('HVV')
-    };
-    HomeVisitStore.applyOptimisticMarkVisit(payload);
-    closeModal();
-    persistLocalSnapshotCache_();
-    toast('✓ Home Visit marked for ' + UI.date(chosenDate) + '!', 'success');
-    renderHomeVisitPortal();
-    enqueueBackgroundWrite('Save Home Visit', function () {
-      return callRawGas('apiRpc', _authToken, 'apiMarkHvVisit', [payload]);
-    }, function (res) {
-      if (res && res.data && res.data.duplicatePrevented) {
-        toast(res.data.message, 'warning');
-      }
-    });
-  }
-
-  function selectHvMissedPreset(chipEl, reasonText) {
-    var inp = document.getElementById('hvMissedReasonInput');
-    if (inp) inp.value = reasonText;
-    var chips = document.querySelectorAll('.hv-missed-reason-chip');
-    for (var i = 0; i < chips.length; i++) chips[i].classList.remove('selected');
-    if (chipEl) chipEl.classList.add('selected');
-  }
-
-  function openHvMissedModal(hvId, missedBy, dateStr) {
-    var prof = HomeVisitStore.getPatientProfile(hvId);
-    if (!prof) return;
-    var isDoctor = missedBy === 'Doctor';
-    var presets = isDoctor
-      ? ['Doctor unavailable today', 'Clinic schedule conflict', 'Traffic / weather delay', 'Rescheduled by Doctor']
-      : ['Patient unavailable today', 'Patient out of station', 'Patient unwell / resting', 'Requested reschedule'];
-    var statusVal = isDoctor ? 'Missed - Doctor Unavailable' : 'Missed - Patient Refused';
-    var body =
-      '<div class="alert ' + (isDoctor ? 'alert-warning' : 'alert-danger') + '" style="margin-bottom:10px;">' +
-        '<strong>' + UI.esc(prof.patient.Patient_Name) + '</strong> (' + UI.esc(UI.date(dateStr)) + ') — ' +
-        (isDoctor ? 'Mark Absent (Doctor Unavailable • ₹0 Charge)' : 'Mark Absent (Patient Unavailable / Cancelled • ₹0 Charge)') +
-      '</div>' +
-      '<button type="button" class="btn ' + (isDoctor ? 'btn-warning-outline' : 'btn-danger-outline') + '" style="width:100%;margin-bottom:12px;" onclick="App.submitHvMissed(\'' + UI.esc(hvId) + '\', \'' + UI.esc(statusVal) + '\', \'' + UI.esc(dateStr) + '\', true)">✓ Mark Absent Directly (No Reason Needed)</button>' +
-      '<div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Or choose an optional reason:</div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">' +
-        presets.map(function (r) {
-          return '<button type="button" class="hv-missed-reason-chip" onclick="App.selectHvMissedPreset(this, \'' + UI.esc(r) + '\')">' + UI.esc(r) + '</button>';
-        }).join('') +
-      '</div>' +
-      '<div class="form-group"><label>Reason / Note (Optional)</label><input id="hvMissedReasonInput" class="input" placeholder="Optional note — leave blank to mark Absent directly"></div>';
-    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button type="button" class="btn ' + (isDoctor ? 'btn-warning-outline' : 'btn-danger-outline') + '" onclick="App.submitHvMissed(\'' + UI.esc(hvId) + '\', \'' + UI.esc(statusVal) + '\', \'' + UI.esc(dateStr) + '\')">Mark Absent (₹0)</button>';
-    openModal(isDoctor ? 'Mark Absent — Doctor Unavailable' : 'Mark Absent — Patient Unavailable', body, footer, false);
-  }
-
-  function submitHvMissed(hvId, visitStatus, dateStr, skipInput) {
-    var reason = skipInput ? '' : ((document.getElementById('hvMissedReasonInput') || {}).value || '').trim();
-    var payload = {
-      hvPatientId: hvId,
-      visitDate: dateStr,
-      visitStatus: visitStatus,
-      missedReason: reason
-    };
-    HomeVisitStore.applyOptimisticMarkVisit(payload);
-    closeModal();
-    persistLocalSnapshotCache_();
-    toast('✓ Marked Absent (' + (visitStatus === 'Missed - Doctor Unavailable' ? 'Doctor Unavailable' : 'Patient Unavailable') + ').', 'info');
-    renderHomeVisitPortal();
-    enqueueBackgroundWrite('Save Absent Status', function () {
-      return callRawGas('apiRpc', _authToken, 'apiMarkHvVisit', [payload]);
-    });
-  }
-
-  function openHvPaymentModal(hvId) {
-    var prof = HomeVisitStore.getPatientProfile(hvId);
-    if (!prof) return;
-    var pt = prof.patient;
-    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
-      return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
-    }).join('');
-    var defaultType = pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : (pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : ((pt.Plan_Type === 'Postpaid After Month' || pt.Plan_Type === 'Postpaid After 15 Days') ? 'Postpaid Settlement' : 'Per-Day Payment'));
-    var defaultAmt = Number(pt.Pending_Due || 0) > 0 ? pt.Pending_Due : (pt.Agreed_Fee || 300);
-
-    var body =
-      '<div class="alert alert-info"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ') • Plan: <strong>' + UI.esc(pt.Plan_Type) + '</strong><br>Pending Due / Postpaid Bill: <strong style="color:var(--danger);">' + UI.money(pt.Pending_Due || 0) + '</strong> • Paid Total: <strong>' + UI.money(pt.Total_Paid || 0) + '</strong></div>' +
-      '<div class="form-grid">' +
-        '<div class="form-group"><label>Payment Type *</label><select id="hvPayType" class="select">' +
-          ['Per-Day Payment', '15-Day Advance', 'Monthly Advance', 'Postpaid Settlement', 'Refund'].map(function (t) {
-            return '<option value="' + UI.esc(t) + '"' + (defaultType === t ? ' selected' : '') + '>' + UI.esc(t) + '</option>';
-          }).join('') +
-        '</select></div>' +
-        '<div class="form-group"><label>Payment Mode *</label><select id="hvPayMode" class="select">' + modesOpts + '</select></div>' +
-        '<div class="form-group"><label>Amount (₹) *</label><input id="hvPayAmt" type="number" min="1" step="1" class="input" value="' + UI.esc(defaultAmt) + '"></div>' +
-        '<div class="form-group"><label>Date *</label><input id="hvPayDate" type="date" class="input" value="' + UI.esc(state.hvDate || state.today) + '"></div>' +
-        '<div class="form-group full"><label>Notes (optional)</label><input id="hvPayNotes" class="input" placeholder="e.g., Month settled via UPI / GPay"></div>' +
-      '</div>';
-    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
       '<button type="button" class="btn btn-teal" onclick="App.submitHvPayment(\'' + UI.esc(hvId) + '\')">Save Payment</button>';
     openModal('Home Visit Payment / Advance / Monthly Settlement', body, footer, true);
   }
@@ -8371,7 +8338,9 @@ var App = (function () {
     openCreatePackageModal: openCreatePackageModal,
     onPkgPresetChange: onPkgPresetChange,
     onPkgTimingChange: onPkgTimingChange,
+    applyPkgModalPreset: applyPkgModalPreset,
     submitCreatePackage: submitCreatePackage,
+    applyRegPlanPreset: applyRegPlanPreset,
     onRegFeeTypeChange: onRegFeeTypeChange,
     syncRegPkgSummary: syncRegPkgSummary,
     openCreateCustomChargeModal: openCreateCustomChargeModal,

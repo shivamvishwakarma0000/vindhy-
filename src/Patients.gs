@@ -404,7 +404,10 @@ var PatientsService = (function () {
     for (var pkIdx = 0; pkIdx < packages.length; pkIdx++) {
       var pkRow = packages[pkIdx];
       if (pkRow.Package_Status === 'Active' && Number(pkRow.Sessions_Remaining || 0) > 0 && (!pkRow.Expiry_Date || pkRow.Expiry_Date >= todayStr)) {
-        activePkgByPt[pkRow.Patient_ID] = pkRow;
+        var prevPk = activePkgByPt[pkRow.Patient_ID];
+        if (!prevPk || String(pkRow.Package_ID) > String(prevPk.Package_ID)) {
+          activePkgByPt[pkRow.Patient_ID] = pkRow;
+        }
       }
     }
     for (var i = 0; i < charges.length; i++) {

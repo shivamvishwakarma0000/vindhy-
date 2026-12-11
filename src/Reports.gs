@@ -172,6 +172,7 @@ var ReportsService = (function () {
       monthModesBreakdown: fillModeMap(monthModePaise),
       allTimeModesBreakdown: fillModeMap(allTimeModePaise),
       duplicatePresentAlerts: board.duplicatePresentAlerts || [],
+      duplicateActivePackageAlerts: PackagesService.findDuplicateActivePackageAlerts(packages, charges, patients),
       todayScheduleRows: board.rows.slice(0, 30)
     };
   }
