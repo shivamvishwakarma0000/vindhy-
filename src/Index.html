@@ -320,37 +320,36 @@
     <header class="welcome-topbar">
       <div class="welcome-topbar-brand">
         <img id="welcomeMiniEmblem" class="welcome-mini-emblem" alt="Vindhy Emblem">
-        <div>
-          <div style="font-size:12.5px;font-weight:800;color:var(--navy);letter-spacing:0.03em;">VINDHY PHYSIOTHERAPY AND REHAB CENTER</div>
-          <div id="welcomeClockText" class="mono" style="font-size:11.5px;color:var(--teal);font-weight:600;">Welcome Desk Display</div>
-        </div>
+        <span class="welcome-topbar-name">VINDHY PHYSIOTHERAPY AND REHAB CENTER</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="App.closeWelcomeScreen();App.lockClinic();" title="Lock Clinic App with Password">
-          <i data-lucide="lock"></i><span class="hide-xs">Lock</span>
-        </button>
-        <button type="button" class="btn btn-teal btn-sm" onclick="App.closeWelcomeScreen()">
-          <i data-lucide="layout-dashboard"></i><span>Back to Dashboard</span>
-        </button>
-      </div>
+      <button type="button" class="btn btn-teal btn-sm welcome-back-btn" onclick="App.closeWelcomeScreen()">
+        <i data-lucide="arrow-left"></i><span>Back to Dashboard</span>
+      </button>
     </header>
 
     <div class="welcome-scroll-inner">
       <div class="welcome-hero-card">
-        <div class="welcome-logo-wrap">
+        <img id="welcomeCardWatermarkImg" class="welcome-card-watermark" alt="" aria-hidden="true">
+
+        <div class="welcome-logo-wrap welcome-anim-1">
           <img id="welcomeFullLogoImg" class="welcome-full-logo" alt="Vindhy Physiotherapy Official Logo">
         </div>
 
-        <div class="welcome-heading-group">
+        <div class="welcome-heading-group welcome-anim-2">
           <span class="welcome-pill">WELCOME TO</span>
           <h1 class="welcome-title">Welcome to Vindhy Physiotherapy and Rehab Center</h1>
           <p class="welcome-subtitle">Official Management App for Vindhy Physiotherapy and Rehab Center</p>
           <div class="welcome-tagline">MOVE BETTER • FEEL BETTER • LIVE BETTER</div>
         </div>
 
-        <div class="welcome-doctor-card">
-          <div class="welcome-dr-photo-wrap">
-            <img id="welcomeDrPhotoImg" class="welcome-dr-photo" alt="Dr. Satyam Vishwakarma (PT)">
+        <div class="welcome-doctor-card welcome-anim-3">
+          <div class="welcome-dr-stage">
+            <div class="welcome-dr-halo" aria-hidden="true"></div>
+            <div class="welcome-dr-orbit" aria-hidden="true"></div>
+            <div class="welcome-dr-photo-wrap">
+              <img id="welcomeDrPhotoImg" class="welcome-dr-photo" alt="Dr. Satyam Vishwakarma (PT)">
+            </div>
+            <span class="welcome-dr-live-tag"><span class="welcome-dr-live-dot"></span>PT Specialist</span>
           </div>
           <div class="welcome-dr-info">
             <div class="welcome-dr-role">CONSULTANT PHYSIOTHERAPIST</div>
@@ -364,7 +363,7 @@
           </div>
         </div>
 
-        <div class="welcome-footer-cta">
+        <div class="welcome-footer-cta welcome-anim-4">
           <button type="button" class="btn btn-teal welcome-enter-btn" onclick="App.closeWelcomeScreen()">
             <i data-lucide="arrow-right-circle"></i>
             <span>Open Clinic Management Dashboard</span>

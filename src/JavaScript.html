@@ -8372,10 +8372,12 @@ var App = (function () {
     var assets = (typeof window !== 'undefined' && window.VINDHY_BRAND_ASSETS) ? window.VINDHY_BRAND_ASSETS : null;
     if (!assets) return;
     var wm = document.getElementById('welcomeWatermarkImg');
+    var cardWm = document.getElementById('welcomeCardWatermarkImg');
     var mini = document.getElementById('welcomeMiniEmblem');
     var full = document.getElementById('welcomeFullLogoImg');
     var dr = document.getElementById('welcomeDrPhotoImg');
     if (wm && assets.emblem && !wm.src) wm.src = assets.emblem;
+    if (cardWm && assets.emblem && !cardWm.src) cardWm.src = assets.emblem;
     if (mini && assets.emblem && !mini.src) mini.src = assets.emblem;
     if (full && assets.fullLogo && !full.src) full.src = assets.fullLogo;
     if (dr && assets.drPhoto && !dr.src) dr.src = assets.drPhoto;

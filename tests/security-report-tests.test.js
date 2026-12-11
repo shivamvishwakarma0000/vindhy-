@@ -2129,7 +2129,20 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.match(indexHtml, /Welcome to Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Official Management App for Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Dr\. Satyam Vishwakarma \(PT\)/);
+  // Minimal single-button Welcome header (logo + clinic name + Back to Dashboard only), big watermark & doctor animations
+  const topbarMatch = indexHtml.match(/<header class="welcome-topbar">([\s\S]*?)<\/header>/);
+  assert.ok(topbarMatch, 'Welcome topbar header must exist');
+  assert.match(topbarMatch[1], /welcomeMiniEmblem/);
+  assert.match(topbarMatch[1], /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
+  assert.match(topbarMatch[1], /Back to Dashboard/);
+  assert.equal((topbarMatch[1].match(/<button\b/g) || []).length, 1, 'Welcome header must have only one Back button');
+  assert.match(indexHtml, /id="welcomeCardWatermarkImg"/);
   assert.match(stylesHtml, /\.welcome-watermark-bg/);
+  assert.match(stylesHtml, /\.welcome-card-watermark/);
+  assert.match(stylesHtml, /100dvh/);
+  assert.match(stylesHtml, /@keyframes welcomeOrbitSpin/);
+  assert.match(stylesHtml, /@keyframes welcomeHaloPulse/);
+  assert.match(stylesHtml, /@keyframes welcomeCardShimmer/);
   assert.match(jsHtml, /openWelcomeScreen/);
   assert.match(jsHtml, /closeWelcomeScreen/);
 
@@ -2169,6 +2182,8 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   }
   appCtx.App.openWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
+  assert.ok(elems.welcomeWatermarkImg.src.startsWith('data:image/jpeg;base64,'));
+  assert.ok(elems.welcomeCardWatermarkImg.src.startsWith('data:image/jpeg;base64,'));
   appCtx.App.closeWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
 });
