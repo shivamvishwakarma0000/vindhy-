@@ -8157,6 +8157,59 @@ var App = (function () {
     };
   }
 
+  var _welcomeClockTimer = null;
+
+  function hydrateBrandAssets_() {
+    var assets = (typeof window !== 'undefined' && window.VINDHY_BRAND_ASSETS) ? window.VINDHY_BRAND_ASSETS : null;
+    if (!assets) return;
+    var wm = document.getElementById('welcomeWatermarkImg');
+    var mini = document.getElementById('welcomeMiniEmblem');
+    var full = document.getElementById('welcomeFullLogoImg');
+    var dr = document.getElementById('welcomeDrPhotoImg');
+    if (wm && assets.emblem && !wm.src) wm.src = assets.emblem;
+    if (mini && assets.emblem && !mini.src) mini.src = assets.emblem;
+    if (full && assets.fullLogo && !full.src) full.src = assets.fullLogo;
+    if (dr && assets.drPhoto && !dr.src) dr.src = assets.drPhoto;
+  }
+
+  function updateWelcomeClock_() {
+    var el = document.getElementById('welcomeClockText');
+    if (!el) return;
+    var now = new Date();
+    var ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60000);
+    var dd = String(ist.getDate()).padStart(2, '0');
+    var mm = String(ist.getMonth() + 1).padStart(2, '0');
+    var yyyy = ist.getFullYear();
+    var hh = ist.getHours();
+    var min = String(ist.getMinutes()).padStart(2, '0');
+    var ampm = hh >= 12 ? 'PM' : 'AM';
+    var h12 = hh % 12 || 12;
+    el.textContent = dd + '/' + mm + '/' + yyyy + ' • ' + h12 + ':' + min + ' ' + ampm + ' IST';
+  }
+
+  function openWelcomeScreen() {
+    hydrateBrandAssets_();
+    updateWelcomeClock_();
+    if (_welcomeClockTimer) clearInterval(_welcomeClockTimer);
+    _welcomeClockTimer = setInterval(updateWelcomeClock_, 15000);
+    var overlay = document.getElementById('clinicWelcomeOverlay');
+    if (overlay) {
+      overlay.style.display = 'flex';
+      document.body.classList.add('welcome-open');
+    }
+    UI.refreshIcons();
+  }
+
+  function closeWelcomeScreen() {
+    if (_welcomeClockTimer) {
+      clearInterval(_welcomeClockTimer);
+      _welcomeClockTimer = null;
+    }
+    var overlay = document.getElementById('clinicWelcomeOverlay');
+    if (overlay) overlay.style.display = 'none';
+    document.body.classList.remove('welcome-open');
+  }
+
   function exportHvPdfReport(scopeOverride) {
     var targetDate = state.hvDate || state.today;
     var b = buildHvReportBundle_(scopeOverride);
@@ -8411,6 +8464,8 @@ var App = (function () {
     openHvDeleteConfirmModal: openHvDeleteConfirmModal,
     setHvReportTab: setHvReportTab,
     applyHvReportRange: applyHvReportRange,
+    openWelcomeScreen: openWelcomeScreen,
+    closeWelcomeScreen: closeWelcomeScreen,
     exportHvPdfReport: exportHvPdfReport,
     exportHvCsvReport: exportHvCsvReport
   };

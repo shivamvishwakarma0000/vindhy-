@@ -2115,3 +2115,28 @@ test('49) Latest active package selection, 15/30-day labels, duplicate package a
   assert.equal(dashAfter.monthCollection, 0);
   assert.equal(dashAfter.monthModesBreakdown.Cash, 0);
 });
+
+test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark, clinic logos & Dr. Satyam Vishwakarma (PT) portrait', () => {
+  const vm = require('vm');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+  const stylesHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  // Welcome button sits right beside Refresh button (#syncBtn) in topbar
+  assert.match(indexHtml, /id="syncBtn"[\s\S]{0,260}id="welcomeScreenBtn"/);
+  assert.match(indexHtml, /id="clinicWelcomeOverlay"/);
+  assert.match(indexHtml, /Welcome to Vindhy Physiotherapy and Rehab Center/);
+  assert.match(indexHtml, /Official Management App for Vindhy Physiotherapy and Rehab Center/);
+  assert.match(indexHtml, /Dr\. Satyam Vishwakarma \(PT\)/);
+  assert.match(stylesHtml, /\.welcome-watermark-bg/);
+  assert.match(jsHtml, /openWelcomeScreen/);
+  assert.match(jsHtml, /closeWelcomeScreen/);
+
+  const brandCtx = { window: {} };
+  vm.createContext(brandCtx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), brandCtx);
+  assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.drPhoto.startsWith('data:image/jpeg;base64,'));
+  assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.emblem.startsWith('data:image/jpeg;base64,'));
+  assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.fullLogo.startsWith('data:image/jpeg;base64,'));
+});

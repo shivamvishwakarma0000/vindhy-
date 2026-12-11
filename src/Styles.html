@@ -2243,4 +2243,222 @@
   @media (max-width: 768px) {
     .hv-search-bar input { font-size: 16px; }
   }
+
+  /* Reception / Desk Privacy Welcome Page */
+  body.welcome-open {
+    overflow: hidden !important;
+  }
+  .welcome-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: radial-gradient(circle at 12% 15%, rgba(22, 140, 137, 0.11), transparent 44%),
+                radial-gradient(circle at 88% 85%, rgba(20, 44, 71, 0.10), transparent 46%),
+                linear-gradient(155deg, #F7FAFC 0%, #FFFFFF 52%, #EFF8F6 100%);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .welcome-watermark-bg {
+    position: absolute;
+    top: 52%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(680px, 86vw);
+    max-height: 80vh;
+    object-fit: contain;
+    opacity: 0.065;
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    user-select: none;
+    z-index: 0;
+  }
+  .welcome-topbar {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 20px 10px;
+    background: rgba(255, 255, 255, 0.90);
+    border-bottom: 1px solid rgba(20, 44, 71, 0.08);
+  }
+  .welcome-topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .welcome-mini-emblem {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid rgba(22, 140, 137, 0.35);
+    background: #fff;
+    flex-shrink: 0;
+  }
+  .welcome-scroll-inner {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .welcome-hero-card {
+    width: 100%;
+    max-width: 820px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1.5px solid rgba(22, 140, 137, 0.22);
+    border-radius: 22px;
+    padding: 26px 30px;
+    box-shadow: 0 22px 48px rgba(14, 31, 51, 0.10);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 18px;
+  }
+  .welcome-logo-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .welcome-full-logo {
+    max-width: min(260px, 65vw);
+    max-height: 150px;
+    object-fit: contain;
+    mix-blend-mode: multiply;
+    border-radius: 12px;
+  }
+  .welcome-heading-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .welcome-pill {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #0F766E;
+    background: #E6F8F6;
+    border: 1px solid #99E2DC;
+  }
+  .welcome-title {
+    margin: 2px 0 0;
+    font-size: clamp(20px, 3vw, 28px);
+    font-weight: 800;
+    color: var(--navy);
+    line-height: 1.25;
+  }
+  .welcome-subtitle {
+    margin: 0;
+    font-size: clamp(13px, 1.8vw, 15.5px);
+    font-weight: 600;
+    color: #334E68;
+  }
+  .welcome-tagline {
+    margin-top: 2px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    color: #168C89;
+  }
+  .welcome-doctor-card {
+    width: 100%;
+    background: linear-gradient(135deg, #FFFFFF 0%, #F4FBF9 100%);
+    border: 1px solid #D3E6EB;
+    border-radius: 16px;
+    padding: 18px 22px;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    text-align: left;
+    box-shadow: 0 6px 18px rgba(14, 31, 51, 0.05);
+  }
+  .welcome-dr-photo-wrap {
+    flex-shrink: 0;
+    width: 126px;
+    height: 126px;
+    border-radius: 50%;
+    padding: 4px;
+    background: linear-gradient(135deg, #0E4D92, #16A34A);
+    box-shadow: 0 8px 20px rgba(22, 140, 137, 0.22);
+  }
+  .welcome-dr-photo {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: top center;
+    border: 3px solid #fff;
+    background: #fff;
+    display: block;
+  }
+  .welcome-dr-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .welcome-dr-role {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    color: var(--teal);
+    margin-bottom: 3px;
+  }
+  .welcome-dr-name {
+    margin: 0 0 6px;
+    font-size: clamp(18px, 2.4vw, 22px);
+    font-weight: 800;
+    color: var(--navy);
+  }
+  .welcome-dr-bio {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+  .welcome-dr-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .welcome-chip {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #EDF5FB;
+    color: var(--navy);
+    border: 1px solid #CBE0F0;
+  }
+  .welcome-footer-cta {
+    margin-top: 4px;
+  }
+  .welcome-enter-btn {
+    height: 44px;
+    padding: 0 24px;
+    font-size: 14.5px;
+    font-weight: 700;
+    border-radius: 12px;
+    box-shadow: 0 8px 20px rgba(22, 140, 137, 0.25);
+  }
+  @media (max-width: 640px) {
+    .welcome-hero-card { padding: 18px 16px; border-radius: 16px; gap: 14px; }
+    .welcome-doctor-card { flex-direction: column; text-align: center; padding: 16px 14px; gap: 14px; }
+    .welcome-dr-badges { justify-content: center; }
+    .welcome-dr-photo-wrap { width: 110px; height: 110px; }
+    .welcome-full-logo { max-height: 115px; }
+  }
 </style>

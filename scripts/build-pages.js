@@ -30,6 +30,9 @@ const buildMeta = {
 
 const indexRaw = fs.readFileSync(path.join(srcDir, 'Index.html'), 'utf8');
 const stylesRaw = fs.readFileSync(path.join(srcDir, 'Styles.html'), 'utf8');
+const brandAssetsRaw = fs.existsSync(path.join(srcDir, 'BrandAssets.html'))
+  ? fs.readFileSync(path.join(srcDir, 'BrandAssets.html'), 'utf8')
+  : '';
 const componentsRaw = fs.readFileSync(path.join(srcDir, 'Components.html'), 'utf8');
 const jsRaw = fs.readFileSync(path.join(srcDir, 'JavaScript.html'), 'utf8');
 
@@ -79,6 +82,7 @@ let html = indexRaw
   .replace('<?= clinicTagline ?>', 'MOVE BETTER • FEEL BETTER • LIVE BETTER')
   .replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + pwaHeadTags)
   .replace("<?!= include('Styles'); ?>", stylesRaw)
+  .replace("<?!= include('BrandAssets'); ?>", brandAssetsRaw)
   .replace("<?!= include('Components'); ?>", componentsRaw)
   .replace("<?!= include('JavaScript'); ?>", jsRaw)
   .replace('</body>', swBootScript);
