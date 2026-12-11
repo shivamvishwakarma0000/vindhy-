@@ -391,9 +391,16 @@ var PatientsService = (function () {
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
     var allocations = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
     var attendance = Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var packages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
 
-    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, completedCountByPt = {}, attByPtToday = {}, lastVisitByPt = {};
+    var chargesByPt = {}, paymentsByPt = {}, allocsByPt = {}, activePkgByPt = {}, completedCountByPt = {}, attByPtToday = {}, lastVisitByPt = {};
     var todayStr = Validation.todayIST();
+    for (var pkIdx = 0; pkIdx < packages.length; pkIdx++) {
+      var pkRow = packages[pkIdx];
+      if (pkRow.Package_Status === 'Active' && Number(pkRow.Sessions_Remaining || 0) > 0 && (!pkRow.Expiry_Date || pkRow.Expiry_Date >= todayStr)) {
+        activePkgByPt[pkRow.Patient_ID] = pkRow;
+      }
+    }
     for (var i = 0; i < charges.length; i++) {
       var c = charges[i];
       if (!chargesByPt[c.Patient_ID]) chargesByPt[c.Patient_ID] = [];
@@ -465,9 +472,13 @@ var PatientsService = (function () {
       });
 
       var safePt = Security.redactClinicalFieldsIfRestricted(ctx, pt);
+      var ptChgs = chargesByPt[pt.Patient_ID] || [];
+      var actPkg = activePkgByPt[pt.Patient_ID] || null;
       safePt.Completed_Sessions = completedCountByPt[pt.Patient_ID] || 0;
       safePt.Outstanding_Dues = fin.outstandingDues;
       safePt.Available_Advance = fin.availableAdvance;
+      safePt.Active_Package = actPkg;
+      safePt.Package_Info = actPkg ? PackagesService.getPackageBillingInfo(actPkg, ptChgs) : null;
       safePt.Is_New_Patient = !pt.First_Visit_Date;
       safePt.Today_Attendance = todayStatus;
       safePt.Today_Attendance_ID = todayRec ? (todayRec.Attendance_ID || '') : '';

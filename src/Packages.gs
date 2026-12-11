@@ -27,7 +27,18 @@ var PackagesService = (function () {
     return null;
   }
 
-  function getPackageBillingInfo(pkg) {
+  function formatPkgDateDDMMYYYY_(dStr) {
+    var m = String(dStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(dStr || '');
+  }
+
+  function formatPkgMoney_(amt) {
+    var n = Number(amt || 0);
+    if (!isFinite(n)) n = 0;
+    return '₹' + Math.round(n).toLocaleString('en-IN');
+  }
+
+  function getPackageBillingInfo(pkg, ptCharges) {
     if (!pkg) return null;
     var amtP = Validation.toPaise(pkg.Package_Amount || 0);
     var paidP = Validation.toPaise(pkg.Amount_Paid || 0);
@@ -35,26 +46,80 @@ var PackagesService = (function () {
     if (pkg.Balance_Amount !== undefined && pkg.Balance_Amount !== '') {
       balP = Math.max(0, Validation.toPaise(pkg.Balance_Amount));
     }
+
+    if (ptCharges && ptCharges.length > 0) {
+      var pkgIdStr = String(pkg.Package_ID || '');
+      var linkedChg = null;
+      for (var c = 0; c < ptCharges.length; c++) {
+        var ch = ptCharges[c];
+        if (!ch || ch.Charge_Status === 'Cancelled') continue;
+        var desc = String(ch.Description || '');
+        if ((pkgIdStr && desc.indexOf('[' + pkgIdStr + ']') !== -1) ||
+            (ch.Charge_Type === 'Package' && String(ch.Charge_Date || '') === String(pkg.Start_Date || '') && Validation.toPaise(ch.Net_Amount || 0) === amtP)) {
+          linkedChg = ch;
+          break;
+        }
+      }
+      if (linkedChg) {
+        paidP = Validation.toPaise(linkedChg.Amount_Paid || 0);
+        balP = Math.max(0, Validation.toPaise(linkedChg.Remaining_Due || 0));
+      }
+    }
+
     var notesLower = String(pkg.Notes || '').toLowerCase();
-    var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0 && notesLower.indexOf('prepaid') === -1);
+    var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0);
     var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
     var paymentStatus = balP <= 0 ? 'Paid' : (paidP > 0 ? 'Partially Paid' : 'Unpaid');
     var rem = Number(pkg.Sessions_Remaining || 0);
     var tot = Number(pkg.Total_Sessions || 0);
     var leftLabel = rem + (tot > 0 ? '/' + tot : '') + ' left';
-    var detailedBadge = 'Package ' + billingMode + ' • ' + paymentStatus +
-      (balP > 0 ? ' ₹' + Validation.fromPaise(balP) : '') + ' (' + leftLabel + ')';
+    var startDisplay = formatPkgDateDDMMYYYY_(pkg.Start_Date);
+    var expDisplay = pkg.Expiry_Date ? formatPkgDateDDMMYYYY_(pkg.Expiry_Date) : '';
+    var pkgAmtNum = Validation.fromPaise(amtP);
+    var detailedBadge = 'Package ' + billingMode + ' • ' + formatPkgMoney_(pkgAmtNum) +
+      (startDisplay ? ' • From ' + startDisplay : '') +
+      ' • ' + paymentStatus + (balP > 0 ? ' ' + formatPkgMoney_(Validation.fromPaise(balP)) : '') +
+      ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
       paymentStatus: paymentStatus,
       isPaid: balP <= 0,
       isPostpaid: isPostpaid,
+      packageAmount: pkgAmtNum,
+      amountPaid: Validation.fromPaise(paidP),
+      startDate: pkg.Start_Date || '',
+      expiryDate: pkg.Expiry_Date || '',
+      startDisplay: startDisplay,
+      expiryDisplay: expDisplay,
       balanceDue: Validation.fromPaise(balP),
       detailedBadge: detailedBadge
     };
   }
 
-  function reconcilePackageCoverageInternal_(pkgRecord, preloadedCharges, preloadedAttendance, allowMultiple) {
+  function syncPatientPlanForActivePackageInternal_(patientId, pkgRecord, preloadedPatients) {
+    if (!patientId || !pkgRecord || pkgRecord.Package_Status !== 'Active') return false;
+    var pts = preloadedPatients || Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
+    var pt = null;
+    for (var i = 0; i < pts.length; i++) {
+      if (pts[i].Patient_ID === patientId) { pt = pts[i]; break; }
+    }
+    if (!pt) return false;
+    var pkgAmt = Validation.roundMoney(pkgRecord.Package_Amount || 0);
+    var curFeeP = Validation.toPaise(pt.Agreed_Fee || 0);
+    var pkgAmtP = Validation.toPaise(pkgAmt);
+    if (pt.Fee_Type === 'Per-session' || (pt.Fee_Type === 'Advance/Package' && curFeeP !== pkgAmtP)) {
+      Database.updateRowById(CONFIG.SHEETS.PATIENTS, 'Patient_ID', patientId, {
+        Fee_Type: 'Advance/Package',
+        Agreed_Fee: pkgAmt
+      });
+      pt.Fee_Type = 'Advance/Package';
+      pt.Agreed_Fee = pkgAmt;
+      return true;
+    }
+    return false;
+  }
+
+  function reconcilePackageCoverageInternal_(pkgRecord, preloadedCharges, preloadedAttendance, allowMultiple, preloadedPatients) {
     if (!pkgRecord || !pkgRecord.Package_ID || !pkgRecord.Patient_ID || !pkgRecord.Start_Date) return false;
     var pid = pkgRecord.Patient_ID;
     var startDate = String(pkgRecord.Start_Date);
@@ -62,10 +127,37 @@ var PackagesService = (function () {
     var pkgId = pkgRecord.Package_ID;
     var changed = false;
 
+    if (syncPatientPlanForActivePackageInternal_(pid, pkgRecord, preloadedPatients)) {
+      changed = true;
+    }
+
     var charges = preloadedCharges || Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var amtP = Validation.toPaise(pkgRecord.Package_Amount || 0);
     for (var i = 0; i < charges.length; i++) {
       var ch = charges[i];
-      if (ch.Patient_ID !== pid || ch.Charge_Status === 'Cancelled' || ch.Charge_Type !== 'Per-session') continue;
+      if (ch.Patient_ID !== pid || ch.Charge_Status === 'Cancelled') continue;
+      // Sync linked Package charge balance/paid back to Package row if out of sync
+      if ((String(ch.Description || '').indexOf('[' + pkgId + ']') !== -1 ||
+          (ch.Charge_Type === 'Package' && ch.Charge_Date === startDate && Validation.toPaise(ch.Net_Amount || 0) === amtP))) {
+        var chPaidP = Validation.toPaise(ch.Amount_Paid || 0);
+        var chRemP = Validation.toPaise(ch.Remaining_Due || 0);
+        if (chPaidP !== Validation.toPaise(pkgRecord.Amount_Paid || 0) || chRemP !== Validation.toPaise(pkgRecord.Balance_Amount || 0)) {
+          var pkgPatch = {
+            Amount_Paid: Validation.fromPaise(chPaidP),
+            Balance_Amount: Validation.fromPaise(chRemP)
+          };
+          if (chPaidP === 0 && chRemP > 0 && String(pkgRecord.Notes || '').toLowerCase().indexOf('prepaid') !== -1) {
+            pkgPatch.Notes = String(pkgRecord.Notes).replace(/\[?Prepaid\]?/ig, '[Postpaid]');
+            pkgRecord.Notes = pkgPatch.Notes;
+          }
+          Database.updateRowById(CONFIG.SHEETS.PACKAGES, 'Package_ID', pkgId, pkgPatch);
+          pkgRecord.Amount_Paid = pkgPatch.Amount_Paid;
+          pkgRecord.Balance_Amount = pkgPatch.Balance_Amount;
+          changed = true;
+        }
+        continue;
+      }
+      if (ch.Charge_Type !== 'Per-session') continue;
       if (!ch.Charge_Date || ch.Charge_Date < startDate || (expDate && ch.Charge_Date > expDate)) continue;
       var paidP = Validation.toPaise(ch.Amount_Paid || 0);
       var remP = Validation.toPaise(ch.Remaining_Due || 0);
@@ -133,16 +225,17 @@ var PackagesService = (function () {
     return changed;
   }
 
-  function reconcileAllActivePackageOverlaps(preloadedPkgs, preloadedChgs, preloadedAtts, allowMultiple) {
+  function reconcileAllActivePackageOverlaps(preloadedPkgs, preloadedChgs, preloadedAtts, allowMultiple, preloadedPatients) {
     var pkgs = preloadedPkgs || Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
     if (!pkgs || pkgs.length === 0) return false;
     var chgs = preloadedChgs || Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var atts = preloadedAtts || Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var pts = preloadedPatients || Database.readSheetObjects(CONFIG.SHEETS.PATIENTS);
     var anyChanged = false;
     for (var i = 0; i < pkgs.length; i++) {
       var pkg = pkgs[i];
       if (pkg.Package_Status !== 'Active') continue;
-      if (reconcilePackageCoverageInternal_(pkg, chgs, atts, allowMultiple)) {
+      if (reconcilePackageCoverageInternal_(pkg, chgs, atts, allowMultiple, pts)) {
         anyChanged = true;
       }
     }
@@ -252,7 +345,7 @@ var PackagesService = (function () {
     reconcilePackageCoverageInternal_(pkgRecord, null, null, allowMult);
 
     Security.logAudit('Package', packageId, 'CREATE_PACKAGE', 'Created ' + billingMode + ' package for ' + patientId, null, pkgRecord);
-    return { pkg: pkgRecord, charge: chargeRes ? chargeRes.charge : null, billingInfo: getPackageBillingInfo(pkgRecord) };
+    return { pkg: pkgRecord, charge: chargeRes ? chargeRes.charge : null, billingInfo: getPackageBillingInfo(pkgRecord, chargeRes && chargeRes.charge ? [chargeRes.charge] : null) };
   }
 
   function createSessionPackage(payload) {

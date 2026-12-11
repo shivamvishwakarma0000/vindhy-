@@ -119,6 +119,43 @@ var UI = (function () {
     return (prefix || 'KEY') + '_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
   }
 
+  function packageMeta(pt, pkgOrInfo) {
+    var src = pkgOrInfo || (pt && (pt.Package_Info || pt.Active_Package)) || null;
+    if (src && (src.Package_Amount !== undefined || src.packageAmount !== undefined || src.Start_Date || src.startDate)) {
+      var amt = Number(src.packageAmount !== undefined ? src.packageAmount : (src.Package_Amount !== undefined ? src.Package_Amount : (pt ? pt.Agreed_Fee : 0)));
+      var st = src.startDate || src.Start_Date || '';
+      var exp = src.expiryDate || src.Expiry_Date || '';
+      var stDisp = st ? date(st) : '';
+      var expDisp = exp ? date(exp) : '';
+      var mode = src.billingMode || '';
+      var label = 'Package: ' + money(amt) + (stDisp ? ' • From ' + stDisp : '');
+      return {
+        hasPackage: true,
+        packageAmount: amt,
+        startDate: st,
+        expiryDate: exp,
+        startDisplay: stDisp,
+        expiryDisplay: expDisp,
+        planName: mode ? ('Package (' + mode + ')') : 'Advance/Package',
+        label: label,
+        feeHtml: '<strong>Package: ' + money(amt) + '</strong>' + (stDisp ? ' <span class="mono" style="color:var(--teal);font-weight:600;">• From ' + esc(stDisp) + '</span>' : '')
+      };
+    }
+    var ft = (pt && pt.Fee_Type) || 'Per-session';
+    var af = Number((pt && pt.Agreed_Fee) || 0);
+    return {
+      hasPackage: false,
+      packageAmount: af,
+      startDate: '',
+      expiryDate: '',
+      startDisplay: '',
+      expiryDisplay: '',
+      planName: ft,
+      label: ft + ' (' + money(af) + ')',
+      feeHtml: esc(ft) + ' (' + money(af) + ')'
+    };
+  }
+
   function refreshIcons() {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
@@ -135,6 +172,7 @@ var UI = (function () {
     whatsappHref: whatsappHref,
     dueReminderText: dueReminderText,
     phoneLink: phoneLink,
+    packageMeta: packageMeta,
     statusBadge: statusBadge,
     emptyState: emptyState,
     downloadBlob: downloadBlob,
@@ -332,25 +370,54 @@ var Store = (function () {
     return newPt;
   }
 
-  function getPackageBillingInfo(pkg) {
+  function getPackageBillingInfo(pkg, ptCharges) {
     if (!pkg) return null;
     var amtP = toPaise(pkg.Package_Amount || 0);
     var paidP = toPaise(pkg.Amount_Paid || 0);
     var balP = pkg.Balance_Amount !== undefined && pkg.Balance_Amount !== '' ? Math.max(0, toPaise(pkg.Balance_Amount)) : Math.max(0, amtP - paidP);
+    var chgList = ptCharges || (_byPt && _byPt.charges && pkg.Patient_ID ? _byPt.charges[pkg.Patient_ID] : null);
+    if (chgList && chgList.length > 0) {
+      var pkgIdStr = String(pkg.Package_ID || '');
+      var linkedChg = null;
+      for (var c = 0; c < chgList.length; c++) {
+        var ch = chgList[c];
+        if (!ch || ch.Charge_Status === 'Cancelled') continue;
+        var desc = String(ch.Description || '');
+        if ((pkgIdStr && desc.indexOf('[' + pkgIdStr + ']') !== -1) ||
+            (ch.Charge_Type === 'Package' && String(ch.Charge_Date || '') === String(pkg.Start_Date || '') && toPaise(ch.Net_Amount || 0) === amtP)) {
+          linkedChg = ch;
+          break;
+        }
+      }
+      if (linkedChg) {
+        paidP = toPaise(linkedChg.Amount_Paid || 0);
+        balP = Math.max(0, toPaise(linkedChg.Remaining_Due || 0));
+      }
+    }
     var notesLower = String(pkg.Notes || '').toLowerCase();
-    var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0 && notesLower.indexOf('prepaid') === -1);
+    var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0);
     var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
     var paymentStatus = balP <= 0 ? 'Paid' : (paidP > 0 ? 'Partially Paid' : 'Unpaid');
     var rem = Number(pkg.Sessions_Remaining || 0);
     var tot = Number(pkg.Total_Sessions || 0);
     var leftLabel = rem + (tot > 0 ? '/' + tot : '') + ' left';
-    var detailedBadge = 'Package ' + billingMode + ' • ' + paymentStatus +
-      (balP > 0 ? ' ₹' + fromPaise(balP) : '') + ' (' + leftLabel + ')';
+    var startDisplay = pkg.Start_Date ? UI.date(pkg.Start_Date) : '';
+    var expDisplay = pkg.Expiry_Date ? UI.date(pkg.Expiry_Date) : '';
+    var pkgAmtNum = fromPaise(amtP);
+    var detailedBadge = 'Package ' + billingMode + ' • ' + UI.money(pkgAmtNum) +
+      (startDisplay ? ' • From ' + startDisplay : '') +
+      ' • ' + paymentStatus + (balP > 0 ? ' ' + UI.money(fromPaise(balP)) : '') + ' (' + leftLabel + ')';
     return {
       billingMode: billingMode,
       paymentStatus: paymentStatus,
       isPaid: balP <= 0,
       isPostpaid: isPostpaid,
+      packageAmount: pkgAmtNum,
+      amountPaid: fromPaise(paidP),
+      startDate: pkg.Start_Date || '',
+      expiryDate: pkg.Expiry_Date || '',
+      startDisplay: startDisplay,
+      expiryDisplay: expDisplay,
       balanceDue: fromPaise(balP),
       detailedBadge: detailedBadge
     };
@@ -387,6 +454,11 @@ var Store = (function () {
       _optimistic: true
     };
     _snap.packages.push(pkgObj);
+    var pkgPtRec = (_byPt && _byPt.ptMap) ? _byPt.ptMap[payload.patientId] : null;
+    if (pkgPtRec && (pkgPtRec.Fee_Type === 'Per-session' || (pkgPtRec.Fee_Type === 'Advance/Package' && toPaise(pkgPtRec.Agreed_Fee) !== toPaise(amt)))) {
+      pkgPtRec.Fee_Type = 'Advance/Package';
+      pkgPtRec.Agreed_Fee = amt;
+    }
     if (amt > 0) {
       var chgId = 'CHG_TMP_' + (Date.now() + 5);
       _snap.charges.push({
@@ -888,8 +960,9 @@ var Store = (function () {
 
       var fin = computeFinancialSummary(pt.Patient_ID);
       var ptPkgs = _byPt.packages[pt.Patient_ID] || [];
+      var ptChgsList = _byPt.charges[pt.Patient_ID] || [];
       var actPkg = ptPkgs.find(function (pk) { return pk.Package_Status === 'Active' && Number(pk.Sessions_Remaining || 0) > 0; }) || null;
-      var pkgInfo = actPkg ? getPackageBillingInfo(actPkg) : null;
+      var pkgInfo = actPkg ? getPackageBillingInfo(actPkg, ptChgsList) : null;
       var copy = {};
       for (var key in pt) if (pt.hasOwnProperty(key)) copy[key] = pt[key];
       copy.Completed_Sessions = presentCountByPt[pt.Patient_ID] || 0;
@@ -1042,7 +1115,7 @@ var Store = (function () {
       var monthlyInfo = pt.Fee_Type === 'Monthly' ? getMonthlyBillingStatus(patientId, period, pt.Agreed_Fee) : null;
 
       var badge = status === 'Pending' ? ('Est. ₹' + roundMoney(pt.Agreed_Fee || 0)) : 'Clear';
-      var pkgBadgeInfo = activePkg[patientId] ? getPackageBillingInfo(activePkg[patientId]) : null;
+      var pkgBadgeInfo = activePkg[patientId] ? getPackageBillingInfo(activePkg[patientId], ptChgs) : null;
       if (todayCharge) {
         var modeSuffix = '';
         if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
@@ -1077,6 +1150,7 @@ var Store = (function () {
         Followup_Date: (attObj && attObj.Followup_Date) || pt.Next_Followup_Date || '',
         Session_Notes: attObj ? (attObj.Session_Notes || '') : '',
         Is_Walk_In: isWalkIn, Outstanding_Dues: fin.outstandingDues, Available_Advance: fin.availableAdvance,
+        Active_Package: activePkg[patientId] || null, Package_Info: pkgBadgeInfo,
         Today_Paid_Amount: todayCharge ? roundMoney(todayCharge.Amount_Paid || 0) : 0,
         Payment_Badge: badge
       };

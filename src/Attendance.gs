@@ -111,7 +111,7 @@ var AttendanceService = (function () {
       }
 
       var paymentBadge = 'Clear';
-      var pkgBillingInfo = activePkgByPt[patientId] ? PackagesService.getPackageBillingInfo(activePkgByPt[patientId]) : null;
+      var pkgBillingInfo = activePkgByPt[patientId] ? PackagesService.getPackageBillingInfo(activePkgByPt[patientId], chargesByPt[patientId] || []) : null;
       if (todayCharge) {
         var modeSuffix = '';
         if (todayCharge.Charge_Status === 'Paid' || todayCharge.Charge_Status === 'Partially Paid') {
@@ -168,6 +168,7 @@ var AttendanceService = (function () {
         Outstanding_Dues: fin.outstandingDues,
         Available_Advance: fin.availableAdvance,
         Active_Package: activePkgByPt[patientId] || null,
+        Package_Info: pkgBillingInfo,
         Monthly_Status: monthlyInfo,
         Today_Charge: todayCharge,
         Today_Paid_Amount: todayCharge ? Validation.roundMoney(todayCharge.Amount_Paid || 0) : 0,

@@ -200,7 +200,8 @@ function buildClinicSnapshot_(forceFresh) {
     batchData[CONFIG.SHEETS.PACKAGES] || [],
     batchData[CONFIG.SHEETS.CHARGES] || [],
     batchData[CONFIG.SHEETS.ATTENDANCE] || [],
-    settingsMap && settingsMap.allow_multiple_sessions_per_day === 'true'
+    settingsMap && settingsMap.allow_multiple_sessions_per_day === 'true',
+    batchData[CONFIG.SHEETS.PATIENTS] || []
   );
   var todayStr = Validation.todayIST();
   var snap = {

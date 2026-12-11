@@ -824,6 +824,7 @@ var App = (function () {
   }
 
   function applyBootstrapData(data, fromLocalCache) {
+    if (!data || typeof data !== 'object') throw new Error('Invalid bootstrap payload');
     _isUnlocked = true;
     state.user = data.user;
     state.settings = data.settings || {};
@@ -854,7 +855,6 @@ var App = (function () {
     document.getElementById('topbarUserEmail').textContent = (state.user && state.user.email) || 'Clinic User';
     document.getElementById('topbarUserRole').textContent = (state.user && state.user.role) || 'Staff';
 
-    hideLockScreen();
     if (!state.configured || !state.dbStatus || !state.dbStatus.valid) {
       renderSetupRequired(data.dbStatus);
     } else if (data.dashboard) {
@@ -865,6 +865,7 @@ var App = (function () {
     } else {
       renderLoadingDashboardSkeleton();
     }
+    hideLockScreen();
 
     if (!fromLocalCache && !data.fastDeferred) {
       data.syncVer = state.lastSyncVer || serverVer;
@@ -988,19 +989,24 @@ var App = (function () {
     if (_authToken) {
       var cachedBoot = loadCachedBootstrap();
       if (cachedBoot && cachedBoot.snapshot) {
-        applyBootstrapData(cachedBoot, true);
-        callRawGas('apiCheckLockStatus', _authToken, null, true).then(function (res) {
-          if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
-            applyBootstrapData(res.data.bootstrapData, false);
-          } else {
-            saveAuthToken('');
-            Store.setSnapshot(null);
-            showLockScreen('');
-          }
-        }, function () {
-          // Keep cached read-only view if offline briefly; token checked on next network call
-        });
-        return;
+        try {
+          applyBootstrapData(cachedBoot, true);
+          callRawGas('apiCheckLockStatus', _authToken, null, true).then(function (res) {
+            if (res && res.ok && !res.data.locked && res.data.bootstrapData) {
+              applyBootstrapData(res.data.bootstrapData, false);
+            } else {
+              saveAuthToken('');
+              Store.setSnapshot(null);
+              showLockScreen('');
+            }
+          }, function () {
+            // Keep cached read-only view if offline briefly; token checked on next network call
+          });
+          return;
+        } catch (cacheBootErr) {
+          clearCachedBootstrap();
+          Store.setSnapshot(null);
+        }
       }
 
       document.getElementById('lockForm').style.display = 'none';
@@ -1146,7 +1152,7 @@ var App = (function () {
                     '<span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span>' +
                   '</div>' +
                   '<div class="search-result-meta">' +
-                    UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')' +
+                    UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(UI.packageMeta(pt).label) +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -2004,7 +2010,11 @@ var App = (function () {
             '<div class="help-text">' + (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : 'No phone') + (pt.Age ? ' • ' + UI.esc(pt.Age) + ' yrs' : '') + '</div></td>' +
             '<td>' + todayBadgeHtml + '</td>' +
             '<td>' + UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') + '</td>' +
-            '<td><div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div></td>' +
+            '<td>' + (UI.packageMeta(pt).hasPackage
+              ? '<div><strong>Package: ' + UI.money(UI.packageMeta(pt).packageAmount) + '</strong></div>' +
+                (UI.packageMeta(pt).startDisplay ? '<div class="help-text mono">Start: ' + UI.esc(UI.packageMeta(pt).startDisplay) + '</div>' : '')
+              : '<div>' + UI.esc(pt.Fee_Type) + '</div><div class="help-text mono">' + UI.money(pt.Agreed_Fee) + '</div>') +
+            '</td>' +
             '<td class="mono"><span class="badge badge-sessions">' + UI.esc(pt.Completed_Sessions) + (pt.Total_Planned_Sessions ? ' / ' + UI.esc(pt.Total_Planned_Sessions) : '') + '</span></td>' +
             '<td class="mono">' +
               (pt.Package_Info ? UI.statusBadge(pt.Package_Info.detailedBadge) + ' ' : '') +
@@ -2047,7 +2057,7 @@ var App = (function () {
             '</div>' +
             '<div style="font-size:13.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
               (pt.Phone_Number ? UI.phoneLink(pt.Phone_Number) : '<span>No phone</span>') +
-              '<span>•</span><strong style="color:var(--navy);">' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</strong>' +
+              '<span>•</span><span style="color:var(--navy);">' + UI.packageMeta(pt).feeHtml + '</span>' +
             '</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               cardTodayChip +
@@ -2468,6 +2478,9 @@ var App = (function () {
     var fin = prof.financialSummary;
     var ss = prof.sessionStats;
     var isAdmin = state.user && state.user.isAdmin;
+    var activePkg = (prof.packages && prof.packages.find(function (pk) { return pk.Package_Status === 'Active'; })) || null;
+    var activePkgInfo = (activePkg && Store.getPackageBillingInfo) ? Store.getPackageBillingInfo(activePkg, prof.charges) : null;
+    var feeMeta = UI.packageMeta(pt, activePkgInfo || activePkg);
     var dueLookup = buildUnpaidDueLookup(prof);
     var dueDatesHtml = dueLookup.dueList.length > 0
       ? dueLookup.dueList.map(function (d) {
@@ -2516,7 +2529,7 @@ var App = (function () {
             profileRow('Completed Sessions', ss.completedSessions) +
             profileRow('Remaining Sessions', ss.remainingPlannedSessions !== null ? ss.remainingPlannedSessions : '—') +
             profileRow('Next Follow-up', pt.Next_Followup_Date ? UI.date(pt.Next_Followup_Date) : 'Not scheduled') +
-            profileRow('Fee Arrangement', pt.Fee_Type + ' (' + UI.money(pt.Agreed_Fee) + ')') +
+            profileRow('Fee Arrangement', feeMeta.hasPackage ? (feeMeta.label + (feeMeta.expiryDisplay ? ' (till ' + feeMeta.expiryDisplay + ')' : '')) : (pt.Fee_Type + ' (' + UI.money(pt.Agreed_Fee) + ')')) +
             profileRow('General Notes', pt.General_Notes || '—') +
           '</div></div>' +
         '</div>';
@@ -2534,7 +2547,7 @@ var App = (function () {
                     return pk.Package_Status !== 'Cancelled' && (!pk.Start_Date || pk.Start_Date <= a.Visit_Date) && (!pk.Expiry_Date || pk.Expiry_Date >= a.Visit_Date);
                   })
                 : null;
-              var coveringPkgInfo = (coveringPkg && Store.getPackageBillingInfo) ? Store.getPackageBillingInfo(coveringPkg) : null;
+              var coveringPkgInfo = (coveringPkg && Store.getPackageBillingInfo) ? Store.getPackageBillingInfo(coveringPkg, prof.charges) : null;
               var payCell = isDueRow
                 ? '<span class="badge badge-danger">Due ' + UI.money(linkedDue.Remaining_Due) + '</span>'
                 : (coveringPkgInfo
@@ -2585,7 +2598,7 @@ var App = (function () {
     } else if (state.profileTab === 'payments') {
       tabBody =
         '<div class="kpi-grid" style="margin-bottom:16px;">' +
-          '<div class="kpi-card"><div class="kpi-label">Payment Type</div><div class="kpi-value" style="font-size:17px;">' + UI.esc(pt.Fee_Type) + '</div><div class="kpi-sub">Agreed: ' + UI.money(pt.Agreed_Fee) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Payment Type</div><div class="kpi-value" style="font-size:17px;">' + UI.esc(feeMeta.planName) + '</div><div class="kpi-sub">' + (feeMeta.hasPackage ? ('Package: ' + UI.money(feeMeta.packageAmount) + (feeMeta.startDisplay ? ' • From ' + UI.esc(feeMeta.startDisplay) : '')) : ('Agreed: ' + UI.money(pt.Agreed_Fee))) + '</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Total Charges</div><div class="kpi-value">' + UI.money(fin.totalCharges) + '</div><div class="kpi-sub">Direct paid: ' + UI.money(fin.totalDirectPayments) + '</div></div>' +
           '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Dues</div><div class="kpi-value">' + UI.money(fin.outstandingDues) + '</div><div class="kpi-sub">' + fin.unpaidCharges.length + ' unpaid charge(s)</div></div>' +
           '<div class="kpi-card accent-teal"><div class="kpi-label">Available Advance</div><div class="kpi-value">' + UI.money(fin.availableAdvance) + '</div><div class="kpi-sub">Deposited: ' + UI.money(fin.totalAdvanceDeposits) + ' • Used: ' + UI.money(fin.totalAdvanceUsed) + '</div></div>' +
@@ -2597,7 +2610,7 @@ var App = (function () {
         (prof.packages && prof.packages.length > 0 ?
           '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Monthly &amp; Session Packages</h3><button class="btn btn-teal btn-sm" onclick="App.openCreatePackageModal(\'' + UI.esc(pt.Patient_ID) + '\', \'' + UI.esc(pt.Patient_Name) + '\')">+ Add 30-Day / Session Package</button></div><div class="card-body" style="padding:0;"><div class="table-wrap"><table><thead><tr><th>Package</th><th>Period</th><th>Days / Sessions</th><th>Amount &amp; Paid</th><th>Billing / Status</th><th>Action</th></tr></thead><tbody>' +
           prof.packages.map(function (pk) {
-            var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk) : null;
+            var pkInfo = Store.getPackageBillingInfo ? Store.getPackageBillingInfo(pk, prof.charges) : null;
             var balDue = pkInfo ? pkInfo.balanceDue : Math.max(0, Number(pk.Package_Amount || 0) - Number(pk.Amount_Paid || 0));
             return '<tr class="' + (balDue > 0 ? 'row-due-unpaid' : '') + '"><td><strong>' + UI.esc(pk.Package_Name) + '</strong><div class="help-text">' + UI.esc(pk.Package_ID) + (pk.Notes ? ' • ' + UI.esc(pk.Notes) : '') + '</div></td>' +
               '<td class="mono">' + UI.esc(UI.date(pk.Start_Date)) + (pk.Expiry_Date ? ' to ' + UI.esc(UI.date(pk.Expiry_Date)) : '') + '</td>' +
@@ -2676,10 +2689,11 @@ var App = (function () {
               (pt.Phone_Number ? '<span style="font-size:14px;">' + UI.phoneLink(pt.Phone_Number) + '</span>' : '') +
             '</div>' +
             '<div class="prof-meta-chips">' +
-              '<span class="prof-chip">Fee: ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</span>' +
-              ((prof.packages && prof.packages.find(function (pk) { return pk.Package_Status === 'Active'; }) && Store.getPackageBillingInfo)
-                ? UI.statusBadge(Store.getPackageBillingInfo(prof.packages.find(function (pk) { return pk.Package_Status === 'Active'; })).detailedBadge)
-                : '') +
+              (feeMeta.hasPackage
+                ? '<span class="prof-chip" style="background:#EEF3F8;color:var(--navy);border-color:#CBD5E1;">Package: ' + UI.money(feeMeta.packageAmount) + '</span>' +
+                  (feeMeta.startDisplay ? '<span class="prof-chip mono" style="background:#F0FDFB;color:#0F766E;border-color:#99F6E4;">Start: ' + UI.esc(feeMeta.startDisplay) + (feeMeta.expiryDisplay ? ' – ' + UI.esc(feeMeta.expiryDisplay) : '') + '</span>' : '')
+                : '<span class="prof-chip">Fee: ' + UI.esc(pt.Fee_Type) + ' (' + UI.money(pt.Agreed_Fee) + ')</span>') +
+              (activePkgInfo ? UI.statusBadge(activePkgInfo.detailedBadge) : '') +
               '<span class="prof-chip ' + (fin.outstandingDues > 0 ? 'chip-due' : 'chip-clear') + '">Dues: ' + UI.money(fin.outstandingDues) + '</span>' +
               '<span class="prof-chip ' + (fin.availableAdvance > 0 ? 'chip-adv' : '') + '">Advance: ' + UI.money(fin.availableAdvance) + '</span>' +
               '<span class="prof-chip">Sessions: ' + ss.completedSessions + (ss.plannedSessions !== null ? '/' + ss.plannedSessions : '') + '</span>' +
@@ -2987,7 +3001,7 @@ var App = (function () {
               '<div class="help-text">' + UI.esc(r.Patient_ID) + (r.Phone_Number ? ' • ' + UI.phoneLink(r.Phone_Number) : '') + ' • ' + sourceLabel + '</div>' +
             '</td>' +
             '<td>' + UI.statusBadge(r.Visit_Type) + (r.Session_Number ? '<div class="help-text">Session #' + r.Session_Number + '</div>' : '') + '</td>' +
-            '<td><div>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</div>' +
+            '<td><div>' + UI.packageMeta(r).feeHtml + '</div>' +
               '<div class="help-text">' + (r.Followup_Date ? 'Next: ' + UI.esc(UI.date(r.Followup_Date)) : UI.esc(r.Appointment_Type)) + '</div></td>' +
             '<td>' + UI.statusBadge(r.Payment_Badge) +
               (r.Today_Paid_Amount > 0 ? '<div class="help-text mono" style="color:var(--success);font-weight:700;">Paid: ' + UI.money(r.Today_Paid_Amount) + '</div>' : '') +
@@ -3026,7 +3040,7 @@ var App = (function () {
               UI.statusBadge(r.Attendance_Status) +
             '</div>' +
             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;">' +
-              '<span>' + UI.esc(r.Fee_Type) + ' (' + UI.money(r.Agreed_Fee) + ')</span>' +
+              '<span>' + UI.packageMeta(r).feeHtml + '</span>' +
               UI.statusBadge(r.Payment_Badge) +
               (r.Today_Paid_Amount > 0 ? '<span class="mono" style="color:var(--success);font-weight:700;">' + UI.money(r.Today_Paid_Amount) + '</span>' : '') +
               (r.Arrival_Time ? '<span class="help-text mono">• ' + UI.esc(r.Arrival_Time.slice(0, 5)) + '</span>' : '') +
@@ -3118,7 +3132,7 @@ var App = (function () {
             UI.statusBadge(pt.Is_New_Patient ? 'New' : 'Existing') +
           '</div>' +
           '<div class="grid-2" style="gap:8px;font-size:13px;">' +
-            '<div>Fee Arrangement: <strong>' + UI.esc(pt.Fee_Type) + '</strong></div>' +
+            '<div>Fee Arrangement: ' + UI.packageMeta(pt, prev.activePackage).feeHtml + '</div>' +
             '<div>Today\'s Charge: <strong class="mono">' + UI.money(prev.estimatedTodayCharge) + '</strong></div>' +
             '<div>Existing Dues: <strong class="mono" style="color:' + (prev.existingDues > 0 ? 'var(--danger)' : 'inherit') + ';">' + UI.money(prev.existingDues) + '</strong></div>' +
             '<div>Available Advance: <strong class="mono" style="color:var(--teal);">' + UI.money(prev.availableAdvance) + '</strong></div>' +
@@ -7554,7 +7568,21 @@ var App = (function () {
     toast('Exported Home Visit CSV.', 'success');
   }
 
-  document.addEventListener('DOMContentLoaded', init);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('error', function () {
+      try {
+        if (!_isUnlocked) {
+          var ov = document.getElementById('lockOverlay');
+          if (ov) ov.style.display = 'flex';
+        }
+      } catch (e) {}
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 
   return {
     navigate: navigate,

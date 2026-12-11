@@ -1348,7 +1348,7 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const prePid = preRes.data.patient.Patient_ID;
   assert.equal(preRes.data.packageCreated.pkg.Total_Sessions, 30);
   assert.equal(preRes.data.packageCreated.pkg.Balance_Amount, 0);
-  assert.match(preRes.data.packageCreated.billingInfo.detailedBadge, /^Package Prepaid • Paid \(30\/30 left\)$/);
+  assert.match(preRes.data.packageCreated.billingInfo.detailedBadge, /^Package Prepaid • ₹5,000 • From \d{2}\/\d{2}\/\d{4} • Paid \(30\/30 left\)$/);
 
   // 2. Register Postpaid 30-Day Monthly Package patient
   const postRes = env.apiRegisterPatient({
@@ -1370,7 +1370,7 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const postPid = postRes.data.patient.Patient_ID;
   assert.equal(postRes.data.packageCreated.pkg.Amount_Paid, 0);
   assert.equal(postRes.data.packageCreated.pkg.Balance_Amount, 6000);
-  assert.match(postRes.data.packageCreated.billingInfo.detailedBadge, /^Package Postpaid • Unpaid ₹6000 \(30\/30 left\)$/);
+  assert.match(postRes.data.packageCreated.billingInfo.detailedBadge, /^Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Unpaid ₹6,000 \(30\/30 left\)$/);
 
   // 3. Both 30-day package patients appear automatically on Today Attendance board as Pending with clear Prepaid/Postpaid badges
   const boardBefore = env.apiGetDailyAttendance(today).data;
@@ -1379,8 +1379,8 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const postRowBefore = boardBefore.rows.find((r) => r.Patient_ID === postPid);
   assert.ok(preRowBefore);
   assert.ok(postRowBefore);
-  assert.match(preRowBefore.Payment_Badge, /Package Prepaid • Paid/);
-  assert.match(postRowBefore.Payment_Badge, /Package Postpaid • Unpaid/);
+  assert.match(preRowBefore.Payment_Badge, /Package Prepaid.*Paid/);
+  assert.match(postRowBefore.Payment_Badge, /Package Postpaid.*Unpaid/);
 
   // 4. Mark Prepaid patient Present -> consumes 1 of 30 sessions, zero extra fee
   const markPre = env.apiMarkAttendance({ patientId: prePid, visitDate: today, status: 'Present' });
@@ -1408,8 +1408,8 @@ test('Clinic 30-day Monthly Package Prepaid vs Postpaid registration, auto daily
   const clientSearch = compCtx.Store.searchPatients('', { page: 1, pageSize: 20 });
   const cPre = clientSearch.items.find((x) => x.Patient_ID === prePid);
   const cPost = clientSearch.items.find((x) => x.Patient_ID === postPid);
-  assert.match(cPre.Package_Info.detailedBadge, /Package Prepaid • Paid \(29\/30 left\)/);
-  assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • Unpaid ₹6000 \(30\/30 left\)/);
+  assert.match(cPre.Package_Info.detailedBadge, /Package Prepaid • ₹5,000 • From \d{2}\/\d{2}\/\d{4} • Paid \(29\/30 left\)/);
+  assert.match(cPost.Package_Info.detailedBadge, /Package Postpaid • ₹6,000 • From \d{2}\/\d{2}\/\d{4} • Unpaid ₹6,000 \(30\/30 left\)/);
 });
 
 test('Viewport shell keeps topbar pinned and mobile bottom-nav docked at bottom on phones while hidden on laptop', () => {
@@ -1519,4 +1519,77 @@ test('Retroactive 30-day Postpaid package from 08/12 absorbs prior unpaid per-se
   assert.match(msgTxt, /₹200/);
   const waUrl = compCtx.UI.whatsappHref('8546087921', msgTxt);
   assert.match(waUrl, /^https:\/\/wa\.me\/918546087921\?text=/);
+});
+
+test('42) Package amount/start-date display hides session fee & reconciles unpaid charge vs package badge + offline/instant SW check', () => {
+  const env = createGasTestEnv();
+
+  const reg = env.apiRegisterPatient({
+    patientName: 'Ashish Test',
+    phoneNumber: '8318884841',
+    age: 35,
+    primaryReason: 'Slip disc',
+    feeType: 'Per-session',
+    agreedFee: 200,
+    registrationDate: '2026-12-08'
+  });
+  assert.equal(reg.ok, true);
+  const pid = reg.data.patient.Patient_ID;
+
+  // Create ₹5000 30-day package starting 2026-12-08 as Postpaid
+  const pkgRes = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Monthly Physiotherapy Package',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    startDate: '2026-12-08',
+    expiryDate: '2027-01-06'
+  });
+  assert.equal(pkgRes.ok, true);
+
+  // Patient Fee_Type & Agreed_Fee updated away from Per-session (₹200) -> Advance/Package (₹5000)
+  const prof1 = env.apiGetPatientProfile(pid).data;
+  assert.equal(prof1.patient.Fee_Type, 'Advance/Package');
+  assert.equal(prof1.patient.Agreed_Fee, 5000);
+  assert.equal(prof1.financialSummary.outstandingDues, 5000);
+
+  // Also test stale Patient_Packages fields (Balance_Amount: 0, Notes: '[Prepaid]') against live Charges (Remaining_Due: 5000)
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const targetPkg = snap.packages.find((p) => p.Package_ID === pkgRes.data.pkg.Package_ID);
+  assert.equal(targetPkg.Balance_Amount, 5000);
+  targetPkg.Balance_Amount = 0;
+  targetPkg.Amount_Paid = 0;
+  targetPkg.Notes = '[Prepaid] Stale tag';
+
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  const clientProf = compCtx.Store.getPatientProfile(pid);
+  const pkgInfo = compCtx.Store.getPackageBillingInfo(clientProf.packages[0], clientProf.charges);
+  assert.equal(pkgInfo.isPaid, false);
+  assert.equal(pkgInfo.balanceDue, 5000);
+  assert.match(pkgInfo.detailedBadge, /Postpaid/);
+  assert.match(pkgInfo.detailedBadge, /Unpaid/);
+  assert.match(pkgInfo.detailedBadge, /₹5,000/);
+  assert.match(pkgInfo.detailedBadge, /From 08\/12\/2026/);
+
+  const feeMeta = compCtx.UI.packageMeta(clientProf.patient, pkgInfo);
+  assert.equal(feeMeta.hasPackage, true);
+  assert.match(feeMeta.label, /Package: ₹5,000/);
+  assert.match(feeMeta.label, /From 08\/12\/2026/);
+  assert.doesNotMatch(feeMeta.label, /Per-session|₹200/);
+
+  // Verify instant cache-first SW & white-screen protection
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'sw.js'), 'utf8');
+  assert.match(swSrc, /ignoreSearch:\s*true/);
+  assert.match(swSrc, /caches\.match\('\.\/index\.html'/);
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  assert.match(cssSrc, /-webkit-fill-available/);
 });
