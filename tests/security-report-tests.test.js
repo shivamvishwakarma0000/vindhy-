@@ -2139,4 +2139,36 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.drPhoto.startsWith('data:image/jpeg;base64,'));
   assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.emblem.startsWith('data:image/jpeg;base64,'));
   assert.ok(brandCtx.window.VINDHY_BRAND_ASSETS.fullLogo.startsWith('data:image/jpeg;base64,'));
+
+  // Boot Components + JavaScript runtime module in VM and verify App initializes cleanly with zero ReferenceErrors
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const elems = {};
+  const mkEl = (id) => elems[id] || (elems[id] = { id, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const appCtx = {
+    window: null,
+    document: {
+      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [],
+      addEventListener: () => {}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
+    },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}), text: () => Promise.resolve('{}') }),
+    console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  appCtx.window = appCtx;
+  vm.createContext(appCtx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+  assert.ok(appCtx.App, 'App module must initialize cleanly without ReferenceError');
+  for (const fn of ['navigate', 'openWelcomeScreen', 'closeWelcomeScreen', 'openHvVisitModal', 'openHvMissedModal', 'selectHvMissedPreset', 'submitHvMissed', 'openHvPaymentModal']) {
+    assert.equal(typeof appCtx.App[fn], 'function', 'App.' + fn + ' must be exported');
+  }
+  appCtx.App.openWelcomeScreen();
+  assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
+  appCtx.App.closeWelcomeScreen();
+  assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
 });

@@ -14702,6 +14702,107 @@ var App = (function () {
     var modeEl = document.getElementById('hvVisitPayMode');
     var notesEl = document.getElementById('hvVisitNotes');
     var payAction = actEl ? actEl.value : 'later';
+    var collectingNow = payAction === 'paid' || payAction === 'collect_advance';
+    var payload = {
+      hvPatientId: hvId,
+      visitDate: chosenDate,
+      visitStatus: 'Visited',
+      paymentAction: payAction,
+      paymentAmount: collectingNow && amtEl ? Number(amtEl.value || 0) : 0,
+      paymentMode: collectingNow && modeEl ? modeEl.value : 'Cash',
+      treatmentNotes: notesEl ? notesEl.value.trim() : '',
+      idempotencyKey: UI.generateIdempotencyKey('HVV')
+    };
+    HomeVisitStore.applyOptimisticMarkVisit(payload);
+    closeModal();
+    persistLocalSnapshotCache_();
+    toast('✓ Home Visit marked for ' + UI.date(chosenDate) + '!', 'success');
+    renderHomeVisitPortal();
+    enqueueBackgroundWrite('Save Home Visit', function () {
+      return callRawGas('apiRpc', _authToken, 'apiMarkHvVisit', [payload]);
+    }, function (res) {
+      if (res && res.data && res.data.duplicatePrevented) {
+        toast(res.data.message, 'warning');
+      }
+    });
+  }
+
+  function selectHvMissedPreset(chipEl, reasonText) {
+    var inp = document.getElementById('hvMissedReasonInput');
+    if (inp) inp.value = reasonText;
+    var chips = document.querySelectorAll('.hv-missed-reason-chip');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.remove('selected');
+    if (chipEl) chipEl.classList.add('selected');
+  }
+
+  function openHvMissedModal(hvId, missedBy, dateStr) {
+    var prof = HomeVisitStore.getPatientProfile(hvId);
+    if (!prof) return;
+    var isDoctor = missedBy === 'Doctor';
+    var presets = isDoctor
+      ? ['Doctor unavailable today', 'Clinic schedule conflict', 'Traffic / weather delay', 'Rescheduled by Doctor']
+      : ['Patient unavailable today', 'Patient out of station', 'Patient unwell / resting', 'Requested reschedule'];
+    var statusVal = isDoctor ? 'Missed - Doctor Unavailable' : 'Missed - Patient Refused';
+    var body =
+      '<div class="alert ' + (isDoctor ? 'alert-warning' : 'alert-danger') + '" style="margin-bottom:10px;">' +
+        '<strong>' + UI.esc(prof.patient.Patient_Name) + '</strong> (' + UI.esc(UI.date(dateStr)) + ') — ' +
+        (isDoctor ? 'Mark Absent (Doctor Unavailable • ₹0 Charge)' : 'Mark Absent (Patient Unavailable / Cancelled • ₹0 Charge)') +
+      '</div>' +
+      '<button type="button" class="btn ' + (isDoctor ? 'btn-warning-outline' : 'btn-danger-outline') + '" style="width:100%;margin-bottom:12px;" onclick="App.submitHvMissed(\'' + UI.esc(hvId) + '\', \'' + UI.esc(statusVal) + '\', \'' + UI.esc(dateStr) + '\', true)">✓ Mark Absent Directly (No Reason Needed)</button>' +
+      '<div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Or choose an optional reason:</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">' +
+        presets.map(function (r) {
+          return '<button type="button" class="hv-missed-reason-chip" onclick="App.selectHvMissedPreset(this, \'' + UI.esc(r) + '\')">' + UI.esc(r) + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="form-group"><label>Reason / Note (Optional)</label><input id="hvMissedReasonInput" class="input" placeholder="Optional note — leave blank to mark Absent directly"></div>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button type="button" class="btn ' + (isDoctor ? 'btn-warning-outline' : 'btn-danger-outline') + '" onclick="App.submitHvMissed(\'' + UI.esc(hvId) + '\', \'' + UI.esc(statusVal) + '\', \'' + UI.esc(dateStr) + '\')">Mark Absent (₹0)</button>';
+    openModal(isDoctor ? 'Mark Absent — Doctor Unavailable' : 'Mark Absent — Patient Unavailable', body, footer, false);
+  }
+
+  function submitHvMissed(hvId, visitStatus, dateStr, skipInput) {
+    var reason = skipInput ? '' : ((document.getElementById('hvMissedReasonInput') || {}).value || '').trim();
+    var payload = {
+      hvPatientId: hvId,
+      visitDate: dateStr,
+      visitStatus: visitStatus,
+      missedReason: reason
+    };
+    HomeVisitStore.applyOptimisticMarkVisit(payload);
+    closeModal();
+    persistLocalSnapshotCache_();
+    toast('✓ Marked Absent (' + (visitStatus === 'Missed - Doctor Unavailable' ? 'Doctor Unavailable' : 'Patient Unavailable') + ').', 'info');
+    renderHomeVisitPortal();
+    enqueueBackgroundWrite('Save Absent Status', function () {
+      return callRawGas('apiRpc', _authToken, 'apiMarkHvVisit', [payload]);
+    });
+  }
+
+  function openHvPaymentModal(hvId) {
+    var prof = HomeVisitStore.getPatientProfile(hvId);
+    if (!prof) return;
+    var pt = prof.patient;
+    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
+      return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
+    }).join('');
+    var defaultType = pt.Plan_Type === '15-Day Advance' ? '15-Day Advance' : (pt.Plan_Type === 'Monthly Advance' ? 'Monthly Advance' : ((pt.Plan_Type === 'Postpaid After Month' || pt.Plan_Type === 'Postpaid After 15 Days') ? 'Postpaid Settlement' : 'Per-Day Payment'));
+    var defaultAmt = Number(pt.Pending_Due || 0) > 0 ? pt.Pending_Due : (pt.Agreed_Fee || 300);
+
+    var body =
+      '<div class="alert alert-info"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ') • Plan: <strong>' + UI.esc(pt.Plan_Type) + '</strong><br>Pending Due / Postpaid Bill: <strong style="color:var(--danger);">' + UI.money(pt.Pending_Due || 0) + '</strong> • Paid Total: <strong>' + UI.money(pt.Total_Paid || 0) + '</strong></div>' +
+      '<div class="form-grid">' +
+        '<div class="form-group"><label>Payment Type *</label><select id="hvPayType" class="select">' +
+          ['Per-Day Payment', '15-Day Advance', 'Monthly Advance', 'Postpaid Settlement', 'Refund'].map(function (t) {
+            return '<option value="' + UI.esc(t) + '"' + (defaultType === t ? ' selected' : '') + '>' + UI.esc(t) + '</option>';
+          }).join('') +
+        '</select></div>' +
+        '<div class="form-group"><label>Payment Mode *</label><select id="hvPayMode" class="select">' + modesOpts + '</select></div>' +
+        '<div class="form-group"><label>Amount (₹) *</label><input id="hvPayAmt" type="number" min="1" step="1" class="input" value="' + UI.esc(defaultAmt) + '"></div>' +
+        '<div class="form-group"><label>Date *</label><input id="hvPayDate" type="date" class="input" value="' + UI.esc(state.hvDate || state.today) + '"></div>' +
+        '<div class="form-group full"><label>Notes (optional)</label><input id="hvPayNotes" class="input" placeholder="e.g., Month settled via UPI / GPay"></div>' +
+      '</div>';
+    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
       '<button type="button" class="btn btn-teal" onclick="App.submitHvPayment(\'' + UI.esc(hvId) + '\')">Save Payment</button>';
     openModal('Home Visit Payment / Advance / Monthly Settlement', body, footer, true);
   }
@@ -15345,7 +15446,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj1vz2v","builtAt":"2026-12-11T13:57:35.959Z","parentCommit":"d142432caa31a6e51467106aea0b9850c663e2e6","parentShort":"d142432"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj293i7","builtAt":"2026-12-11T14:07:48.223Z","parentCommit":"eb24fe8db37a301a99d74dab6bb68bd2c2256578","parentShort":"eb24fe8"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
