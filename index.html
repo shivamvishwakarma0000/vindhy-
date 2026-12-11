@@ -5897,6 +5897,112 @@ var HomeVisitStore = (function () {
     return pt;
   }
 
+  function recalcHvPatientTotalsLocal_(hv, hvId) {
+    var pt = (hv.patients || []).find(function (p) { return p.HV_Patient_ID === hvId; });
+    if (!pt) return null;
+    var logs = (hv.logs || []).filter(function (l) { return l.HV_Patient_ID === hvId; });
+    var pays = (hv.payments || []).filter(function (p) { return p.HV_Patient_ID === hvId && p.Status !== 'Voided'; });
+    var visitCnt = 0, billedP = 0;
+    for (var i = 0; i < logs.length; i++) {
+      if (logs[i].Visit_Status === 'Visited') {
+        visitCnt++;
+        billedP += toP(logs[i].Session_Fee);
+      }
+    }
+    var paidP = 0, nonCycleP = 0;
+    for (var j = 0; j < pays.length; j++) {
+      var amtP = toP(pays[j].Amount);
+      if (pays[j].Payment_Type === 'Refund') { paidP -= amtP; nonCycleP -= amtP; }
+      else if ((pays[j].Payment_Type === 'Monthly Advance' || pays[j].Payment_Type === '15-Day Advance') && pt.Billing_Basis !== 'Per-Visit') { paidP += amtP; }
+      else { paidP += amtP; nonCycleP += amtP; }
+    }
+    var effP = (isAdvancePlan(pt.Plan_Type) && pt.Billing_Basis !== 'Per-Visit') ? nonCycleP : paidP;
+    pt.Total_Visits = visitCnt;
+    pt.Total_Paid = fromP(Math.max(0, paidP));
+    pt.Pending_Due = fromP(Math.max(0, billedP - Math.max(0, effP)));
+    pt.Accrued_Postpaid_Due = isPostpaidPlan(pt.Plan_Type) ? pt.Pending_Due : 0;
+    return pt;
+  }
+
+  function applyOptimisticUpdateVisitLog(hvVisitId, payload) {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : _fallbackData;
+    if (!hv || !hvVisitId) return null;
+    var log = (hv.logs || []).find(function (l) { return l.HV_Visit_ID === hvVisitId; });
+    if (!log) return null;
+    var hvId = log.HV_Patient_ID;
+    var pt = (hv.patients || []).find(function (p) { return p.HV_Patient_ID === hvId; });
+    var newStatus = (payload && payload.visitStatus) || log.Visit_Status;
+    var newDate = (payload && payload.visitDate) || log.Visit_Date;
+    var wasFee = toP(log.Session_Fee);
+    var cKey = log.Billing_Cycle_Key;
+    log.Visit_Date = newDate;
+    log.Visit_Status = newStatus;
+    log.Missed_By = newStatus === 'Missed - Patient Refused' ? 'Patient' : (newStatus === 'Missed - Doctor Unavailable' ? 'Doctor' : '');
+    log.Missed_Reason = (newStatus === 'Missed - Patient Refused' || newStatus === 'Missed - Doctor Unavailable') ? ((payload && payload.missedReason) || log.Missed_Reason || '') : '';
+    if (payload && payload.treatmentNotes !== undefined) log.Treatment_Notes = payload.treatmentNotes;
+
+    if (Array.isArray(hv.payments)) {
+      hv.payments = hv.payments.filter(function (p) { return p.HV_Visit_ID !== hvVisitId; });
+    }
+    if (newStatus !== 'Visited') {
+      log.Session_Fee = 0;
+      log.Paid_Amount = 0;
+      log.Payment_Mode = '';
+      log.Payment_Status = newStatus === 'Pending' ? 'Pending' : 'No Charge';
+      if (pt && isPostpaidPlan(pt.Plan_Type) && pt.Billing_Basis === 'Monthly Fixed' && wasFee > 0 && cKey) {
+        var nextVis = (hv.logs || []).find(function (l) {
+          return l.HV_Patient_ID === hvId && l.HV_Visit_ID !== hvVisitId && l.Billing_Cycle_Key === cKey && l.Visit_Status === 'Visited';
+        });
+        if (nextVis) {
+          nextVis.Session_Fee = Number(pt.Agreed_Fee || 0);
+          nextVis.Payment_Status = 'Postpaid (' + (pt.Plan_Type === 'Postpaid After 15 Days' ? '15D' : '1M') + ')';
+        }
+      }
+    } else if (pt && !isAdvancePlan(pt.Plan_Type) && !isPostpaidPlan(pt.Plan_Type)) {
+      var paidAct = payload && payload.paymentAction;
+      var paidA = paidAct === 'paid' ? Number(payload.paymentAmount !== undefined ? payload.paymentAmount : (pt.Agreed_Fee || 0)) : 0;
+      log.Session_Fee = Number(pt.Agreed_Fee || 0);
+      log.Paid_Amount = paidA;
+      log.Payment_Mode = paidA > 0 ? ((payload && payload.paymentMode) || 'Cash') : '';
+      log.Payment_Status = paidA >= log.Session_Fee ? ('Paid (' + log.Payment_Mode + ')') : (paidA > 0 ? 'Partially Paid' : 'Due');
+      if (paidA > 0 && Array.isArray(hv.payments)) {
+        hv.payments.push({
+          HV_Payment_ID: 'HVP_TMP_' + Date.now(), HV_Patient_ID: hvId, HV_Visit_ID: hvVisitId,
+          Payment_Date: newDate, Payment_Type: 'Per-Day Payment', Payment_Mode: log.Payment_Mode,
+          Amount: paidA, Status: 'Active'
+        });
+      }
+    }
+    return recalcHvPatientTotalsLocal_(hv, hvId);
+  }
+
+  function applyOptimisticDeleteVisitLog(hvVisitId) {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : _fallbackData;
+    if (!hv || !hvVisitId) return null;
+    var log = (hv.logs || []).find(function (l) { return l.HV_Visit_ID === hvVisitId; });
+    if (!log) return null;
+    var hvId = log.HV_Patient_ID;
+    var pt = (hv.patients || []).find(function (p) { return p.HV_Patient_ID === hvId; });
+    var wasFee = toP(log.Session_Fee);
+    var cKey = log.Billing_Cycle_Key;
+    hv.logs = (hv.logs || []).filter(function (l) { return l.HV_Visit_ID !== hvVisitId; });
+    if (Array.isArray(hv.payments)) {
+      hv.payments = hv.payments.filter(function (p) { return p.HV_Visit_ID !== hvVisitId; });
+    }
+    if (pt && log.Visit_Status === 'Visited' && isPostpaidPlan(pt.Plan_Type) && pt.Billing_Basis === 'Monthly Fixed' && wasFee > 0 && cKey) {
+      var nextVis = (hv.logs || []).find(function (l) {
+        return l.HV_Patient_ID === hvId && l.Billing_Cycle_Key === cKey && l.Visit_Status === 'Visited';
+      });
+      if (nextVis) {
+        nextVis.Session_Fee = Number(pt.Agreed_Fee || 0);
+        nextVis.Payment_Status = 'Postpaid (' + (pt.Plan_Type === 'Postpaid After 15 Days' ? '15D' : '1M') + ')';
+      }
+    }
+    return recalcHvPatientTotalsLocal_(hv, hvId);
+  }
+
   return {
     setFallbackData: setFallbackData,
     getState: getState,
@@ -5907,6 +6013,8 @@ var HomeVisitStore = (function () {
     checkDuplicateHvPatient: checkDuplicateHvPatient,
     applyOptimisticDeletePatient: applyOptimisticDeletePatient,
     applyOptimisticMarkVisit: applyOptimisticMarkVisit,
+    applyOptimisticUpdateVisitLog: applyOptimisticUpdateVisitLog,
+    applyOptimisticDeleteVisitLog: applyOptimisticDeleteVisitLog,
     getOverview: getOverview,
     getPaymentsOverview: getPaymentsOverview,
     getPatientProfile: getPatientProfile
@@ -14314,18 +14422,153 @@ var App = (function () {
     });
   }
 
+  function onEditHvStatusChange() {
+    var stEl = document.getElementById('editHvStatus');
+    var missWrap = document.getElementById('editHvMissedWrap');
+    var payWrap = document.getElementById('editHvPayWrap');
+    var actEl = document.getElementById('editHvPayAction');
+    var spotBox = document.getElementById('editHvSpotFields');
+    var pkgBox = document.getElementById('editHvPkgBox');
+    var st = stEl ? stEl.value : 'Visited';
+    var isMissed = st === 'Missed - Patient Refused' || st === 'Missed - Doctor Unavailable';
+    var isVisited = st === 'Visited';
+    if (missWrap) missWrap.style.display = isMissed ? '' : 'none';
+    if (payWrap) payWrap.style.display = isVisited ? '' : 'none';
+    if (isVisited && actEl) {
+      var collecting = actEl.value === 'paid';
+      if (spotBox) spotBox.style.display = collecting ? '' : 'none';
+      if (pkgBox) pkgBox.style.display = collecting ? 'none' : 'block';
+    }
+  }
+
+  function openEditHvVisitModal(hvVisitId, reopenProfileHvId) {
+    var snap = (typeof Store !== 'undefined' && Store.hasSnapshot && Store.hasSnapshot()) ? Store.getSnapshot() : null;
+    var hv = (snap && snap.homeVisit) ? snap.homeVisit : null;
+    var logs = (hv && hv.logs) ? hv.logs : [];
+    var log = logs.find(function (l) { return l.HV_Visit_ID === hvVisitId; });
+    if (!log) { toast('Visit record not found. Try Refresh.', 'warning'); return; }
+    var prof = HomeVisitStore.getPatientProfile(log.HV_Patient_ID);
+    if (!prof) return;
+    var pt = prof.patient;
+    var isAdv = HomeVisitStore.isAdvancePlan(pt.Plan_Type);
+    var isPost = HomeVisitStore.isPostpaidPlan(pt.Plan_Type);
+    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
+      var tr = m.trim();
+      return '<option value="' + UI.esc(tr) + '"' + (log.Payment_Mode === tr ? ' selected' : '') + '>' + UI.esc(tr) + '</option>';
+    }).join('');
+    var curPaid = Number(log.Paid_Amount || 0);
+    var defaultPayAct = isPost
+      ? (curPaid > 0 ? 'paid' : 'later')
+      : (isAdv ? 'later' : (curPaid > 0 ? 'paid' : 'due'));
+
+    var body =
+      '<div class="alert alert-info" style="margin-bottom:10px;"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ') • Original Date: <strong class="mono">' + UI.esc(UI.date(log.Visit_Date)) + '</strong></div>' +
+      '<div class="form-grid">' +
+        '<div class="form-group"><label>Visit Date *</label><input id="editHvDate" type="date" class="input" value="' + UI.esc(log.Visit_Date) + '"></div>' +
+        '<div class="form-group"><label>Visit Status *</label><select id="editHvStatus" class="select" onchange="App.onEditHvStatusChange()">' +
+          [
+            { v: 'Visited', l: '✓ Visited / Present' },
+            { v: 'Missed - Patient Refused', l: '✗ Absent (Patient Unavailable)' },
+            { v: 'Missed - Doctor Unavailable', l: '✗ Absent (Doctor Unavailable)' },
+            { v: 'Pending', l: 'Pending (Unmarked)' }
+          ].map(function (o) {
+            return '<option value="' + UI.esc(o.v) + '"' + (log.Visit_Status === o.v ? ' selected' : '') + '>' + UI.esc(o.l) + '</option>';
+          }).join('') +
+        '</select></div>' +
+      '</div>' +
+      '<div id="editHvMissedWrap" style="display:none;margin-top:8px;">' +
+        '<div class="form-group"><label>Absent / Missed Reason (optional)</label><input id="editHvMissedReason" class="input" value="' + UI.esc(log.Missed_Reason || '') + '" placeholder="Reason for absence"></div>' +
+      '</div>' +
+      '<div id="editHvPayWrap" style="margin-top:8px;">' +
+        (isAdv
+          ? '<div style="padding:9px 12px;background:#EEF3F8;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;color:var(--navy);">Mode: <strong>Advance Package (' + UI.esc(pt.Plan_Type) + ')</strong> • ₹0 extra session fee.</div>'
+          : (isPost
+            ? '<div class="form-group"><label>Payment</label><select id="editHvPayAction" class="select" onchange="App.onEditHvStatusChange()"><option value="later"' + (defaultPayAct === 'later' ? ' selected' : '') + '>Add to Package Cycle Bill (Postpaid • ₹0 Now)</option><option value="paid"' + (defaultPayAct === 'paid' ? ' selected' : '') + '>Patient Paid Spot Cash/UPI</option></select></div>' +
+              '<div id="editHvPkgBox" style="padding:9px 12px;background:#EEF3F8;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;color:var(--navy);">Mode: <strong>Package Cycle (' + UI.esc(pt.Plan_Type) + ')</strong></div>' +
+              '<div id="editHvSpotFields" class="form-grid" style="margin-top:6px;">' +
+                '<div class="form-group"><label>Spot Paid Amount (₹)</label><input id="editHvPayAmt" type="number" class="input" value="' + UI.esc(curPaid > 0 ? curPaid : pt.Agreed_Fee) + '"></div>' +
+                '<div class="form-group"><label>Payment Mode</label><select id="editHvPayMode" class="select">' + modesOpts + '</select></div>' +
+              '</div>'
+            : '<div class="form-group"><label>Per-Day Payment</label><select id="editHvPayAction" class="select" onchange="App.onEditHvStatusChange()"><option value="paid"' + (defaultPayAct === 'paid' ? ' selected' : '') + '>Paid on Visit Date</option><option value="due"' + (defaultPayAct === 'due' ? ' selected' : '') + '>Not Paid / Mark Due</option></select></div>' +
+              '<div id="editHvPkgBox" style="padding:9px 12px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;font-size:12.5px;color:#991B1B;">Mode: <strong>Due / Unpaid</strong></div>' +
+              '<div id="editHvSpotFields" class="form-grid" style="margin-top:6px;">' +
+                '<div class="form-group"><label>Paid Amount (₹)</label><input id="editHvPayAmt" type="number" class="input" value="' + UI.esc(curPaid > 0 ? curPaid : pt.Agreed_Fee) + '"></div>' +
+                '<div class="form-group"><label>Payment Mode</label><select id="editHvPayMode" class="select">' + modesOpts + '</select></div>' +
+              '</div>')) +
+      '</div>' +
+      '<div class="form-group" style="margin-top:8px;"><label>Visit / Exercise Notes</label><input id="editHvNotes" class="input" value="' + UI.esc(log.Treatment_Notes || '') + '" placeholder="Session / progress notes"></div>';
+
+    var footer =
+      '<button type="button" class="btn btn-danger-outline" onclick="App.deleteHvVisitFromHistory(\'' + UI.esc(hvVisitId) + '\', \'' + UI.esc(pt.HV_Patient_ID) + '\', \'' + UI.esc(log.Visit_Date) + '\', ' + (!!reopenProfileHvId) + ')">🗑 Delete Visit</button>' +
+      '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
+      '<button type="button" class="btn btn-teal" onclick="App.submitEditHvVisit(\'' + UI.esc(hvVisitId) + '\', \'' + UI.esc(pt.HV_Patient_ID) + '\', ' + (!!reopenProfileHvId) + ')">✓ Save Changes</button>';
+    openModal('Edit Home Visit Entry (' + UI.date(log.Visit_Date) + ')', body, footer, true);
+    onEditHvStatusChange();
+  }
+
+  function submitEditHvVisit(hvVisitId, hvId, reopenProfile) {
+    var dateVal = ((document.getElementById('editHvDate') || {}).value || '').trim();
+    var statusVal = ((document.getElementById('editHvStatus') || {}).value || 'Visited');
+    var missReason = ((document.getElementById('editHvMissedReason') || {}).value || '').trim();
+    var notesVal = ((document.getElementById('editHvNotes') || {}).value || '').trim();
+    var actEl = document.getElementById('editHvPayAction');
+    var amtEl = document.getElementById('editHvPayAmt');
+    var modeEl = document.getElementById('editHvPayMode');
+    var payAction = actEl ? actEl.value : 'later';
+    var collecting = statusVal === 'Visited' && payAction === 'paid';
+    if (!dateVal) { toast('Select a valid Visit Date.', 'warning'); return; }
+
+    var payload = {
+      visitDate: dateVal,
+      visitStatus: statusVal,
+      missedReason: missReason,
+      treatmentNotes: notesVal,
+      paymentAction: payAction,
+      paymentAmount: collecting && amtEl ? Number(amtEl.value || 0) : 0,
+      paymentMode: collecting && modeEl ? modeEl.value : 'Cash'
+    };
+    HomeVisitStore.applyOptimisticUpdateVisitLog(hvVisitId, payload);
+    closeModal();
+    persistLocalSnapshotCache_();
+    toast('✓ Home Visit entry updated!', 'success');
+    renderHomeVisitPortal();
+    if (reopenProfile) openHvPatientProfileModal(hvId);
+    enqueueBackgroundWrite('Update Home Visit Log', function () {
+      return callRawGas('apiRpc', _authToken, 'apiUpdateHvVisitLog', [hvVisitId, payload]);
+    });
+  }
+
+  function deleteHvVisitFromHistory(hvVisitId, hvId, dateStr, reopenProfile) {
+    if (!window.confirm('Delete mistaken Home Visit entry for ' + UI.date(dateStr) + '?\n\nThis removes the visit record and any linked per-visit payment, and recalculates totals.')) return;
+    HomeVisitStore.applyOptimisticDeleteVisitLog(hvVisitId);
+    closeModal();
+    persistLocalSnapshotCache_();
+    toast('✓ Deleted visit for ' + UI.date(dateStr) + '!', 'success');
+    renderHomeVisitPortal();
+    if (reopenProfile) openHvPatientProfileModal(hvId);
+    enqueueBackgroundWrite('Delete Home Visit Log', function () {
+      return callRawGas('apiRpc', _authToken, 'apiDeleteHvVisitLog', [hvVisitId, 'Deleted mistaken visit from Home Visit history']);
+    });
+  }
+
   function openHvPatientProfileModal(hvId) {
     var prof = HomeVisitStore.getPatientProfile(hvId);
     if (!prof) return;
     var pt = prof.patient;
     var logsHtml = prof.logs.length === 0
       ? '<div class="help-text">No visit history yet.</div>'
-      : '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Status</th><th>Payment / Reason</th></tr></thead><tbody>' +
+      : '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Status</th><th>Payment / Reason</th><th>Action</th></tr></thead><tbody>' +
         prof.logs.map(function (l) {
           var detail = (l.Visit_Status === 'Missed - Patient Refused' || l.Visit_Status === 'Missed - Doctor Unavailable')
             ? ('<strong>' + UI.esc(l.Missed_By) + ':</strong> ' + UI.esc(l.Missed_Reason))
             : (UI.esc(l.Payment_Status || '') + (Number(l.Session_Fee || 0) > 0 ? ' • Fee: ' + UI.money(l.Session_Fee) : ''));
-          return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(l.Visit_Date)) + (l.Visit_Time ? ' ' + UI.esc(l.Visit_Time) : '') + '</td><td>' + UI.statusBadge(l.Visit_Status) + '</td><td>' + detail + '</td></tr>';
+          return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(l.Visit_Date)) + (l.Visit_Time ? ' ' + UI.esc(l.Visit_Time) : '') + '</td>' +
+            '<td>' + UI.statusBadge(l.Visit_Status) + '</td>' +
+            '<td>' + detail + '</td>' +
+            '<td style="white-space:nowrap;"><div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-soft-blue btn-sm" onclick="App.closeModal();App.openEditHvVisitModal(\'' + UI.esc(l.HV_Visit_ID) + '\', true)">Edit</button>' +
+              '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.deleteHvVisitFromHistory(\'' + UI.esc(l.HV_Visit_ID) + '\', \'' + UI.esc(pt.HV_Patient_ID) + '\', \'' + UI.esc(l.Visit_Date) + '\', true)">Delete</button>' +
+            '</div></td></tr>';
         }).join('') + '</tbody></table></div>';
 
     var paysHtml = prof.payments.length === 0
@@ -14727,6 +14970,10 @@ var App = (function () {
     openHvPaymentModal: openHvPaymentModal,
     submitHvPayment: submitHvPayment,
     openHvPatientProfileModal: openHvPatientProfileModal,
+    openEditHvVisitModal: openEditHvVisitModal,
+    onEditHvStatusChange: onEditHvStatusChange,
+    submitEditHvVisit: submitEditHvVisit,
+    deleteHvVisitFromHistory: deleteHvVisitFromHistory,
     openHvDeleteConfirmModal: openHvDeleteConfirmModal,
     setHvReportTab: setHvReportTab,
     applyHvReportRange: applyHvReportRange,
@@ -14738,7 +14985,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj0c273","builtAt":"2026-12-11T13:14:07.263Z","parentCommit":"c45379428eafc29cb006ba5fa53b02d3ca6df320","parentShort":"c453794"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxj0pfnu","builtAt":"2026-12-11T13:24:31.242Z","parentCommit":"ec6052dd81fb758ecdcf300ceef7e28ee2ae025a","parentShort":"ec6052d"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

@@ -678,6 +678,227 @@ var HomeVisitService = (function () {
     });
   }
 
+  function findLogOrThrow_(hvVisitId) {
+    var cleanId = Validation.cleanText(hvVisitId, 30);
+    var logs = getLogs_();
+    for (var i = 0; i < logs.length; i++) {
+      if (logs[i].HV_Visit_ID === cleanId) return logs[i];
+    }
+    throw new Error('Home Visit log not found: ' + cleanId);
+  }
+
+  function promoteRemainingPostpaidCycleFeeIfNeeded_(pt, removedOrDemotedLog, logsAfter) {
+    if (!pt || !isPostpaidPlan_(pt.Plan_Type) || pt.Billing_Basis !== 'Monthly Fixed') return;
+    if (!removedOrDemotedLog || !removedOrDemotedLog.Billing_Cycle_Key) return;
+    if (Validation.toPaise(removedOrDemotedLog.Session_Fee) <= 0) return;
+
+    var cKey = removedOrDemotedLog.Billing_Cycle_Key;
+    var stillHasFee = logsAfter.some(function (l) {
+      return l.HV_Patient_ID === pt.HV_Patient_ID &&
+        l.Billing_Cycle_Key === cKey &&
+        l.Visit_Status === 'Visited' &&
+        Validation.toPaise(l.Session_Fee) > 0;
+    });
+    if (stillHasFee) return;
+
+    var candidate = logsAfter.find(function (l) {
+      return l.HV_Patient_ID === pt.HV_Patient_ID &&
+        l.Billing_Cycle_Key === cKey &&
+        l.Visit_Status === 'Visited';
+    });
+    if (candidate) {
+      var postLbl = pt.Plan_Type === 'Postpaid After 15 Days' ? '15D' : '1M';
+      Database.updateRowById(CONFIG.SHEETS.HV_LOGS, 'HV_Visit_ID', candidate.HV_Visit_ID, {
+        Session_Fee: Validation.roundMoney(pt.Agreed_Fee || removedOrDemotedLog.Session_Fee || 0),
+        Payment_Status: 'Postpaid (Pay After ' + postLbl + ')',
+        Updated_At: Validation.nowTimestampIST()
+      });
+    }
+  }
+
+  function updateVisitLog(hvVisitId, payload) {
+    return Database.withLock(function () {
+      var ctx = Security.requirePermission('attendance.correct');
+      Database.ensureHomeVisitSheets();
+
+      var existingLog = findLogOrThrow_(hvVisitId);
+      var hvId = existingLog.HV_Patient_ID;
+      var pt = findPatientOrThrow_(hvId);
+      var p = payload || {};
+      var now = Validation.nowTimestampIST();
+
+      var newDate = Validation.assertValidDate(p.visitDate || existingLog.Visit_Date, 'Visit Date');
+      var newStatus = Validation.assertEnum(p.visitStatus || existingLog.Visit_Status, CONFIG.ENUMS.HV_VISIT_STATUS, 'Visit Status');
+      var allLogs = getLogs_();
+
+      if (newStatus === 'Visited') {
+        var dupOnDate = allLogs.find(function (l) {
+          return l.HV_Patient_ID === hvId &&
+            l.HV_Visit_ID !== hvVisitId &&
+            l.Visit_Date === newDate &&
+            l.Visit_Status === 'Visited';
+        });
+        if (dupOnDate && !p.forceExtraVisit) {
+          throw new Error(pt.Patient_Name + ' already has a Visited entry on ' + newDate + '. Pick another date or delete the duplicate first.');
+        }
+      }
+
+      var missedBy = '';
+      var missedReason = '';
+      if (newStatus === 'Missed - Patient Refused') {
+        missedBy = 'Patient';
+        missedReason = Validation.cleanText(p.missedReason, 220) || 'Patient absent / unavailable';
+      } else if (newStatus === 'Missed - Doctor Unavailable') {
+        missedBy = 'Doctor';
+        missedReason = Validation.cleanText(p.missedReason, 220) || 'Doctor unavailable';
+      }
+
+      // Remove stale per-visit payment rows linked to this specific log before re-applying
+      Database.deleteRowsByColumn(CONFIG.SHEETS.HV_PAYMENTS, 'HV_Visit_ID', hvVisitId);
+
+      var sessionFee = 0;
+      var paymentStatus = newStatus === 'Pending' ? 'Pending' : 'No Charge';
+      var paidAmtNow = 0;
+      var paymentMode = Validation.assertEnum(p.paymentMode || existingLog.Payment_Mode || 'Cash', CONFIG.ENUMS.PAYMENT_MODES, 'Payment Mode');
+      var cycleKey = '';
+      var paymentRecord = null;
+      var agreedFee = Validation.roundMoney(pt.Agreed_Fee || 0);
+      var cycleDays = normalizePlanCycleDays_(pt.Plan_Cycle_Days, pt.Plan_Type);
+
+      if (newStatus === 'Visited') {
+        if (isAdvancePlan_(pt.Plan_Type)) {
+          var advLabel = pt.Plan_Type === '15-Day Advance' ? '15D Advance' : '1M Advance';
+          var cycleActive = Boolean(pt.Plan_Start_Date && pt.Plan_End_Date && newDate >= pt.Plan_Start_Date && newDate <= pt.Plan_End_Date);
+          cycleKey = (pt.Plan_Start_Date && pt.Plan_End_Date) ? (pt.Plan_Start_Date + '_to_' + pt.Plan_End_Date) : '';
+          if (pt.Billing_Basis === 'Per-Visit') {
+            sessionFee = agreedFee;
+            paymentStatus = Number(pt.Advance_Balance || 0) >= sessionFee ? ('Paid (' + advLabel + ')') : 'Due';
+          } else {
+            sessionFee = 0;
+            paymentStatus = cycleActive ? ('Paid (' + advLabel + ')') : (advLabel + ' Pending / Renew');
+          }
+        } else if (isPostpaidPlan_(pt.Plan_Type)) {
+          var postLbl = pt.Plan_Type === 'Postpaid After 15 Days' ? '15D' : '1M';
+          var startD = pt.Plan_Start_Date || newDate;
+          var endD = pt.Plan_End_Date || Validation.addDaysIST(startD, cycleDays - 1);
+          cycleKey = startD + '_to_' + endD;
+          if (pt.Billing_Basis === 'Monthly Fixed') {
+            var otherBilledCycle = allLogs.some(function (ol) {
+              return ol.HV_Patient_ID === hvId &&
+                ol.HV_Visit_ID !== hvVisitId &&
+                ol.Billing_Cycle_Key === cycleKey &&
+                ol.Visit_Status === 'Visited' &&
+                Validation.toPaise(ol.Session_Fee) > 0;
+            });
+            sessionFee = otherBilledCycle ? 0 : agreedFee;
+            paymentStatus = otherBilledCycle
+              ? ('Postpaid (' + postLbl + ' Cycle Covered)')
+              : ('Postpaid (Pay After ' + postLbl + ')');
+          } else {
+            sessionFee = agreedFee;
+            paymentStatus = 'Postpaid (Pay After ' + postLbl + ')';
+          }
+          if (p.paymentAction === 'paid' && Number(p.paymentAmount || 0) > 0) {
+            paidAmtNow = Validation.assertPositiveMoney(p.paymentAmount, 'Payment Amount');
+          }
+        } else {
+          sessionFee = agreedFee;
+          if (p.paymentAction === 'paid') {
+            paidAmtNow = p.paymentAmount !== undefined && p.paymentAmount !== ''
+              ? Validation.assertNonNegativeMoney(p.paymentAmount, 'Payment Amount')
+              : sessionFee;
+            paymentStatus = paidAmtNow >= sessionFee ? ('Paid (' + paymentMode + ')') : (paidAmtNow > 0 ? 'Partially Paid' : 'Due');
+          } else {
+            paymentStatus = 'Due';
+          }
+        }
+      }
+
+      var updatedLog = Database.updateRowById(CONFIG.SHEETS.HV_LOGS, 'HV_Visit_ID', hvVisitId, {
+        Visit_Date: newDate,
+        Visit_Status: newStatus,
+        Missed_By: missedBy,
+        Missed_Reason: missedReason,
+        Session_Fee: Validation.roundMoney(sessionFee),
+        Payment_Status: paymentStatus,
+        Paid_Amount: Validation.roundMoney(paidAmtNow),
+        Payment_Mode: paidAmtNow > 0 ? paymentMode : '',
+        Billing_Cycle_Key: cycleKey,
+        Treatment_Notes: p.treatmentNotes !== undefined ? Validation.cleanText(p.treatmentNotes, 300) : (existingLog.Treatment_Notes || ''),
+        Recorded_By: ctx.email,
+        Updated_At: now
+      });
+
+      if (newStatus === 'Visited' && paidAmtNow > 0) {
+        var payType = isPostpaidPlan_(pt.Plan_Type) ? 'Postpaid Settlement' : 'Per-Day Payment';
+        var pId = Database.generateNextId('HVP', CONFIG.SHEETS.HV_PAYMENTS, 'HV_Payment_ID', 5);
+        paymentRecord = Database.appendRowObject(CONFIG.SHEETS.HV_PAYMENTS, {
+          HV_Payment_ID: pId,
+          HV_Patient_ID: hvId,
+          HV_Visit_ID: hvVisitId,
+          Payment_Date: newDate,
+          Payment_Time: existingLog.Visit_Time || Validation.currentTimeIST(),
+          Payment_Type: payType,
+          Billing_Mode: pt.Billing_Basis || 'Per-Visit',
+          Payment_Mode: paymentMode,
+          Amount: Validation.roundMoney(paidAmtNow),
+          Cycle_Period: cycleKey,
+          Notes: (p.treatmentNotes ? Validation.cleanText(p.treatmentNotes, 120) + ' • ' : '') + 'Edited visit on ' + newDate,
+          Recorded_By: ctx.email,
+          Status: 'Active',
+          Idempotency_Key: '',
+          Created_At: now
+        });
+      }
+
+      if (newStatus !== 'Visited' && existingLog.Visit_Status === 'Visited') {
+        promoteRemainingPostpaidCycleFeeIfNeeded_(pt, existingLog, getLogs_());
+      }
+
+      var metrics = recalculateHvPatientTotals_(hvId);
+      Security.logAudit('HomeVisitLog', hvVisitId, 'HV_UPDATE_VISIT',
+        'Updated Home Visit log for ' + pt.Patient_Name + ' (' + existingLog.Visit_Date + ' ' + existingLog.Visit_Status + ' -> ' + newDate + ' ' + newStatus + ')',
+        existingLog, updatedLog);
+
+      return {
+        visit: updatedLog,
+        payment: paymentRecord,
+        patient: metrics.patient
+      };
+    });
+  }
+
+  function deleteVisitLog(hvVisitId, reason) {
+    return Database.withLock(function () {
+      Security.requirePermission('attendance.correct');
+      Database.ensureHomeVisitSheets();
+
+      var existingLog = findLogOrThrow_(hvVisitId);
+      var hvId = existingLog.HV_Patient_ID;
+      var pt = findPatientOrThrow_(hvId);
+
+      var removedPayments = Database.deleteRowsByColumn(CONFIG.SHEETS.HV_PAYMENTS, 'HV_Visit_ID', hvVisitId);
+      var removedLogs = Database.deleteRowsByColumn(CONFIG.SHEETS.HV_LOGS, 'HV_Visit_ID', hvVisitId);
+
+      if (existingLog.Visit_Status === 'Visited') {
+        promoteRemainingPostpaidCycleFeeIfNeeded_(pt, existingLog, getLogs_());
+      }
+
+      var metrics = recalculateHvPatientTotals_(hvId);
+      Security.logAudit('HomeVisitLog', hvVisitId, 'HV_DELETE_VISIT',
+        'Deleted mistaken Home Visit log (' + existingLog.Visit_Date + ' ' + existingLog.Visit_Status + ') for ' + pt.Patient_Name + (reason ? ': ' + reason : ''),
+        existingLog, { removedLogs: removedLogs, removedPayments: removedPayments });
+
+      return {
+        deletedHvVisitId: hvVisitId,
+        hvPatientId: hvId,
+        removedLogs: removedLogs,
+        removedPayments: removedPayments,
+        patient: metrics.patient
+      };
+    });
+  }
+
   function getHomeVisitDashboard(dateStr) {
     Security.requirePermission('patient.read');
     var targetDate = Validation.assertOptionalDate(dateStr, 'Date') || Validation.todayIST();
@@ -697,6 +918,8 @@ var HomeVisitService = (function () {
     updatePatient: updatePatient,
     deletePatient: deletePatient,
     markVisit: markVisit,
+    updateVisitLog: updateVisitLog,
+    deleteVisitLog: deleteVisitLog,
     recordPayment: recordPayment,
     getHomeVisitDashboard: getHomeVisitDashboard
   };

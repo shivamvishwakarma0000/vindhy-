@@ -422,6 +422,8 @@ function apiRpc(token, fnName, args) {
     apiUpdateHvPatient: apiUpdateHvPatient,
     apiDeleteHvPatient: apiDeleteHvPatient,
     apiMarkHvVisit: apiMarkHvVisit,
+    apiUpdateHvVisitLog: apiUpdateHvVisitLog,
+    apiDeleteHvVisitLog: apiDeleteHvVisitLog,
     apiRecordHvPayment: apiRecordHvPayment
   };
 
@@ -456,6 +458,8 @@ function apiRpc(token, fnName, args) {
     apiUpdateHvPatient: ['homeVisit'],
     apiDeleteHvPatient: ['homeVisit'],
     apiMarkHvVisit: ['homeVisit'],
+    apiUpdateHvVisitLog: ['homeVisit'],
+    apiDeleteHvVisitLog: ['homeVisit'],
     apiRecordHvPayment: ['homeVisit']
   };
 
@@ -770,6 +774,18 @@ function apiDeleteHvPatient(hvPatientId) {
 function apiMarkHvVisit(payload) {
   return executeApi_('attendance.mark', function () {
     return HomeVisitService.markVisit(payload);
+  });
+}
+
+function apiUpdateHvVisitLog(hvVisitId, payload) {
+  return executeApi_('attendance.correct', function () {
+    return HomeVisitService.updateVisitLog(hvVisitId, payload);
+  });
+}
+
+function apiDeleteHvVisitLog(hvVisitId, reason) {
+  return executeApi_('attendance.correct', function () {
+    return HomeVisitService.deleteVisitLog(hvVisitId, reason);
   });
 }
 

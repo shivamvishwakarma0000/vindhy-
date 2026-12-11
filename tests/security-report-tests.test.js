@@ -1995,3 +1995,55 @@ test('47) Critical 2nd Visit Same Day: strict default block intact, intentional 
   assert.equal(hvOldDup.ok, true);
   assert.equal(hvOldDup.data.duplicatePrevented, true);
 });
+
+test('48) Home Visit Edit & Delete Visit Log recalculates Monthly Fixed / Per-Day totals & JavaScript.html compiles cleanly', () => {
+  const vm = require('vm');
+  // Compile src/JavaScript.html and src/Components.html directly so any modal/script typo fails immediately
+  for (const htmlFile of ['JavaScript.html', 'Components.html']) {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'src', htmlFile), 'utf8')
+      .replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, '');
+    vm.compileFunction(raw);
+  }
+
+  const env = createGasTestEnv();
+  const reg = env.apiRegisterHvPatient({
+    patientName: 'H.N. Singh Test',
+    phoneNumber: '7376000001',
+    address: 'Baraundha Colony',
+    planType: 'Postpaid After Month',
+    billingBasis: 'Monthly Fixed',
+    agreedFee: 10000,
+    planStartDate: '2026-12-01'
+  });
+  const hvPid = reg.data.patient.HV_Patient_ID;
+
+  // Mark 11/12 (₹10,000 fixed cycle fee) and 09/12 (₹0 cycle covered)
+  const v11 = env.apiMarkHvVisit({ hvPatientId: hvPid, visitDate: '2026-12-11', visitStatus: 'Visited', paymentAction: 'later' });
+  const v09 = env.apiMarkHvVisit({ hvPatientId: hvPid, visitDate: '2026-12-09', visitStatus: 'Visited', paymentAction: 'later' });
+  assert.equal(v09.data.patient.Total_Visits, 2);
+  assert.equal(v11.data.visit.Session_Fee, 10000);
+  assert.equal(v09.data.visit.Session_Fee, 0);
+
+  // Edit 09/12 mistaken Visited -> Missed - Patient Refused -> Visited drops to 1, Pending_Due stays ₹10,000
+  const editRes = env.apiUpdateHvVisitLog(v09.data.visit.HV_Visit_ID, {
+    visitDate: '2026-12-09',
+    visitStatus: 'Missed - Patient Refused',
+    missedReason: 'Marked by mistake earlier'
+  });
+  assert.equal(editRes.ok, true);
+  assert.equal(editRes.data.patient.Total_Visits, 1);
+  assert.equal(editRes.data.patient.Pending_Due, 10000);
+
+  // Restore 09/12 to Visited on 10/12 then delete the 11/12 row carrying the ₹10,000 cycle fee -> transfers fee to 10/12 cleanly!
+  env.apiUpdateHvVisitLog(v09.data.visit.HV_Visit_ID, { visitDate: '2026-12-10', visitStatus: 'Visited', paymentAction: 'later' });
+  const del11 = env.apiDeleteHvVisitLog(v11.data.visit.HV_Visit_ID, 'Mistaken date');
+  assert.equal(del11.ok, true);
+  assert.equal(del11.data.patient.Total_Visits, 1);
+  assert.equal(del11.data.patient.Pending_Due, 10000);
+
+  // Delete the remaining visit -> Visited becomes 0 & Pending_Due becomes ₹0
+  const del10 = env.apiDeleteHvVisitLog(v09.data.visit.HV_Visit_ID, 'Clear test');
+  assert.equal(del10.ok, true);
+  assert.equal(del10.data.patient.Total_Visits, 0);
+  assert.equal(del10.data.patient.Pending_Due, 0);
+});
