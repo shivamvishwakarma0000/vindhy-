@@ -1720,3 +1720,70 @@ test('44) Postpaid Package ₹5000/30 days accrues ONLY Present days (4 Present 
   const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
   assert.match(cssSrc, /\.topbar\s*\{[^}]*background:\s*#FFFFFF;[^}]*backdrop-filter:\s*none;/s);
 });
+
+test('45) Unified Paid + Due day-by-day breakdown, net refund deduction & non-empty Monthly PDF generation', () => {
+  const env = createGasTestEnv();
+  const p1 = env.apiRegisterPatient({ patientName: 'Day Breakdown 1', phoneNumber: '9800112233', age: 40, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const p2 = env.apiRegisterPatient({ patientName: 'Day Breakdown 2', phoneNumber: '9800112244', age: 45, primaryReason: 'Knee pain', feeType: 'Per-session', agreedFee: 300 }).data.patient.Patient_ID;
+
+  // 2026-12-10: p1 pays ₹200 Cash; p2 unpaid due ₹300
+  env.apiMarkAttendance({ patientId: p1, visitDate: '2026-12-10', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'D10_1' });
+  env.apiMarkAttendance({ patientId: p2, visitDate: '2026-12-10', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+
+  // 2026-12-11: p1 pays ₹200 UPI; refund ₹50 on 2026-12-11
+  env.apiMarkAttendance({ patientId: p1, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'UPI', idempotencyKey: 'D11_1' });
+  env.apiRecordPayment({ patientId: p1, transactionDate: '2026-12-11', transactionType: 'Refund', paymentMode: 'Cash', amount: 50, notes: 'Partial refund', idempotencyKey: 'REF_11' });
+
+  // Server net monthCollection = (200 + 200 - 50) = 350; outstanding = 300
+  const dash = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dash.monthCollection, 350);
+  assert.equal(dash.allTimeCollection, 350);
+  assert.equal(dash.outstandingPatientDues, 300);
+
+  // Server Monthly Report includes dailyBreakdown + Payment_Badge on visits
+  const monSrv = env.apiGetMonthlyReport({ yearMonth: '2026-12' }).data;
+  assert.equal(monSrv.dailyBreakdown.length, 2);
+  const dec11 = monSrv.dailyBreakdown.find((r) => r.date === '2026-12-11');
+  const dec10 = monSrv.dailyBreakdown.find((r) => r.date === '2026-12-10');
+  assert.equal(dec11.totalPaid, 150); // 200 UPI - 50 refund
+  assert.equal(dec11.upiPaid, 200);
+  assert.equal(dec10.totalPaid, 200);
+  assert.equal(dec10.dueAmount, 300);
+  assert.equal(dec10.presentCount, 2);
+  assert.ok(monSrv.attendanceLog.some((v) => /Paid/.test(v.Payment_Badge)));
+
+  // Client Store + PDFReport Monthly PDF renders valid PDF 1.4 with Day-by-Day breakdown
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  const monCli = compCtx.Store.getMonthlyReport({ yearMonth: '2026-12' });
+  assert.equal(monCli.dailyBreakdown.length, 2);
+  assert.equal(compCtx.Store.getDashboardSummary('2026-12-11').monthCollection, 350);
+
+  const pdfOut = compCtx.PDFReport.buildClinicReportPdf({
+    clinicName: 'Vindhy Clinic',
+    title: 'MONTHLY CLINIC REPORT',
+    periodLabel: '01/12/2026 to 31/12/2026',
+    totalCollected: 350,
+    modes: [{ mode: 'Cash', txCount: 1, amount: 200 }, { mode: 'UPI', txCount: 1, amount: 200 }],
+    dailyBreakdown: monCli.dailyBreakdown,
+    visits: monCli.attendanceLog,
+    transactions: monCli.transactions,
+    duesRows: monCli.duesCharges
+  });
+  assert.ok(pdfOut.pageCount >= 2);
+  const pdfText = Buffer.from(pdfOut.bytes).toString('latin1');
+  assert.match(pdfText, /Day-by-Day Collection/);
+  assert.match(pdfText, /10\/12\/2026/);
+  assert.match(pdfText, /11\/12\/2026/);
+
+  // Ensure downloadFilteredPaymentsPdf fixed bundle.summary bug
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.doesNotMatch(jsSrc, /sum\.modes\b/);
+});

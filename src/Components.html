@@ -108,7 +108,7 @@ var UI = (function () {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 15000);
   }
 
   function downloadTextFile(filename, content, mimeType) {
@@ -231,12 +231,16 @@ var Store = (function () {
     if (!Array.isArray(_snap.homeVisit.patients)) _snap.homeVisit.patients = [];
     if (!Array.isArray(_snap.homeVisit.logs)) _snap.homeVisit.logs = [];
     if (!Array.isArray(_snap.homeVisit.payments)) _snap.homeVisit.payments = [];
-    var ptMap = {};
+    var ptMap = {}, chMap = {};
     for (var i = 0; i < _snap.patients.length; i++) {
       ptMap[_snap.patients[i].Patient_ID] = _snap.patients[i];
     }
+    for (var ic = 0; ic < _snap.charges.length; ic++) {
+      if (_snap.charges[ic].Charge_ID) chMap[_snap.charges[ic].Charge_ID] = _snap.charges[ic];
+    }
     _byPt = {
       ptMap: ptMap,
+      chMap: chMap,
       charges: indexByPatient(_snap.charges),
       payments: indexByPatient(_snap.payments),
       allocations: indexByPatient(_snap.allocations),
@@ -1485,6 +1489,16 @@ var Store = (function () {
     return { referenceDate: refDate, tomorrowDate: tomorrow, today: today, tomorrow: tomorrowL, upcoming: upcoming, overdue: overdue, missed: missed, noRecentVisits: noRecent };
   }
 
+  function isValidActivePaymentTx(tx) {
+    if (!tx || tx.Correction_Status === 'Voided') return false;
+    if (_byPt && _byPt.ptMap && !_byPt.ptMap[tx.Patient_ID]) return false;
+    if (tx.Related_Charge_ID && _byPt && _byPt.chMap && _byPt.chMap[tx.Related_Charge_ID]) {
+      var relC = _byPt.chMap[tx.Related_Charge_ID];
+      if (relC.Charge_Status === 'Cancelled' && toPaise(relC.Amount_Paid) === 0) return false;
+    }
+    return true;
+  }
+
   function computeEarningBreakdown(payments, charges, matchDateFn) {
     var directP = 0, advP = 0, refP = 0, adjP = 0, txCount = 0;
     var modeP = {}, modeCnt = {};
@@ -1494,7 +1508,7 @@ var Store = (function () {
     }
     for (var i = 0; i < payments.length; i++) {
       var tx = payments[i];
-      if (tx.Correction_Status === 'Voided' || !matchDateFn(tx.Transaction_Date)) continue;
+      if (!matchDateFn(tx.Transaction_Date) || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var mode = PAYMENT_MODES.indexOf(tx.Payment_Mode) !== -1 ? tx.Payment_Mode : 'Other';
       if (tx.Transaction_Type === 'Payment') {
@@ -1524,7 +1538,8 @@ var Store = (function () {
     }
     var totalEarningP = directP + advP;
     return {
-      totalEarning: fromPaise(totalEarningP),
+      totalEarning: fromPaise(Math.max(0, totalEarningP - refP)),
+      grossEarning: fromPaise(totalEarningP),
       directPayments: fromPaise(directP),
       advanceDeposits: fromPaise(advP),
       refunds: fromPaise(refP),
@@ -1638,7 +1653,7 @@ var Store = (function () {
     var aColP = 0, aDirP = 0, aAdvP = 0, aRefP = 0, aModeP = {};
     for (var t = 0; t < _snap.payments.length; t++) {
       var tx = _snap.payments[t];
-      if (tx.Correction_Status === 'Voided') continue;
+      if (!isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var txD = String(tx.Transaction_Date || '');
       var txM = txD.slice(0, 7);
@@ -1695,13 +1710,13 @@ var Store = (function () {
       newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
       totalScheduledToday: board.summary.totalScheduled, presentToday: board.summary.present,
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
-      todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
+      todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
-      monthCollection: fromPaise(mColP), monthDirectPayments: fromPaise(mDirP),
+      monthCollection: fromPaise(Math.max(0, mColP - mRefP)), monthDirectPayments: fromPaise(mDirP),
       monthAdvanceDeposits: fromPaise(mAdvP), monthRefunds: fromPaise(mRefP),
       monthNetCollection: fromPaise(mColP - mRefP), monthBilledBudget: fromPaise(mBilledP),
       monthUnpaidPending: fromPaise(mPendingP),
-      allTimeCollection: fromPaise(aColP), allTimeDirectPayments: fromPaise(aDirP),
+      allTimeCollection: fromPaise(Math.max(0, aColP - aRefP)), allTimeDirectPayments: fromPaise(aDirP),
       allTimeAdvanceDeposits: fromPaise(aAdvP), allTimeRefunds: fromPaise(aRefP),
       allTimeNetCollection: fromPaise(aColP - aRefP), allTimeBilledBudget: fromPaise(aBilledP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
@@ -1761,7 +1776,7 @@ var Store = (function () {
     }
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Date !== date || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var ptT = _byPt.ptMap[tx.Patient_ID] || {};
       var modeKey = tx.Payment_Mode || 'Other';
@@ -1835,18 +1850,40 @@ var Store = (function () {
       else if (pt.Patient_Status === 'Active') active.push(pt);
     }
 
+    var chargeByAttMon = {}, payByChargeMon = {};
+    for (var caM = 0; caM < _snap.charges.length; caM++) {
+      var chM = _snap.charges[caM];
+      if (chM.Related_Attendance_ID && chM.Charge_Status !== 'Cancelled') {
+        chargeByAttMon[chM.Related_Attendance_ID] = chM;
+      }
+    }
+    for (var pcM = 0; pcM < _snap.payments.length; pcM++) {
+      var pRowM = _snap.payments[pcM];
+      if (isValidActivePaymentTx(pRowM) && pRowM.Related_Charge_ID && pRowM.Transaction_Type === 'Payment') {
+        payByChargeMon[pRowM.Related_Charge_ID] = pRowM;
+      }
+    }
+
     var totalPresent = 0, totalAbsent = 0, uniq = {}, newPts = {}, existPts = {}, attendanceLog = [];
     for (var a = 0; a < _snap.attendance.length; a++) {
       var att = _snap.attendance[a];
       if (att.Visit_Date < start || att.Visit_Date > end) continue;
       var ptObj = _byPt.ptMap[att.Patient_ID] || {};
+      var mAttCh = chargeByAttMon[att.Attendance_ID] || null;
+      var mPayBadge = 'Clear';
+      if (att.Attendance_Status === 'Absent') mPayBadge = 'Absent (No fee)';
+      else if (att.Attendance_Status === 'Pending') mPayBadge = 'Pending';
+      else if (mAttCh) {
+        var mPayObj = payByChargeMon[mAttCh.Charge_ID];
+        mPayBadge = mAttCh.Charge_Status + (mPayObj && mPayObj.Payment_Mode ? ' (' + mPayObj.Payment_Mode + ')' : '');
+      }
       attendanceLog.push({
         Attendance_ID: att.Attendance_ID, Patient_ID: att.Patient_ID,
         Patient_Name: ptObj.Patient_Name || att.Patient_ID, Phone_Number: ptObj.Phone_Number || '',
         Visit_Date: att.Visit_Date, Arrival_Time: att.Arrival_Time || (String(att.Created_At || '').split(' ')[1] || ''),
         Attendance_Status: att.Attendance_Status,
         Visit_Type: att.Visit_Type || (ptObj.First_Visit_Date && att.Visit_Date > ptObj.First_Visit_Date ? 'Existing' : 'New'),
-        Session_Number: att.Session_Number || '', Session_Notes: att.Session_Notes || ''
+        Session_Number: att.Session_Number || '', Payment_Badge: mPayBadge, Session_Notes: att.Session_Notes || ''
       });
       if (att.Attendance_Status === 'Present') {
         totalPresent++; uniq[att.Patient_ID] = true;
@@ -1863,7 +1900,7 @@ var Store = (function () {
     var directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {}, periodTx = [];
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date < start || tx.Transaction_Date > end) continue;
+      if (tx.Transaction_Date < start || tx.Transaction_Date > end || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var ptPay = _byPt.ptMap[tx.Patient_ID] || {};
       var txM = tx.Payment_Mode || 'Other';
@@ -1924,8 +1961,47 @@ var Store = (function () {
       modeCountsM[PAYMENT_MODES[mm]] = modeCnt[PAYMENT_MODES[mm]] || 0;
     }
 
+    var dailyMapMon = {};
+    function ensureDayRow(dStr) {
+      if (!dailyMapMon[dStr]) {
+        dailyMapMon[dStr] = { date: dStr, presentCount: 0, absentCount: 0, cashP: 0, upiP: 0, otherP: 0, refP: 0, paidP: 0, dueP: 0 };
+      }
+      return dailyMapMon[dStr];
+    }
+    for (var dlA = 0; dlA < attendanceLog.length; dlA++) {
+      var dRec = ensureDayRow(attendanceLog[dlA].Visit_Date);
+      if (attendanceLog[dlA].Attendance_Status === 'Present') dRec.presentCount++;
+      else if (attendanceLog[dlA].Attendance_Status === 'Absent') dRec.absentCount++;
+    }
+    for (var dlT = 0; dlT < periodTx.length; dlT++) {
+      var txD = ensureDayRow(periodTx[dlT].Transaction_Date);
+      var amtDp = toPaise(periodTx[dlT].Amount);
+      if (periodTx[dlT].Transaction_Type === 'Refund') {
+        txD.refP += amtDp;
+      } else if (periodTx[dlT].Transaction_Type === 'Payment' || periodTx[dlT].Transaction_Type === 'Advance Deposit') {
+        txD.paidP += amtDp;
+        if (periodTx[dlT].Payment_Mode === 'Cash') txD.cashP += amtDp;
+        else if (periodTx[dlT].Payment_Mode === 'UPI') txD.upiP += amtDp;
+        else txD.otherP += amtDp;
+      }
+    }
+    for (var dlC = 0; dlC < periodDuesCharges.length; dlC++) {
+      ensureDayRow(periodDuesCharges[dlC].Charge_Date).dueP += toPaise(periodDuesCharges[dlC].Remaining_Due);
+    }
+    var dailyBreakdown = Object.keys(dailyMapMon).sort().reverse().map(function (dk) {
+      var dr = dailyMapMon[dk];
+      var netPaidP = Math.max(0, dr.paidP - dr.refP);
+      return {
+        date: dr.date, presentCount: dr.presentCount, absentCount: dr.absentCount,
+        cashPaid: fromPaise(dr.cashP), upiPaid: fromPaise(dr.upiP), otherPaid: fromPaise(dr.otherP),
+        refunds: fromPaise(dr.refP), totalPaid: fromPaise(netPaidP), dueAmount: fromPaise(dr.dueP),
+        totalEarnedWithDue: fromPaise(netPaidP + dr.dueP)
+      };
+    });
+
     return {
       range: { startDate: start, endDate: end, label: label },
+      dailyBreakdown: dailyBreakdown,
       attendance: {
         totalVisits: totalPresent, uniquePatients: Object.keys(uniq).length,
         newPatients: Object.keys(newPts).length, existingPatients: Object.keys(existPts).length,
@@ -2004,7 +2080,7 @@ var Store = (function () {
     var totalCollectedP = 0, cashP = 0, upiP = 0, cardP = 0, otherP = 0;
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Date !== date || !isValidActivePaymentTx(tx)) continue;
       if (tx.Transaction_Type !== 'Payment' && tx.Transaction_Type !== 'Advance Deposit') continue;
       var amtP = toPaise(tx.Amount);
       totalCollectedP += amtP;
@@ -3544,8 +3620,48 @@ var PDFReport = (function () {
       }), { rowH: 16 });
     }
 
-    // PAGE 2+: Full Scrollable Details (Patient Names, Attendance & Transactions with Time)
+    // PAGE 2+: Full Scrollable Details (Day-by-Day + Patient Names, Attendance & Transactions with Time)
     doc.newPage();
+    var dailyRows = model.dailyBreakdown || [];
+    if (dailyRows.length > 0) {
+      doc.sectionTitle('Day-by-Day Collection, Present Count & Dues Breakdown', 'Per-day summary showing Present patients, Cash, UPI, Total Paid & Accrued Dues');
+      var totPres = 0, totCash = 0, totUpi = 0, totPaid = 0, totDue = 0;
+      var dRowsFmt = dailyRows.map(function (dr) {
+        totPres += Number(dr.presentCount || 0);
+        totCash += Number(dr.cashPaid || 0);
+        totUpi += Number(dr.upiPaid || 0);
+        totPaid += Number(dr.totalPaid || 0);
+        totDue += Number(dr.dueAmount || 0);
+        return {
+          date: ddmmyyyy(dr.date),
+          present: String(dr.presentCount || 0) + (dr.absentCount ? ' (' + dr.absentCount + ' Abs)' : ''),
+          cash: rsMoney(dr.cashPaid || 0),
+          upi: rsMoney(dr.upiPaid || 0),
+          paid: rsMoney(dr.totalPaid || 0),
+          due: rsMoney(dr.dueAmount || 0),
+          combined: rsMoney(Number(dr.totalPaid || 0) + Number(dr.dueAmount || 0))
+        };
+      });
+      dRowsFmt.push({
+        _isTotal: true,
+        date: 'TOTAL',
+        present: String(totPres) + ' Visits',
+        cash: rsMoney(totCash),
+        upi: rsMoney(totUpi),
+        paid: rsMoney(totPaid),
+        due: rsMoney(totDue),
+        combined: rsMoney(totPaid + totDue)
+      });
+      doc.drawTable([
+        { label: 'Date', key: 'date', w: 66, bold: true },
+        { label: 'Present', key: 'present', w: 68 },
+        { label: 'Cash Paid', key: 'cash', w: 72, align: 'right' },
+        { label: 'UPI Paid', key: 'upi', w: 72, align: 'right' },
+        { label: 'Total Paid', key: 'paid', w: 80, align: 'right', bold: true, colorFn: function () { return [0.086, 0.525, 0.357]; } },
+        { label: 'Due', key: 'due', w: 74, align: 'right', bold: true, colorFn: function () { return [0.80, 0.16, 0.16]; } },
+        { label: 'Paid + Due', key: 'combined', w: CW - 432, align: 'right', bold: true }
+      ], dRowsFmt, { rowH: 17 });
+    }
     doc.sectionTitle('Detailed Patient Visits & Attendance Log (With Time)', 'Complete patient list with arrival time, visit type, attendance and payment status');
     var visits = model.visits || [];
     doc.drawTable([

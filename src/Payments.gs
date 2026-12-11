@@ -608,12 +608,28 @@ var PaymentsService = (function () {
     });
 
     var today = Validation.todayIST();
-    var todayCollectedPaise = 0;
+    var chMapAll = {};
+    for (var cm = 0; cm < charges.length; cm++) {
+      chMapAll[charges[cm].Charge_ID] = charges[cm];
+    }
+    function isCountableTx_(tx) {
+      if (!tx || tx.Correction_Status === 'Voided') return false;
+      if (!patientMap[tx.Patient_ID]) return false;
+      if (tx.Related_Charge_ID && chMapAll[tx.Related_Charge_ID]) {
+        var relC = chMapAll[tx.Related_Charge_ID];
+        if (relC.Charge_Status === 'Cancelled' && Validation.toPaise(relC.Amount_Paid) === 0) return false;
+      }
+      return true;
+    }
+
+    var todayCollectedPaise = 0, todayRefundsPaise = 0;
     for (var t = 0; t < payments.length; t++) {
       var ptTx = payments[t];
-      if (ptTx.Transaction_Date === today && ptTx.Correction_Status !== 'Voided') {
+      if (ptTx.Transaction_Date === today && isCountableTx_(ptTx)) {
         if (ptTx.Transaction_Type === 'Payment' || ptTx.Transaction_Type === 'Advance Deposit') {
           todayCollectedPaise += Validation.toPaise(ptTx.Amount);
+        } else if (ptTx.Transaction_Type === 'Refund') {
+          todayRefundsPaise += Validation.toPaise(ptTx.Amount);
         }
       }
     }
@@ -628,7 +644,7 @@ var PaymentsService = (function () {
       }
       for (var pi = 0; pi < payments.length; pi++) {
         var tx = payments[pi];
-        if (tx.Correction_Status === 'Voided' || !matchFn(tx.Transaction_Date)) continue;
+        if (!matchFn(tx.Transaction_Date) || !isCountableTx_(tx)) continue;
         var amtP = Validation.toPaise(tx.Amount);
         var mode = modesList.indexOf(tx.Payment_Mode) !== -1 ? tx.Payment_Mode : 'Other';
         if (tx.Transaction_Type === 'Payment') {
@@ -648,7 +664,7 @@ var PaymentsService = (function () {
         var ch = charges[ci];
         if (ch.Charge_Status === 'Cancelled' || !matchFn(ch.Charge_Date)) continue;
         billedP += Validation.toPaise(ch.Net_Amount);
-        pendingP += Validation.toPaise(ch.Remaining_Due);
+        pendingP += PackagesService.getChargeAccruedBreakdown(ch, packagesByPt[ch.Patient_ID] || []).effectiveDuePaise;
       }
       var modeBreakdown = {};
       for (var mk = 0; mk < modesList.length; mk++) {
@@ -656,7 +672,8 @@ var PaymentsService = (function () {
       }
       var totalP = directP + advP;
       return {
-        totalEarning: Validation.fromPaise(totalP),
+        totalEarning: Validation.fromPaise(totalP - refP),
+        grossEarning: Validation.fromPaise(totalP),
         directPayments: Validation.fromPaise(directP),
         advanceDeposits: Validation.fromPaise(advP),
         refunds: Validation.fromPaise(refP),
@@ -708,7 +725,7 @@ var PaymentsService = (function () {
       totals: {
         totalOutstandingDues: Validation.fromPaise(totalClinicDuesPaise),
         totalAvailableAdvances: Validation.fromPaise(totalClinicAdvancePaise),
-        todayCollected: Validation.fromPaise(todayCollectedPaise),
+        todayCollected: Validation.fromPaise(Math.max(0, todayCollectedPaise - todayRefundsPaise)),
         patientsWithDuesCount: duesList.length,
         monthCollected: monthSummary.totalEarning,
         monthNet: monthSummary.netEarning,

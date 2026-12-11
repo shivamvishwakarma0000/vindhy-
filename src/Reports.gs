@@ -25,7 +25,9 @@ var ReportsService = (function () {
     var charges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
     var payments = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
     var packages = Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
-    var pkgsByPt = {};
+    var ptDashMap = {}, chDashMap = {}, pkgsByPt = {};
+    for (var pd = 0; pd < patients.length; pd++) ptDashMap[patients[pd].Patient_ID] = patients[pd];
+    for (var cd = 0; cd < charges.length; cd++) chDashMap[charges[cd].Charge_ID] = charges[cd];
     for (var pk = 0; pk < packages.length; pk++) {
       var pkRow = packages[pk];
       if (!pkgsByPt[pkRow.Patient_ID]) pkgsByPt[pkRow.Patient_ID] = [];
@@ -62,6 +64,11 @@ var ReportsService = (function () {
     for (var t = 0; t < payments.length; t++) {
       var tx = payments[t];
       if (tx.Correction_Status === 'Voided') continue;
+      if (!ptDashMap[tx.Patient_ID]) continue;
+      if (tx.Related_Charge_ID && chDashMap[tx.Related_Charge_ID]) {
+        var rCh = chDashMap[tx.Related_Charge_ID];
+        if (rCh.Charge_Status === 'Cancelled' && Validation.toPaise(rCh.Amount_Paid) === 0) continue;
+      }
       var amtP = Validation.toPaise(tx.Amount);
       var txDate = String(tx.Transaction_Date || '');
       var txMon = txDate.slice(0, 7);
@@ -139,18 +146,18 @@ var ReportsService = (function () {
       absentToday: board.summary.absent,
       pendingAttendance: board.summary.pending,
       walkInsToday: board.summary.walkIns,
-      todayPaymentCollection: Validation.fromPaise(directCollectedPaise + advanceCollectedPaise),
+      todayPaymentCollection: Validation.fromPaise(Math.max(0, directCollectedPaise + advanceCollectedPaise - refundsPaise)),
       todayDirectPayments: Validation.fromPaise(directCollectedPaise),
       todayAdvanceDeposits: Validation.fromPaise(advanceCollectedPaise),
       todayRefunds: Validation.fromPaise(refundsPaise),
-      monthCollection: Validation.fromPaise(monthCollectedPaise),
+      monthCollection: Validation.fromPaise(Math.max(0, monthCollectedPaise - monthRefundsPaise)),
       monthDirectPayments: Validation.fromPaise(monthDirectPaise),
       monthAdvanceDeposits: Validation.fromPaise(monthAdvancePaise),
       monthRefunds: Validation.fromPaise(monthRefundsPaise),
       monthNetCollection: Validation.fromPaise(monthCollectedPaise - monthRefundsPaise),
       monthBilledBudget: Validation.fromPaise(monthBilledBudgetPaise),
       monthUnpaidPending: Validation.fromPaise(monthUnpaidPendingPaise),
-      allTimeCollection: Validation.fromPaise(allTimeCollectedPaise),
+      allTimeCollection: Validation.fromPaise(Math.max(0, allTimeCollectedPaise - allTimeRefundsPaise)),
       allTimeDirectPayments: Validation.fromPaise(allTimeDirectPaise),
       allTimeAdvanceDeposits: Validation.fromPaise(allTimeAdvancePaise),
       allTimeRefunds: Validation.fromPaise(allTimeRefundsPaise),
@@ -364,10 +371,32 @@ var ReportsService = (function () {
     var existingPatientsInPeriod = {};
     var attendanceLog = [];
 
+    var chargesMonMap = {}, chargeByAttMon = {}, payByChargeMon = {};
+    for (var cmM = 0; cmM < charges.length; cmM++) {
+      chargesMonMap[charges[cmM].Charge_ID] = charges[cmM];
+      if (charges[cmM].Related_Attendance_ID && charges[cmM].Charge_Status !== 'Cancelled') {
+        chargeByAttMon[charges[cmM].Related_Attendance_ID] = charges[cmM];
+      }
+    }
+    for (var pcM = 0; pcM < payments.length; pcM++) {
+      var pRowM = payments[pcM];
+      if (pRowM.Correction_Status !== 'Voided' && pRowM.Related_Charge_ID && pRowM.Transaction_Type === 'Payment') {
+        payByChargeMon[pRowM.Related_Charge_ID] = pRowM;
+      }
+    }
+
     for (var a = 0; a < attendance.length; a++) {
       var att = attendance[a];
       if (att.Visit_Date < range.startDate || att.Visit_Date > range.endDate) continue;
       var ptObj = ptMap[att.Patient_ID] || {};
+      var mAttCh = chargeByAttMon[att.Attendance_ID] || null;
+      var mPayBadge = 'Clear';
+      if (att.Attendance_Status === 'Absent') mPayBadge = 'Absent (No fee)';
+      else if (att.Attendance_Status === 'Pending') mPayBadge = 'Pending';
+      else if (mAttCh) {
+        var mPayObj = payByChargeMon[mAttCh.Charge_ID];
+        mPayBadge = mAttCh.Charge_Status + (mPayObj && mPayObj.Payment_Mode ? ' (' + mPayObj.Payment_Mode + ')' : '');
+      }
       attendanceLog.push({
         Attendance_ID: att.Attendance_ID,
         Patient_ID: att.Patient_ID,
@@ -378,6 +407,7 @@ var ReportsService = (function () {
         Attendance_Status: att.Attendance_Status,
         Visit_Type: att.Visit_Type || (ptObj.First_Visit_Date && att.Visit_Date > ptObj.First_Visit_Date ? 'Existing' : 'New'),
         Session_Number: att.Session_Number || '',
+        Payment_Badge: mPayBadge,
         Session_Notes: att.Session_Notes || ''
       });
       if (att.Attendance_Status === 'Present') {
@@ -420,6 +450,11 @@ var ReportsService = (function () {
     for (var p = 0; p < payments.length; p++) {
       var tx = payments[p];
       if (tx.Correction_Status === 'Voided') continue;
+      if (!ptMap[tx.Patient_ID]) continue;
+      if (tx.Related_Charge_ID && chargesMonMap[tx.Related_Charge_ID]) {
+        var rCm = chargesMonMap[tx.Related_Charge_ID];
+        if (rCm.Charge_Status === 'Cancelled' && Validation.toPaise(rCm.Amount_Paid) === 0) continue;
+      }
       if (tx.Transaction_Date < range.startDate || tx.Transaction_Date > range.endDate) continue;
       var amtP = Validation.toPaise(tx.Amount);
       var ptPay = ptMap[tx.Patient_ID] || {};
@@ -501,8 +536,53 @@ var ReportsService = (function () {
       }
     }
 
+    var dailyMapMon = {};
+    function ensureDayRow_(dStr) {
+      if (!dailyMapMon[dStr]) {
+        dailyMapMon[dStr] = { date: dStr, presentCount: 0, absentCount: 0, cashP: 0, upiP: 0, otherP: 0, refP: 0, paidP: 0, dueP: 0 };
+      }
+      return dailyMapMon[dStr];
+    }
+    for (var dlA = 0; dlA < attendanceLog.length; dlA++) {
+      var dRec = ensureDayRow_(attendanceLog[dlA].Visit_Date);
+      if (attendanceLog[dlA].Attendance_Status === 'Present') dRec.presentCount++;
+      else if (attendanceLog[dlA].Attendance_Status === 'Absent') dRec.absentCount++;
+    }
+    for (var dlT = 0; dlT < periodTransactions.length; dlT++) {
+      var txD = ensureDayRow_(periodTransactions[dlT].Transaction_Date);
+      var amtDp = Validation.toPaise(periodTransactions[dlT].Amount);
+      if (periodTransactions[dlT].Transaction_Type === 'Refund') {
+        txD.refP += amtDp;
+      } else if (periodTransactions[dlT].Transaction_Type === 'Payment' || periodTransactions[dlT].Transaction_Type === 'Advance Deposit') {
+        txD.paidP += amtDp;
+        if (periodTransactions[dlT].Payment_Mode === 'Cash') txD.cashP += amtDp;
+        else if (periodTransactions[dlT].Payment_Mode === 'UPI') txD.upiP += amtDp;
+        else txD.otherP += amtDp;
+      }
+    }
+    for (var dlC = 0; dlC < periodDuesCharges.length; dlC++) {
+      ensureDayRow_(periodDuesCharges[dlC].Charge_Date).dueP += Validation.toPaise(periodDuesCharges[dlC].Remaining_Due);
+    }
+    var dailyBreakdown = Object.keys(dailyMapMon).sort().reverse().map(function (dk) {
+      var dr = dailyMapMon[dk];
+      var netPaidP = Math.max(0, dr.paidP - dr.refP);
+      return {
+        date: dr.date,
+        presentCount: dr.presentCount,
+        absentCount: dr.absentCount,
+        cashPaid: Validation.fromPaise(dr.cashP),
+        upiPaid: Validation.fromPaise(dr.upiP),
+        otherPaid: Validation.fromPaise(dr.otherP),
+        refunds: Validation.fromPaise(dr.refP),
+        totalPaid: Validation.fromPaise(netPaidP),
+        dueAmount: Validation.fromPaise(dr.dueP),
+        totalEarnedWithDue: Validation.fromPaise(netPaidP + dr.dueP)
+      };
+    });
+
     return {
       range: range,
+      dailyBreakdown: dailyBreakdown,
       attendance: {
         totalVisits: totalPresent,
         uniquePatients: Object.keys(uniquePresentPatients).length,

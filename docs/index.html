@@ -2682,7 +2682,7 @@ var UI = (function () {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 15000);
   }
 
   function downloadTextFile(filename, content, mimeType) {
@@ -2805,12 +2805,16 @@ var Store = (function () {
     if (!Array.isArray(_snap.homeVisit.patients)) _snap.homeVisit.patients = [];
     if (!Array.isArray(_snap.homeVisit.logs)) _snap.homeVisit.logs = [];
     if (!Array.isArray(_snap.homeVisit.payments)) _snap.homeVisit.payments = [];
-    var ptMap = {};
+    var ptMap = {}, chMap = {};
     for (var i = 0; i < _snap.patients.length; i++) {
       ptMap[_snap.patients[i].Patient_ID] = _snap.patients[i];
     }
+    for (var ic = 0; ic < _snap.charges.length; ic++) {
+      if (_snap.charges[ic].Charge_ID) chMap[_snap.charges[ic].Charge_ID] = _snap.charges[ic];
+    }
     _byPt = {
       ptMap: ptMap,
+      chMap: chMap,
       charges: indexByPatient(_snap.charges),
       payments: indexByPatient(_snap.payments),
       allocations: indexByPatient(_snap.allocations),
@@ -4059,6 +4063,16 @@ var Store = (function () {
     return { referenceDate: refDate, tomorrowDate: tomorrow, today: today, tomorrow: tomorrowL, upcoming: upcoming, overdue: overdue, missed: missed, noRecentVisits: noRecent };
   }
 
+  function isValidActivePaymentTx(tx) {
+    if (!tx || tx.Correction_Status === 'Voided') return false;
+    if (_byPt && _byPt.ptMap && !_byPt.ptMap[tx.Patient_ID]) return false;
+    if (tx.Related_Charge_ID && _byPt && _byPt.chMap && _byPt.chMap[tx.Related_Charge_ID]) {
+      var relC = _byPt.chMap[tx.Related_Charge_ID];
+      if (relC.Charge_Status === 'Cancelled' && toPaise(relC.Amount_Paid) === 0) return false;
+    }
+    return true;
+  }
+
   function computeEarningBreakdown(payments, charges, matchDateFn) {
     var directP = 0, advP = 0, refP = 0, adjP = 0, txCount = 0;
     var modeP = {}, modeCnt = {};
@@ -4068,7 +4082,7 @@ var Store = (function () {
     }
     for (var i = 0; i < payments.length; i++) {
       var tx = payments[i];
-      if (tx.Correction_Status === 'Voided' || !matchDateFn(tx.Transaction_Date)) continue;
+      if (!matchDateFn(tx.Transaction_Date) || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var mode = PAYMENT_MODES.indexOf(tx.Payment_Mode) !== -1 ? tx.Payment_Mode : 'Other';
       if (tx.Transaction_Type === 'Payment') {
@@ -4098,7 +4112,8 @@ var Store = (function () {
     }
     var totalEarningP = directP + advP;
     return {
-      totalEarning: fromPaise(totalEarningP),
+      totalEarning: fromPaise(Math.max(0, totalEarningP - refP)),
+      grossEarning: fromPaise(totalEarningP),
       directPayments: fromPaise(directP),
       advanceDeposits: fromPaise(advP),
       refunds: fromPaise(refP),
@@ -4212,7 +4227,7 @@ var Store = (function () {
     var aColP = 0, aDirP = 0, aAdvP = 0, aRefP = 0, aModeP = {};
     for (var t = 0; t < _snap.payments.length; t++) {
       var tx = _snap.payments[t];
-      if (tx.Correction_Status === 'Voided') continue;
+      if (!isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var txD = String(tx.Transaction_Date || '');
       var txM = txD.slice(0, 7);
@@ -4269,13 +4284,13 @@ var Store = (function () {
       newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
       totalScheduledToday: board.summary.totalScheduled, presentToday: board.summary.present,
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
-      todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
+      todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
-      monthCollection: fromPaise(mColP), monthDirectPayments: fromPaise(mDirP),
+      monthCollection: fromPaise(Math.max(0, mColP - mRefP)), monthDirectPayments: fromPaise(mDirP),
       monthAdvanceDeposits: fromPaise(mAdvP), monthRefunds: fromPaise(mRefP),
       monthNetCollection: fromPaise(mColP - mRefP), monthBilledBudget: fromPaise(mBilledP),
       monthUnpaidPending: fromPaise(mPendingP),
-      allTimeCollection: fromPaise(aColP), allTimeDirectPayments: fromPaise(aDirP),
+      allTimeCollection: fromPaise(Math.max(0, aColP - aRefP)), allTimeDirectPayments: fromPaise(aDirP),
       allTimeAdvanceDeposits: fromPaise(aAdvP), allTimeRefunds: fromPaise(aRefP),
       allTimeNetCollection: fromPaise(aColP - aRefP), allTimeBilledBudget: fromPaise(aBilledP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
@@ -4335,7 +4350,7 @@ var Store = (function () {
     }
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Date !== date || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var ptT = _byPt.ptMap[tx.Patient_ID] || {};
       var modeKey = tx.Payment_Mode || 'Other';
@@ -4409,18 +4424,40 @@ var Store = (function () {
       else if (pt.Patient_Status === 'Active') active.push(pt);
     }
 
+    var chargeByAttMon = {}, payByChargeMon = {};
+    for (var caM = 0; caM < _snap.charges.length; caM++) {
+      var chM = _snap.charges[caM];
+      if (chM.Related_Attendance_ID && chM.Charge_Status !== 'Cancelled') {
+        chargeByAttMon[chM.Related_Attendance_ID] = chM;
+      }
+    }
+    for (var pcM = 0; pcM < _snap.payments.length; pcM++) {
+      var pRowM = _snap.payments[pcM];
+      if (isValidActivePaymentTx(pRowM) && pRowM.Related_Charge_ID && pRowM.Transaction_Type === 'Payment') {
+        payByChargeMon[pRowM.Related_Charge_ID] = pRowM;
+      }
+    }
+
     var totalPresent = 0, totalAbsent = 0, uniq = {}, newPts = {}, existPts = {}, attendanceLog = [];
     for (var a = 0; a < _snap.attendance.length; a++) {
       var att = _snap.attendance[a];
       if (att.Visit_Date < start || att.Visit_Date > end) continue;
       var ptObj = _byPt.ptMap[att.Patient_ID] || {};
+      var mAttCh = chargeByAttMon[att.Attendance_ID] || null;
+      var mPayBadge = 'Clear';
+      if (att.Attendance_Status === 'Absent') mPayBadge = 'Absent (No fee)';
+      else if (att.Attendance_Status === 'Pending') mPayBadge = 'Pending';
+      else if (mAttCh) {
+        var mPayObj = payByChargeMon[mAttCh.Charge_ID];
+        mPayBadge = mAttCh.Charge_Status + (mPayObj && mPayObj.Payment_Mode ? ' (' + mPayObj.Payment_Mode + ')' : '');
+      }
       attendanceLog.push({
         Attendance_ID: att.Attendance_ID, Patient_ID: att.Patient_ID,
         Patient_Name: ptObj.Patient_Name || att.Patient_ID, Phone_Number: ptObj.Phone_Number || '',
         Visit_Date: att.Visit_Date, Arrival_Time: att.Arrival_Time || (String(att.Created_At || '').split(' ')[1] || ''),
         Attendance_Status: att.Attendance_Status,
         Visit_Type: att.Visit_Type || (ptObj.First_Visit_Date && att.Visit_Date > ptObj.First_Visit_Date ? 'Existing' : 'New'),
-        Session_Number: att.Session_Number || '', Session_Notes: att.Session_Notes || ''
+        Session_Number: att.Session_Number || '', Payment_Badge: mPayBadge, Session_Notes: att.Session_Notes || ''
       });
       if (att.Attendance_Status === 'Present') {
         totalPresent++; uniq[att.Patient_ID] = true;
@@ -4437,7 +4474,7 @@ var Store = (function () {
     var directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {}, periodTx = [];
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date < start || tx.Transaction_Date > end) continue;
+      if (tx.Transaction_Date < start || tx.Transaction_Date > end || !isValidActivePaymentTx(tx)) continue;
       var amtP = toPaise(tx.Amount);
       var ptPay = _byPt.ptMap[tx.Patient_ID] || {};
       var txM = tx.Payment_Mode || 'Other';
@@ -4498,8 +4535,47 @@ var Store = (function () {
       modeCountsM[PAYMENT_MODES[mm]] = modeCnt[PAYMENT_MODES[mm]] || 0;
     }
 
+    var dailyMapMon = {};
+    function ensureDayRow(dStr) {
+      if (!dailyMapMon[dStr]) {
+        dailyMapMon[dStr] = { date: dStr, presentCount: 0, absentCount: 0, cashP: 0, upiP: 0, otherP: 0, refP: 0, paidP: 0, dueP: 0 };
+      }
+      return dailyMapMon[dStr];
+    }
+    for (var dlA = 0; dlA < attendanceLog.length; dlA++) {
+      var dRec = ensureDayRow(attendanceLog[dlA].Visit_Date);
+      if (attendanceLog[dlA].Attendance_Status === 'Present') dRec.presentCount++;
+      else if (attendanceLog[dlA].Attendance_Status === 'Absent') dRec.absentCount++;
+    }
+    for (var dlT = 0; dlT < periodTx.length; dlT++) {
+      var txD = ensureDayRow(periodTx[dlT].Transaction_Date);
+      var amtDp = toPaise(periodTx[dlT].Amount);
+      if (periodTx[dlT].Transaction_Type === 'Refund') {
+        txD.refP += amtDp;
+      } else if (periodTx[dlT].Transaction_Type === 'Payment' || periodTx[dlT].Transaction_Type === 'Advance Deposit') {
+        txD.paidP += amtDp;
+        if (periodTx[dlT].Payment_Mode === 'Cash') txD.cashP += amtDp;
+        else if (periodTx[dlT].Payment_Mode === 'UPI') txD.upiP += amtDp;
+        else txD.otherP += amtDp;
+      }
+    }
+    for (var dlC = 0; dlC < periodDuesCharges.length; dlC++) {
+      ensureDayRow(periodDuesCharges[dlC].Charge_Date).dueP += toPaise(periodDuesCharges[dlC].Remaining_Due);
+    }
+    var dailyBreakdown = Object.keys(dailyMapMon).sort().reverse().map(function (dk) {
+      var dr = dailyMapMon[dk];
+      var netPaidP = Math.max(0, dr.paidP - dr.refP);
+      return {
+        date: dr.date, presentCount: dr.presentCount, absentCount: dr.absentCount,
+        cashPaid: fromPaise(dr.cashP), upiPaid: fromPaise(dr.upiP), otherPaid: fromPaise(dr.otherP),
+        refunds: fromPaise(dr.refP), totalPaid: fromPaise(netPaidP), dueAmount: fromPaise(dr.dueP),
+        totalEarnedWithDue: fromPaise(netPaidP + dr.dueP)
+      };
+    });
+
     return {
       range: { startDate: start, endDate: end, label: label },
+      dailyBreakdown: dailyBreakdown,
       attendance: {
         totalVisits: totalPresent, uniquePatients: Object.keys(uniq).length,
         newPatients: Object.keys(newPts).length, existingPatients: Object.keys(existPts).length,
@@ -4578,7 +4654,7 @@ var Store = (function () {
     var totalCollectedP = 0, cashP = 0, upiP = 0, cardP = 0, otherP = 0;
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Transaction_Date !== date || !isValidActivePaymentTx(tx)) continue;
       if (tx.Transaction_Type !== 'Payment' && tx.Transaction_Type !== 'Advance Deposit') continue;
       var amtP = toPaise(tx.Amount);
       totalCollectedP += amtP;
@@ -6118,8 +6194,48 @@ var PDFReport = (function () {
       }), { rowH: 16 });
     }
 
-    // PAGE 2+: Full Scrollable Details (Patient Names, Attendance & Transactions with Time)
+    // PAGE 2+: Full Scrollable Details (Day-by-Day + Patient Names, Attendance & Transactions with Time)
     doc.newPage();
+    var dailyRows = model.dailyBreakdown || [];
+    if (dailyRows.length > 0) {
+      doc.sectionTitle('Day-by-Day Collection, Present Count & Dues Breakdown', 'Per-day summary showing Present patients, Cash, UPI, Total Paid & Accrued Dues');
+      var totPres = 0, totCash = 0, totUpi = 0, totPaid = 0, totDue = 0;
+      var dRowsFmt = dailyRows.map(function (dr) {
+        totPres += Number(dr.presentCount || 0);
+        totCash += Number(dr.cashPaid || 0);
+        totUpi += Number(dr.upiPaid || 0);
+        totPaid += Number(dr.totalPaid || 0);
+        totDue += Number(dr.dueAmount || 0);
+        return {
+          date: ddmmyyyy(dr.date),
+          present: String(dr.presentCount || 0) + (dr.absentCount ? ' (' + dr.absentCount + ' Abs)' : ''),
+          cash: rsMoney(dr.cashPaid || 0),
+          upi: rsMoney(dr.upiPaid || 0),
+          paid: rsMoney(dr.totalPaid || 0),
+          due: rsMoney(dr.dueAmount || 0),
+          combined: rsMoney(Number(dr.totalPaid || 0) + Number(dr.dueAmount || 0))
+        };
+      });
+      dRowsFmt.push({
+        _isTotal: true,
+        date: 'TOTAL',
+        present: String(totPres) + ' Visits',
+        cash: rsMoney(totCash),
+        upi: rsMoney(totUpi),
+        paid: rsMoney(totPaid),
+        due: rsMoney(totDue),
+        combined: rsMoney(totPaid + totDue)
+      });
+      doc.drawTable([
+        { label: 'Date', key: 'date', w: 66, bold: true },
+        { label: 'Present', key: 'present', w: 68 },
+        { label: 'Cash Paid', key: 'cash', w: 72, align: 'right' },
+        { label: 'UPI Paid', key: 'upi', w: 72, align: 'right' },
+        { label: 'Total Paid', key: 'paid', w: 80, align: 'right', bold: true, colorFn: function () { return [0.086, 0.525, 0.357]; } },
+        { label: 'Due', key: 'due', w: 74, align: 'right', bold: true, colorFn: function () { return [0.80, 0.16, 0.16]; } },
+        { label: 'Paid + Due', key: 'combined', w: CW - 432, align: 'right', bold: true }
+      ], dRowsFmt, { rowH: 17 });
+    }
     doc.sectionTitle('Detailed Patient Visits & Attendance Log (With Time)', 'Complete patient list with arrival time, visit type, attendance and payment status');
     var visits = model.visits || [];
     doc.drawTable([
@@ -8058,6 +8174,19 @@ var App = (function () {
         }).join('') +
         '</div>';
 
+    var monthDailyRows = Store.hasSnapshot()
+      ? ((Store.getMonthlyReport({ yearMonth: d.monthKey || String(d.date || '').slice(0, 7) }) || {}).dailyBreakdown || [])
+      : [];
+    var dashDailyStripHtml = monthDailyRows.length > 0
+      ? '<div class="card" style="margin-bottom:18px;">' +
+          '<div class="card-header"><div><h3 class="card-title">Day-by-Day Paid &amp; Due Summary (' + UI.esc(monLbl) + ')</h3>' +
+            '<div class="help-text">Tap any date to inspect Present patients, Cash, UPI &amp; Due for that day</div></div>' +
+            '<button class="btn btn-teal btn-sm" onclick="App.switchReportsTab(\'monthly\'); App.navigate(\'reports\');">Full Monthly Report →</button>' +
+          '</div>' +
+          '<div class="card-body" style="padding:0;">' + renderDailyBreakdownTableHtml(monthDailyRows) + '</div>' +
+        '</div>'
+      : '';
+
     document.getElementById('mainContent').innerHTML =
       '<div class="toolbar">' +
         '<div class="toolbar-group">' +
@@ -8111,6 +8240,7 @@ var App = (function () {
           '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
         '</div>' +
       '</div>' +
+      dashDailyStripHtml +
       '<div class="card">' +
         '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
           '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
@@ -10408,6 +10538,8 @@ var App = (function () {
             '<div class="stat-mini ' + (ms.pendingInRange > 0 ? 'status-box-due' : '') + '"><div class="lbl">Unpaid in Month</div><div class="val mono">' + UI.money(ms.pendingInRange) + '</div></div>' +
           '</div>' +
           renderModeBreakdownGrid(ms) +
+          (Store.hasSnapshot() ? '<div style="margin-top:14px;"><div style="font-weight:700;font-size:13px;color:var(--navy);margin-bottom:6px;">Day-by-Day Paid &amp; Accrued Due (' + UI.esc(UI.month(ms.month)) + ')</div>' +
+            renderDailyBreakdownTableHtml(((Store.getMonthlyReport({ yearMonth: ms.month }) || {}).dailyBreakdown || [])) + '</div>' : '') +
         '</div>' +
       '</div>' +
 
@@ -10621,16 +10753,22 @@ var App = (function () {
   function downloadFilteredPaymentsPdf(scope) {
     var bundle = getPaymentsExportBundle(scope || 'filter');
     if (!bundle) { toast('Load Payments data first.', 'warning'); return; }
-    var ov = bundle.ov || {};
-    var sum = bundle.sum || {};
-    var start = sum.startDate || (sum.month ? sum.month + '-01' : state.today);
-    var end = sum.endDate || state.today;
+    var ov = (Store.hasSnapshot() ? Store.getPaymentsAndDuesOverview(getPayFiltersPayload()) : null) || state.lastPaymentsViewData || {};
+    var sum = bundle.summary || {};
+    var mb = sum.modeBreakdown || {};
+    var ymKey = sum.month || state.currentMonth || String(state.today || '').slice(0, 7);
+    var ymParts = String(ymKey).split('-').map(Number);
+    var ymLastDay = (ymParts.length === 2 && ymParts[0] && ymParts[1])
+      ? String(new Date(Date.UTC(ymParts[0], ymParts[1], 0, 12, 0, 0)).getUTCDate()).padStart(2, '0')
+      : '28';
+    var start = (scope === 'month') ? (ymKey + '-01') : (sum.startDate || state.today);
+    var end = (scope === 'month') ? (ymKey + '-' + ymLastDay) : (sum.endDate || state.today);
     var repData = Store.hasSnapshot() ? Store.getMonthlyReport({ startDate: start, endDate: end }) : null;
     var modesList = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
       return {
         mode: m,
         txCount: (sum.modeCounts && sum.modeCounts[m]) || 0,
-        amount: (sum.modes && sum.modes[m]) || 0
+        amount: mb[m] || 0
       };
     });
     var pdfModel = {
@@ -10642,20 +10780,21 @@ var App = (function () {
       totalCollected: sum.totalEarning || 0,
       totalModeTx: sum.txCount || 0,
       modes: modesList,
+      dailyBreakdown: (repData && repData.dailyBreakdown) || [],
       kpis: [
         { label: 'TOTAL COLLECTED IN PERIOD', value: 'Rs. ' + Number(sum.totalEarning || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(sum.directPayments || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(sum.advanceDeposits || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
         { label: 'NET AFTER REFUNDS', value: 'Rs. ' + Number(sum.netEarning || 0).toLocaleString('en-IN'), sub: 'Transactions: ' + (sum.txCount || 0) + ' | Refunds: Rs. ' + Number(sum.refunds || 0).toLocaleString('en-IN'), accent: [0.086, 0.525, 0.357] },
-        { label: 'CHARGES & RECEIVABLES', value: 'Rs. ' + Number(sum.totalBilled || 0).toLocaleString('en-IN'), sub: 'Unpaid in Period: Rs. ' + Number(sum.pendingInRange || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
-        { label: 'CLINIC TOTAL DUES', value: 'Rs. ' + Number((ov.totals && ov.totals.totalOutstandingDues) || 0).toLocaleString('en-IN'), sub: ((ov.totals && ov.totals.patientsWithDuesCount) || 0) + ' patient(s) with dues', accent: [0.839, 0.294, 0.294] }
+        { label: 'CHARGES & RECEIVABLES', value: 'Rs. ' + Number(sum.totalBilled || 0).toLocaleString('en-IN'), sub: 'Accrued Due in Period: Rs. ' + Number(sum.pendingInRange || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
+        { label: 'CLINIC TOTAL ACCRUED DUES', value: 'Rs. ' + Number((ov.totals && ov.totals.totalOutstandingDues) || 0).toLocaleString('en-IN'), sub: ((ov.totals && ov.totals.patientsWithDuesCount) || 0) + ' patient(s) with dues', accent: [0.839, 0.294, 0.294] }
       ],
       highlights: [
         { label: 'Period Range', value: UI.date(start) + ' to ' + UI.date(end) },
-        { label: 'Total Money Collected (Direct + Advance)', value: 'Rs. ' + Number(sum.totalEarning || 0).toLocaleString('en-IN') },
+        { label: 'Total Money Collected (Net Cash/UPI)', value: 'Rs. ' + Number(sum.totalEarning || 0).toLocaleString('en-IN') },
         { label: 'Refunds Issued', value: 'Rs. ' + Number(sum.refunds || 0).toLocaleString('en-IN') },
         { label: 'Visits in Period', value: repData ? String(repData.attendance.totalVisits) + ' Present / ' + repData.attendance.totalAbsences + ' Absent' : String(sum.txCount || 0) + ' transactions' }
       ],
-      duesRows: (ov.duesList || []).slice(0, 15).map(function (d) {
-        return { Patient_ID: d.patientId, Patient_Name: d.patientName, Phone_Number: d.phoneNumber || '', Net_Amount: d.outstandingDues, Remaining_Due: d.outstandingDues, Description: 'Patient Total Outstanding Due', Charge_Date: end };
+      duesRows: (ov.duesList || []).slice(0, 20).map(function (d) {
+        return { Patient_ID: d.patientId, Patient_Name: d.patientName, Phone_Number: d.phoneNumber || '', Net_Amount: d.outstandingDues, Remaining_Due: d.outstandingDues, Description: 'Accrued Patient Due', Charge_Date: d.oldestDueDate || end };
       }),
       visits: repData ? (repData.attendanceLog || []) : [],
       transactions: (bundle.txs && bundle.txs.length) ? bundle.txs : (repData ? (repData.transactions || []) : [])
@@ -11483,12 +11622,50 @@ var App = (function () {
     });
   }
 
+  function renderDailyBreakdownTableHtml(dailyRows) {
+    if (!dailyRows || dailyRows.length === 0) {
+      return '<div class="empty-state" style="padding:18px;">No daily records in this period yet.</div>';
+    }
+    var tPres = 0, tCash = 0, tUpi = 0, tPaid = 0, tDue = 0;
+    var rowsHtml = dailyRows.map(function (dr) {
+      tPres += Number(dr.presentCount || 0);
+      tCash += Number(dr.cashPaid || 0);
+      tUpi += Number(dr.upiPaid || 0);
+      tPaid += Number(dr.totalPaid || 0);
+      tDue += Number(dr.dueAmount || 0);
+      return '<tr style="cursor:pointer;" title="Tap to view Daily Report for ' + UI.esc(UI.date(dr.date)) + '" onclick="App.setReportDate(\'' + UI.esc(dr.date) + '\'); App.switchReportsTab(\'daily\'); App.navigate(\'reports\');">' +
+        '<td class="mono" style="font-weight:700;color:var(--navy);white-space:nowrap;">' + UI.esc(UI.date(dr.date)) + ' →</td>' +
+        '<td class="mono">' + (dr.presentCount || 0) + (dr.absentCount ? ' <span class="help-text">(' + dr.absentCount + ' Abs)</span>' : '') + '</td>' +
+        '<td class="mono">' + UI.money(dr.cashPaid || 0) + '</td>' +
+        '<td class="mono">' + UI.money(dr.upiPaid || 0) + '</td>' +
+        '<td class="mono" style="font-weight:700;color:var(--success);">' + UI.money(dr.totalPaid || 0) + '</td>' +
+        '<td class="mono" style="font-weight:700;color:' + ((dr.dueAmount || 0) > 0 ? 'var(--danger)' : 'var(--text-muted)') + ';">' + UI.money(dr.dueAmount || 0) + '</td>' +
+        '<td class="mono" style="font-weight:700;color:var(--navy);">' + UI.money(Number(dr.totalPaid || 0) + Number(dr.dueAmount || 0)) + '</td>' +
+      '</tr>';
+    }).join('');
+    return '<div class="table-wrap"><table><thead><tr>' +
+      '<th>Date</th><th>Present Pts</th><th>Cash</th><th>UPI</th><th>Paid Total</th><th>Due (Unpaid)</th><th>Paid + Due</th>' +
+      '</tr></thead><tbody>' + rowsHtml +
+      '<tr style="background:#EEF6F6;font-weight:800;">' +
+        '<td>TOTAL (' + dailyRows.length + 'd)</td>' +
+        '<td class="mono">' + tPres + ' Visits</td>' +
+        '<td class="mono">' + UI.money(tCash) + '</td>' +
+        '<td class="mono">' + UI.money(tUpi) + '</td>' +
+        '<td class="mono" style="color:var(--success);">' + UI.money(tPaid) + '</td>' +
+        '<td class="mono" style="color:var(--danger);">' + UI.money(tDue) + '</td>' +
+        '<td class="mono" style="color:var(--navy);">' + UI.money(tPaid + tDue) + '</td>' +
+      '</tr></tbody></table></div>';
+  }
+
   function renderMonthlyReport(m) {
     updateChrome('reports', 'Clinic Reports');
     var a = m.attendance, f = m.financials, t = m.treatmentStatus;
     var singleDayVal = (m.range && m.range.startDate === m.range.endDate) ? m.range.startDate : '';
     var visitsLog = m.attendanceLog || [];
     var txLog = m.transactions || [];
+    var dailyRows = m.dailyBreakdown || [];
+    var periodDuesList = m.duesCharges || [];
+    var netCollected = Math.max(0, Number(f.moneyCollected || 0) - Number(f.refunds || 0));
 
     document.getElementById('mainContent').innerHTML =
       renderReportsHeader() +
@@ -11510,14 +11687,18 @@ var App = (function () {
         '</div>' +
       '</div>' +
 
-      '<div class="alert alert-info"><div>Showing report for <strong>' + UI.esc(UI.date(m.range.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(m.range.endDate)) + '</strong>. Page 1 of the PDF shows this essential collection &amp; clinic summary; scrolling down shows all patient names, visits &amp; transactions with exact time.</div></div>' +
+      '<div class="alert alert-info"><div>Showing unified report for <strong>' + UI.esc(UI.date(m.range.startDate)) + '</strong> to <strong>' + UI.esc(UI.date(m.range.endDate)) + '</strong>. Paid amounts, Accrued Dues, Day-by-Day totals, Present visits, and PDF download all match from the same records.</div></div>' +
 
       '<div class="kpi-grid">' +
-        '<div class="kpi-card"><div class="kpi-label">Total Visits / Unique Patients</div><div class="kpi-value">' + a.totalVisits + ' / ' + a.uniquePatients + '</div><div class="kpi-sub">Absences: ' + a.totalAbsences + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">New / Existing Patients</div><div class="kpi-value">' + a.newPatients + ' / ' + a.existingPatients + '</div><div class="kpi-sub">Completed: ' + t.completedTreatmentCount + ' • Active: ' + t.activePatientsCount + '</div></div>' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Money Collected</div><div class="kpi-value">' + UI.money(f.moneyCollected) + '</div><div class="kpi-sub">Direct: ' + UI.money(f.directPaymentsCollected) + ' • Adv Deposits: ' + UI.money(f.advanceDeposits) + '</div></div>' +
-        '<div class="kpi-card accent-warning"><div class="kpi-label">Charges Generated</div><div class="kpi-value">' + UI.money(f.chargesGenerated) + '</div><div class="kpi-sub">Period Dues: ' + UI.money(f.outstandingReceivablesInPeriod) + ' • Clinic Dues: ' + UI.money(f.totalClinicOutstandingDues) + '</div></div>' +
+        '<div class="kpi-card"><div class="kpi-label">Present Visits / Patients</div><div class="kpi-value">' + a.totalVisits + ' / ' + a.uniquePatients + '</div><div class="kpi-sub">New: ' + a.newPatients + ' • Existing: ' + a.existingPatients + ' • Abs: ' + a.totalAbsences + '</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Paid Received (Net)</div><div class="kpi-value">' + UI.money(netCollected) + '</div><div class="kpi-sub">Cash: ' + UI.money(f.cashCollection) + ' • UPI: ' + UI.money(f.upiCollection) + (f.refunds > 0 ? ' • Ref: ' + UI.money(f.refunds) : '') + '</div></div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal()" title="Tap to view patients with accrued pending dues"><div class="kpi-label"><span>Pending Accrued Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">View All →</span></div><div class="kpi-value">' + UI.money(f.outstandingReceivablesInPeriod) + '</div><div class="kpi-sub">All-Time Clinic Dues: ' + UI.money(f.totalClinicOutstandingDues) + '</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Total (Paid + Accrued Due)</div><div class="kpi-value">' + UI.money(netCollected + Number(f.outstandingReceivablesInPeriod || 0)) + '</div><div class="kpi-sub">Billed Budget: ' + UI.money(f.chargesGenerated) + '</div></div>' +
       '</div>' +
+
+      '<div class="card" style="margin-bottom:16px;"><div class="card-header"><h3 class="card-title">Day-by-Day Paid, Due &amp; Present Patients (' + dailyRows.length + ' day' + (dailyRows.length === 1 ? '' : 's') + ')</h3><span class="help-text">Tap any date row to view that day\'s detailed list</span></div><div class="card-body" style="padding:0;">' +
+        renderDailyBreakdownTableHtml(dailyRows) +
+      '</div></div>' +
 
 
       '<div class="grid-2">' +
@@ -11545,7 +11726,21 @@ var App = (function () {
         '</div></div>' +
       '</div>' +
 
-      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Transactions in Period (' + txLog.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Accrued Unpaid &amp; Pending Dues in Period (' + periodDuesList.length + ')</h3><button class="btn btn-teal btn-sm" onclick="App.openPendingDuesModal()">Open Full Dues Modal</button></div><div class="card-body" style="padding:0;">' +
+        (periodDuesList.length === 0 ? '<div class="empty-state">No unpaid dues in this period.</div>' :
+          '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Description</th><th>Total Fee</th><th>Paid</th><th style="text-align:right;">Accrued Due</th><th>Action</th></tr></thead><tbody>' +
+          periodDuesList.map(function (dc) {
+            return '<tr class="row-status-absent"><td class="mono">' + UI.esc(UI.date(dc.Charge_Date)) + '</td>' +
+              '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(dc.Patient_ID) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(dc.Patient_Name) + '</a> (' + UI.esc(dc.Patient_ID) + ')</td>' +
+              '<td>' + UI.esc(UI.dateText(dc.Description || dc.Charge_Type)) + '</td>' +
+              '<td class="mono">' + UI.money(dc.Net_Amount) + '</td>' +
+              '<td class="mono">' + UI.money(dc.Amount_Paid) + '</td>' +
+              '<td class="mono" style="text-align:right;font-weight:800;color:var(--danger);">' + UI.money(dc.Remaining_Due) + '</td>' +
+              '<td><button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(dc.Patient_ID) + '\', \'Payment\', \'' + UI.esc(dc.Charge_ID) + '\')">Collect / Pay</button></td></tr>';
+          }).join('') + '</tbody></table></div>') +
+      '</div></div>' +
+
+      '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Paid Transactions in Period (' + txLog.length + ')</h3></div><div class="card-body" style="padding:0;">' +
         (txLog.length === 0 ? '<div class="empty-state">No transactions in this period.</div>' :
           '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Txn ID</th><th>Patient</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
           txLog.map(function (tx) {
@@ -11555,9 +11750,9 @@ var App = (function () {
 
       '<div class="card" style="margin-top:16px;"><div class="card-header"><h3 class="card-title">Detailed Attendance &amp; Visits (' + visitsLog.length + ')</h3></div><div class="card-body" style="padding:0;">' +
         (visitsLog.length === 0 ? '<div class="empty-state">No visits in this period.</div>' :
-          '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Type</th><th>Session</th><th>Status</th><th>Notes</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Type</th><th>Session</th><th>Status</th><th>Payment</th><th>Notes</th></tr></thead><tbody>' +
           visitsLog.map(function (v) {
-            return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(v.Visit_Date)) + (v.Arrival_Time ? ' <span class="help-text">' + UI.esc(v.Arrival_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(v.Patient_Name) + '</strong> (' + UI.esc(v.Patient_ID) + ')</td><td>' + UI.statusBadge(v.Visit_Type) + '</td><td class="mono">' + (v.Session_Number ? '#' + UI.esc(v.Session_Number) : '—') + '</td><td>' + UI.statusBadge(v.Attendance_Status) + '</td><td class="help-text">' + UI.esc(UI.dateText(v.Session_Notes) || '—') + '</td></tr>';
+            return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(v.Visit_Date)) + (v.Arrival_Time ? ' <span class="help-text">' + UI.esc(v.Arrival_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(v.Patient_Name) + '</strong> (' + UI.esc(v.Patient_ID) + ')</td><td>' + UI.statusBadge(v.Visit_Type) + '</td><td class="mono">' + (v.Session_Number ? '#' + UI.esc(v.Session_Number) : '—') + '</td><td>' + UI.statusBadge(v.Attendance_Status) + '</td><td>' + UI.statusBadge(v.Payment_Badge || 'Clear') + '</td><td class="help-text">' + UI.esc(UI.dateText(v.Session_Notes) || '—') + '</td></tr>';
           }).join('') + '</tbody></table></div>') +
       '</div></div>';
 
@@ -11622,14 +11817,15 @@ var App = (function () {
       title: titleTxt,
       periodLabel: periodTxt,
       defaultDate: start,
-      totalCollected: f.moneyCollected || 0,
+      totalCollected: Math.max(0, Number(f.moneyCollected || 0) - Number(f.refunds || 0)),
       totalModeTx: totalModeTx,
       modes: modes,
+      dailyBreakdown: m.dailyBreakdown || [],
       kpis: [
-        { label: 'MONEY COLLECTED IN PERIOD', value: 'Rs. ' + Number(f.moneyCollected || 0).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDeposits || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
+        { label: 'PAID RECEIVED (NET)', value: 'Rs. ' + Number(Math.max(0, (f.moneyCollected || 0) - (f.refunds || 0))).toLocaleString('en-IN'), sub: 'Direct: Rs. ' + Number(f.directPaymentsCollected || 0).toLocaleString('en-IN') + ' | Adv: Rs. ' + Number(f.advanceDeposits || 0).toLocaleString('en-IN') + ' | Ref: Rs. ' + Number(f.refunds || 0).toLocaleString('en-IN'), accent: [0.086, 0.549, 0.537] },
         { label: 'VISITS & UNIQUE PATIENTS', value: (a.totalVisits || 0) + ' Visits (' + (a.uniquePatients || 0) + ' Pts)', sub: 'New: ' + (a.newPatients || 0) + ' | Existing: ' + (a.existingPatients || 0) + ' | Absent: ' + (a.totalAbsences || 0), accent: [0.086, 0.525, 0.357] },
-        { label: 'CHARGES & PERIOD DUES', value: 'Rs. ' + Number(f.chargesGenerated || 0).toLocaleString('en-IN'), sub: 'Period Dues: Rs. ' + Number(f.outstandingReceivablesInPeriod || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
-        { label: 'TOTAL CLINIC DUES & REFUNDS', value: 'Rs. ' + Number(f.totalClinicOutstandingDues || 0).toLocaleString('en-IN'), sub: 'Refunds: Rs. ' + Number(f.refunds || 0).toLocaleString('en-IN') + ' | Active Pts: ' + (t.activePatientsCount || 0), accent: [0.839, 0.294, 0.294] }
+        { label: 'ACCRUED DUES IN PERIOD', value: 'Rs. ' + Number(f.outstandingReceivablesInPeriod || 0).toLocaleString('en-IN'), sub: 'Charges Billed: Rs. ' + Number(f.chargesGenerated || 0).toLocaleString('en-IN'), accent: [0.851, 0.584, 0.153] },
+        { label: 'TOTAL CLINIC ACCRUED DUES', value: 'Rs. ' + Number(f.totalClinicOutstandingDues || 0).toLocaleString('en-IN'), sub: 'Active Pts: ' + (t.activePatientsCount || 0) + ' | Completed: ' + (t.completedTreatmentCount || 0), accent: [0.839, 0.294, 0.294] }
       ],
       highlights: [
         { label: 'Period Covered', value: periodTxt },
@@ -14053,7 +14249,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxisfhu4","builtAt":"2026-12-11T09:32:50.572Z","parentCommit":"2fcaf8c0259dc4271d25cb61d1509261071d01ac","parentShort":"2fcaf8c"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiub579","builtAt":"2026-12-11T10:25:26.805Z","parentCommit":"60930e4b44220c0b84edcdd71ad29c6e7fc2bbdf","parentShort":"60930e4"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
