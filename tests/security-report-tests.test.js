@@ -1511,4 +1511,12 @@ test('Retroactive 30-day Postpaid package from 08/12 absorbs prior unpaid per-se
   assert.equal(cDash.allTimeCollection, 5000);
   assert.equal(cDash.monthModesBreakdown.UPI, 5000);
   assert.equal(cDash.allTimeModesBreakdown.UPI, 5000);
+
+  // Verify pre-built WhatsApp due reminder text & link formatting
+  const msgTxt = compCtx.UI.dueReminderText('Payal Pandey', 'Vindhy Clinic', '2026-12-10', 200, 'Physiotherapy Session #1 (2026-12-10)');
+  assert.match(msgTxt, /Payal Pandey/);
+  assert.match(msgTxt, /10\/12\/2026/);
+  assert.match(msgTxt, /₹200/);
+  const waUrl = compCtx.UI.whatsappHref('8546087921', msgTxt);
+  assert.match(waUrl, /^https:\/\/wa\.me\/918546087921\?text=/);
 });

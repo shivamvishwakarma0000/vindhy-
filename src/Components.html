@@ -58,6 +58,19 @@ var UI = (function () {
     return 'https://wa.me/' + digits + (prefillText ? '?text=' + encodeURIComponent(prefillText) : '');
   }
 
+  function dueReminderText(patientName, clinicName, dueDateVal, amountVal, reasonVal) {
+    var ptNm = String(patientName || 'Patient').trim();
+    var clNm = String(clinicName || 'Vindhy Physiotherapy Clinic').trim();
+    var dtStr = dueDateVal ? date(dueDateVal) : '';
+    var amtNum = Number(amountVal || 0);
+    var amtStr = '₹' + amtNum.toLocaleString('en-IN', { minimumFractionDigits: amtNum % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+    var note = reasonVal ? dateText(String(reasonVal).trim()) : '';
+    return 'Hello ' + ptNm + ', gentle payment reminder from ' + clNm + ': Remaining balance of ' + amtStr +
+      (dtStr ? ' for Date: ' + dtStr : '') +
+      (note ? ' (' + note + ')' : '') +
+      ' is pending. Please clear at your earliest convenience. Thank you!';
+  }
+
   function phoneLink(val) {
     var href = phoneHref(val);
     if (!href) return esc(val || 'Not provided');
@@ -120,6 +133,7 @@ var UI = (function () {
     dateText: dateText,
     phoneHref: phoneHref,
     whatsappHref: whatsappHref,
+    dueReminderText: dueReminderText,
     phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,

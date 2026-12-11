@@ -2622,6 +2622,19 @@ var UI = (function () {
     return 'https://wa.me/' + digits + (prefillText ? '?text=' + encodeURIComponent(prefillText) : '');
   }
 
+  function dueReminderText(patientName, clinicName, dueDateVal, amountVal, reasonVal) {
+    var ptNm = String(patientName || 'Patient').trim();
+    var clNm = String(clinicName || 'Vindhy Physiotherapy Clinic').trim();
+    var dtStr = dueDateVal ? date(dueDateVal) : '';
+    var amtNum = Number(amountVal || 0);
+    var amtStr = '₹' + amtNum.toLocaleString('en-IN', { minimumFractionDigits: amtNum % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+    var note = reasonVal ? dateText(String(reasonVal).trim()) : '';
+    return 'Hello ' + ptNm + ', gentle payment reminder from ' + clNm + ': Remaining balance of ' + amtStr +
+      (dtStr ? ' for Date: ' + dtStr : '') +
+      (note ? ' (' + note + ')' : '') +
+      ' is pending. Please clear at your earliest convenience. Thank you!';
+  }
+
   function phoneLink(val) {
     var href = phoneHref(val);
     if (!href) return esc(val || 'Not provided');
@@ -2684,6 +2697,7 @@ var UI = (function () {
     dateText: dateText,
     phoneHref: phoneHref,
     whatsappHref: whatsappHref,
+    dueReminderText: dueReminderText,
     phoneLink: phoneLink,
     statusBadge: statusBadge,
     emptyState: emptyState,
@@ -10011,6 +10025,8 @@ var App = (function () {
         ? UI.emptyState('check-circle', 'No outstanding dues', 'All patient charges are settled.')
         : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Fee Type</th><th>Unpaid Charges</th><th>Oldest Due</th><th>Available Advance</th><th>Outstanding Due</th><th>Action</th></tr></thead><tbody>' +
           data.duesList.map(function (d) {
+            var dTel = UI.phoneHref(d.phoneNumber);
+            var dWa = UI.whatsappHref(d.phoneNumber, UI.dueReminderText(d.patientName, state.settings.clinic_name, d.oldestDueDate, d.outstandingDues, d.feeType + ' Physiotherapy'));
             return '<tr class="row-status-absent">' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(d.patientName) + '</a><div class="help-text">' + UI.esc(d.patientId) + ' • ' + UI.esc(d.phoneNumber || 'No phone') + '</div></td>' +
               '<td>' + UI.esc(d.feeType) + '</td>' +
@@ -10018,11 +10034,17 @@ var App = (function () {
               '<td class="mono">' + UI.esc(UI.date(d.oldestDueDate)) + '</td>' +
               '<td class="mono">' + UI.money(d.availableAdvance) + '</td>' +
               '<td class="mono"><strong style="color:var(--danger);">' + UI.money(d.outstandingDues) + '</strong></td>' +
-              '<td><button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button></td>' +
+              '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button>' +
+                (dTel ? '<a href="' + UI.esc(dTel) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+                (dWa ? '<a href="' + UI.esc(dWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+              '</div></td>' +
             '</tr>';
           }).join('') + '</tbody></table></div>' +
           '<div class="mobile-cards">' +
           data.duesList.map(function (d) {
+            var mTel = UI.phoneHref(d.phoneNumber);
+            var mWa = UI.whatsappHref(d.phoneNumber, UI.dueReminderText(d.patientName, state.settings.clinic_name, d.oldestDueDate, d.outstandingDues, d.feeType + ' Physiotherapy'));
             return '<div class="mobile-card status-box-due">' +
               '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
                 '<div onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="min-width:0;cursor:pointer;"><strong>' + UI.esc(d.patientName) + '</strong> <span class="badge badge-navy">' + UI.esc(d.patientId) + '</span>' +
@@ -10030,7 +10052,11 @@ var App = (function () {
                 '<span class="badge badge-danger">' + UI.money(d.outstandingDues) + '</span>' +
               '</div>' +
               '<div class="help-text">Unpaid: ' + d.unpaidCount + ' • Oldest: ' + UI.esc(UI.date(d.oldestDueDate)) + ' • Adv: ' + UI.money(d.availableAdvance) + '</div>' +
-              '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button class="btn btn-teal btn-sm" onclick="App.openRecordPaymentModal(\'' + UI.esc(d.patientId) + '\')">Collect Due</button>' +
+                (mTel ? '<a href="' + UI.esc(mTel) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+                (mWa ? '<a href="' + UI.esc(mWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+              '</div>' +
             '</div>';
           }).join('') + '</div>';
     } else if (state.paymentsTab === 'advances') {
@@ -10461,7 +10487,8 @@ var App = (function () {
     var listHtml = filtered.length === 0
       ? '<div class="empty-state" style="padding:20px 12px;">No pending dues in this filter.</div>'
       : filtered.map(function (it) {
-          var telHref = it.Phone_Number ? 'tel:' + String(it.Phone_Number).replace(/[^\d+]/g, '') : '';
+          var telHref = UI.phoneHref(it.Phone_Number);
+          var waHref = UI.whatsappHref(it.Phone_Number, UI.dueReminderText(it.Patient_Name, state.settings.clinic_name, it.Charge_Date, it.Remaining_Due, it.Description || it.Charge_Type || 'Physiotherapy Session'));
           var dateBadge = (selDate && it.Charge_Date === selDate)
             ? '<span class="badge badge-danger">Selected Day</span> '
             : '';
@@ -10479,7 +10506,7 @@ var App = (function () {
                 (it.Phone_Number ? ' &nbsp;•&nbsp; ' + UI.esc(it.Phone_Number) : '') +
               '</div>' +
               '<div class="help-text" style="margin-top:3px;">' +
-                UI.esc(it.Description || it.Charge_Type || 'Session Fee') +
+                UI.esc(UI.dateText(it.Description || it.Charge_Type || 'Session Fee')) +
                 ' • Fee: ' + UI.money(it.Net_Amount) +
                 ' • Paid: ' + UI.money(it.Amount_Paid) +
               '</div>' +
@@ -10488,7 +10515,8 @@ var App = (function () {
               '<div style="font-size:18px;font-weight:800;color:var(--danger);" class="mono">' + UI.money(it.Remaining_Due) + ' Due</div>' +
               '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
                 '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal(); App.openRecordPaymentModal(\'' + UI.esc(it.Patient_ID) + '\', \'Payment\', \'' + UI.esc(it.Charge_ID) + '\')">Collect / Pay</button>' +
-                (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;">Call</a>' : '') +
+                (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+                (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
                 '<button type="button" class="btn btn-secondary btn-sm" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(it.Patient_ID) + '\')">Profile</button>' +
               '</div>' +
             '</div>' +
@@ -12801,6 +12829,8 @@ var App = (function () {
       '</div>' +
       (list.length === 0 ? '<div class="empty-state">All Home Visit payments are clear!</div>' :
         list.map(function (u) {
+          var hvTel = UI.phoneHref(u.Phone_Number);
+          var hvWa = UI.whatsappHref(u.Phone_Number, UI.dueReminderText(u.Patient_Name, state.settings.clinic_name, u.Last_Unpaid_Date, u.Pending_Due, 'Home Visit ' + (u.Plan_Type || 'Physiotherapy')));
           return '<div style="border:1px solid #F4C7C7;border-left:4px solid var(--danger);background:#FEF9F9;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">' +
             '<div>' +
               '<strong>' + UI.esc(u.Patient_Name) + '</strong> (' + UI.esc(u.HV_Patient_ID) + ') ' + hvPlanBadgeHtml_(u) +
@@ -12809,7 +12839,8 @@ var App = (function () {
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
               '<span style="font-size:17px;font-weight:800;color:var(--danger);" class="mono">' + UI.money(u.Pending_Due) + '</span>' +
               '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal(); App.openHvPaymentModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">Collect / Settle</button>' +
-              (u.Phone_Number ? '<a href="' + UI.esc(UI.phoneHref(u.Phone_Number)) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;">Call</a>' : '') +
+              (hvTel ? '<a href="' + UI.esc(hvTel) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+              (hvWa ? '<a href="' + UI.esc(hvWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
             '</div>' +
           '</div>';
         }).join(''));
@@ -13020,12 +13051,16 @@ var App = (function () {
         tabContent = payOv.unpaidList.length === 0
           ? '<div class="empty-state" style="padding:24px;">All Per-Day &amp; 15D/1M Postpaid bills are settled!</div>'
           : payOv.unpaidList.map(function (u) {
+              var uTel = UI.phoneHref(u.Phone_Number);
+              var uWa = UI.whatsappHref(u.Phone_Number, UI.dueReminderText(u.Patient_Name, state.settings.clinic_name, u.Last_Unpaid_Date, u.Pending_Due, 'Home Visit ' + (u.Plan_Type || 'Physiotherapy')));
               return '<div class="hv-patient-card hv-status-patient-missed" style="flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;">' +
                 '<div><strong>' + UI.esc(u.Patient_Name) + '</strong> (' + UI.esc(u.HV_Patient_ID) + ') ' + hvPlanBadgeHtml_(u) +
                   '<div class="help-text">📍 ' + UI.esc(u.Address) + ' • Visits: ' + u.Total_Visits + (u.Last_Unpaid_Date ? ' • Due Date: ' + UI.esc(UI.date(u.Last_Unpaid_Date)) : '') + '</div></div>' +
-                '<div style="display:flex;align-items:center;gap:8px;">' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                   '<span class="mono" style="font-size:17px;font-weight:800;color:var(--danger);">' + UI.money(u.Pending_Due) + '</span>' +
                   '<button class="btn btn-teal btn-sm" onclick="App.openHvPaymentModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">Collect / Settle</button>' +
+                  (uTel ? '<a href="' + UI.esc(uTel) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+                  (uWa ? '<a href="' + UI.esc(uWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
                 '</div>' +
               '</div>';
             }).join('');
@@ -13746,7 +13781,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiod37f","builtAt":"2026-12-11T07:38:59.835Z","parentCommit":"9b82837b6c76715e4c69f5d11804d23de84d5c17","parentShort":"9b82837"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxioo48u","builtAt":"2026-12-11T07:47:34.398Z","parentCommit":"245393ea983c25640703c48eac3cda8e252bb09a","parentShort":"245393e"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
