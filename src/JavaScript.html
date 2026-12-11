@@ -7638,28 +7638,47 @@ var App = (function () {
 
     if (isAdv) {
       if (cyc.active) {
-        return '<div class="alert alert-success"><strong>✅ Covered by ' + advTitle + '</strong><br>' + UI.esc(cyc.label) + ' — ₹0 due on ' + UI.esc(UI.date(targetDate)) + '.</div>';
+        return '<div class="alert alert-success"><strong>✅ Covered by ' + advTitle + ' Package</strong><br>' + UI.esc(cyc.label) + ' — Mode: <strong>Package Covered</strong> (₹0 due on ' + UI.esc(UI.date(targetDate)) + ').</div>';
       }
-      return '<div class="alert alert-warning"><strong>⚠ ' + advTitle + ' Cycle Pending / Not Active on ' + UI.esc(UI.date(targetDate)) + '</strong><br>Collect ' + advTitle + ' (' + UI.money(pt.Agreed_Fee) + ') now, or mark visit and collect later.</div>' +
+      return '<div class="alert alert-warning"><strong>⚠ ' + advTitle + ' Cycle Pending / Not Active on ' + UI.esc(UI.date(targetDate)) + '</strong><br>Collect ' + advTitle + ' (' + UI.money(pt.Agreed_Fee) + ') now, or mark visit as Package/Cycle Pending.</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group"><label>Action</label><select id="hvVisitPayAction" class="select"><option value="collect_advance">Collect ' + advTitle + ' Now (' + UI.money(pt.Agreed_Fee) + ')</option><option value="later">Visit Only (Collect Advance Later)</option></select></div>' +
+          '<div class="form-group full"><label>Payment / Billing</label><select id="hvVisitPayAction" class="select" onchange="App.toggleHvVisitPayModeFields()"><option value="collect_advance">Collect ' + advTitle + ' Now (' + UI.money(pt.Agreed_Fee) + ')</option><option value="later">Visit Only — Package Cycle Pending (₹0 Now)</option></select></div>' +
+        '</div>' +
+        '<div id="hvVisitPkgCycleBox" style="display:none;margin-top:6px;padding:9px 12px;background:#EEF3F8;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;color:var(--navy);">Mode: <strong>Package / Cycle Covered</strong> • ₹0 Cash/UPI collected now.</div>' +
+        '<div id="hvVisitSpotFields" class="form-grid" style="margin-top:6px;">' +
           '<div class="form-group"><label>Amount (₹)</label><input id="hvVisitPayAmt" type="number" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
-          '<div class="form-group"><label>Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
+          '<div class="form-group"><label>Payment Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
         '</div>';
     }
     if (isPost) {
-      return '<div class="alert alert-info"><strong>📅 ' + postTitle + ' (Postpaid)</strong><br>' + UI.esc(cyc.label) + ' — adds ' + (pt.Billing_Basis === 'Monthly Fixed' ? 'to cycle bill' : (UI.money(pt.Agreed_Fee) + ' per visit')) + ' (₹0 collected now).</div>' +
+      return '<div class="alert alert-info"><strong>📅 ' + postTitle + ' Package (Postpaid)</strong><br>' + UI.esc(cyc.label) + ' — adds ' + (pt.Billing_Basis === 'Monthly Fixed' ? 'to package cycle bill' : (UI.money(pt.Agreed_Fee) + ' per visit')) + ' (₹0 collected now).</div>' +
         '<div class="form-grid">' +
-          '<div class="form-group"><label>Payment</label><select id="hvVisitPayAction" class="select"><option value="later">Add to Postpaid Cycle Bill</option><option value="paid">Patient Paid Spot Cash/UPI</option></select></div>' +
-          '<div class="form-group"><label>Spot Paid Amount (only if Paid)</label><input id="hvVisitPayAmt" type="number" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
-          '<div class="form-group"><label>Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
+          '<div class="form-group full"><label>Payment</label><select id="hvVisitPayAction" class="select" onchange="App.toggleHvVisitPayModeFields()"><option value="later">Add to Package Cycle Bill (Postpaid • ₹0 Now)</option><option value="paid">Patient Paid Spot Cash/UPI Now</option></select></div>' +
+        '</div>' +
+        '<div id="hvVisitPkgCycleBox" style="margin-top:6px;padding:9px 12px;background:#EEF3F8;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;color:var(--navy);">Mode: <strong>Package Cycle (' + postTitle + ')</strong> • ₹0 Cash/UPI collected now.</div>' +
+        '<div id="hvVisitSpotFields" class="form-grid" style="display:none;margin-top:6px;">' +
+          '<div class="form-group"><label>Spot Paid Amount (₹)</label><input id="hvVisitPayAmt" type="number" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
+          '<div class="form-group"><label>Payment Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
         '</div>';
     }
     return '<div class="form-grid">' +
-      '<div class="form-group"><label>Per-Day Visit Payment</label><select id="hvVisitPayAction" class="select"><option value="paid">Paid on Visit Date</option><option value="due">Not Paid / Mark Due</option></select></div>' +
-      '<div class="form-group"><label>Paid / Fee Amount (₹)</label><input id="hvVisitPayAmt" type="number" min="0" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
+      '<div class="form-group full"><label>Per-Day Visit Payment</label><select id="hvVisitPayAction" class="select" onchange="App.toggleHvVisitPayModeFields()"><option value="paid">Paid on Visit Date</option><option value="due">Not Paid / Mark Due</option></select></div>' +
+    '</div>' +
+    '<div id="hvVisitPkgCycleBox" style="display:none;margin-top:6px;padding:9px 12px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:8px;font-size:12.5px;color:#991B1B;">Mode: <strong>Due / Unpaid (' + UI.money(pt.Agreed_Fee) + ')</strong> • No Cash/UPI received.</div>' +
+    '<div id="hvVisitSpotFields" class="form-grid" style="margin-top:6px;">' +
+      '<div class="form-group"><label>Paid Amount (₹)</label><input id="hvVisitPayAmt" type="number" min="0" class="input" value="' + UI.esc(pt.Agreed_Fee) + '"></div>' +
       '<div class="form-group"><label>Payment Mode</label><select id="hvVisitPayMode" class="select">' + modesOpts + '</select></div>' +
     '</div>';
+  }
+
+  function toggleHvVisitPayModeFields() {
+    var actEl = document.getElementById('hvVisitPayAction');
+    var spotBox = document.getElementById('hvVisitSpotFields');
+    var pkgBox = document.getElementById('hvVisitPkgCycleBox');
+    if (!actEl) return;
+    var collectingNow = actEl.value === 'paid' || actEl.value === 'collect_advance';
+    if (spotBox) spotBox.style.display = collectingNow ? '' : 'none';
+    if (pkgBox) pkgBox.style.display = collectingNow ? 'none' : 'block';
   }
 
   function onHvVisitDateChange(hvId) {
@@ -7673,6 +7692,7 @@ var App = (function () {
 
     if (payWrap) {
       payWrap.innerHTML = renderHvVisitPaySectionHtml_(info.pt, dateVal);
+      toggleHvVisitPayModeFields();
     }
     if (bannerEl) {
       if (info.isVisited) {
@@ -7742,13 +7762,15 @@ var App = (function () {
     var amtEl = document.getElementById('hvVisitPayAmt');
     var modeEl = document.getElementById('hvVisitPayMode');
     var notesEl = document.getElementById('hvVisitNotes');
+    var payAction = actEl ? actEl.value : 'later';
+    var collectingNow = payAction === 'paid' || payAction === 'collect_advance';
     var payload = {
       hvPatientId: hvId,
       visitDate: chosenDate,
       visitStatus: 'Visited',
-      paymentAction: actEl ? actEl.value : 'later',
-      paymentAmount: amtEl ? Number(amtEl.value || 0) : 0,
-      paymentMode: modeEl ? modeEl.value : 'Cash',
+      paymentAction: payAction,
+      paymentAmount: collectingNow && amtEl ? Number(amtEl.value || 0) : 0,
+      paymentMode: collectingNow && modeEl ? modeEl.value : 'Cash',
       treatmentNotes: notesEl ? notesEl.value.trim() : '',
       idempotencyKey: UI.generateIdempotencyKey('HVV')
     };
@@ -7842,45 +7864,6 @@ var App = (function () {
         '<div class="form-group full"><label>Notes (optional)</label><input id="hvPayNotes" class="input" placeholder="e.g., Month settled via UPI / GPay"></div>' +
       '</div>';
     var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button type="button" class="btn btn-teal" onclick="App.submitHvPayment(\'' + UI.esc(hvId) + '\')">Save Payment</button>';
-    openModal('Home Visit Payment / Advance / Monthly Settlement', body, footer, true);
-  }
-
-  function submitHvPayment(hvId) {
-    var amt = Number(document.getElementById('hvPayAmt').value || 0);
-    if (amt <= 0) { toast('Enter a valid amount greater than 0.', 'warning'); return; }
-    callApi('apiRecordHvPayment', {
-      hvPatientId: hvId,
-      paymentType: document.getElementById('hvPayType').value,
-      paymentMode: document.getElementById('hvPayMode').value,
-      amount: amt,
-      paymentDate: document.getElementById('hvPayDate').value,
-      notes: document.getElementById('hvPayNotes').value.trim(),
-      idempotencyKey: UI.generateIdempotencyKey('HVP')
-    }).then(function () {
-      closeModal();
-      persistLocalSnapshotCache_();
-      toast('✓ Home Visit payment recorded!', 'success');
-      renderHomeVisitPortal();
-    });
-  }
-
-  function openHvPatientProfileModal(hvId) {
-    var prof = HomeVisitStore.getPatientProfile(hvId);
-    if (!prof) return;
-    var pt = prof.patient;
-    var logsHtml = prof.logs.length === 0
-      ? '<div class="help-text">No visit history yet.</div>'
-      : '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Status</th><th>Payment / Reason</th></tr></thead><tbody>' +
-        prof.logs.map(function (l) {
-          var detail = (l.Visit_Status === 'Missed - Patient Refused' || l.Visit_Status === 'Missed - Doctor Unavailable')
-            ? ('<strong>' + UI.esc(l.Missed_By) + ':</strong> ' + UI.esc(l.Missed_Reason))
-            : (UI.esc(l.Payment_Status || '') + (Number(l.Session_Fee || 0) > 0 ? ' • Fee: ' + UI.money(l.Session_Fee) : ''));
-          return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(l.Visit_Date)) + (l.Visit_Time ? ' ' + UI.esc(l.Visit_Time) : '') + '</td><td>' + UI.statusBadge(l.Visit_Status) + '</td><td>' + detail + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
-
-    var paysHtml = prof.payments.length === 0
-      ? '<div class="help-text">No payments recorded yet.</div>'
       : '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Type</th><th>Mode</th><th style="text-align:right;">Amount</th></tr></thead><tbody>' +
         prof.payments.map(function (p) {
           return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(p.Payment_Date)) + (p.Payment_Time ? ' ' + UI.esc(p.Payment_Time) : '') + '</td><td>' + UI.esc(p.Payment_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(p.Payment_Mode) + '</span></td><td class="mono" style="text-align:right;font-weight:700;">' + UI.money(p.Amount) + '</td></tr>';
@@ -8269,6 +8252,7 @@ var App = (function () {
     openHvRegisterModal: openHvRegisterModal,
     submitHvPatientModal: submitHvPatientModal,
     openHvVisitModal: openHvVisitModal,
+    toggleHvVisitPayModeFields: toggleHvVisitPayModeFields,
     onHvVisitDateChange: onHvVisitDateChange,
     submitHvVisit: submitHvVisit,
     selectHvMissedPreset: selectHvMissedPreset,
