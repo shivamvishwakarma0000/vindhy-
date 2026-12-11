@@ -1317,9 +1317,9 @@
     max-width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    overflow: hidden;
+    overflow: visible;
     background: var(--surface);
-    border: 1px solid #B7E4E1;
+    border: 1.5px solid #B7E4E1;
     border-radius: var(--radius-lg);
     padding: 12px 14px;
     flex-shrink: 0;
@@ -2086,26 +2086,30 @@
   }
   @keyframes aiBorderBlink {
     0%, 100% {
-      border-color: rgba(22, 140, 137, 0.34);
-      box-shadow: 0 0 0 0 rgba(22, 163, 158, 0.06);
+      border-color: rgba(22, 140, 137, 0.28);
+      box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.04);
     }
     50% {
-      border-color: #14B8A6;
-      box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.24), 0 0 12px rgba(20, 184, 166, 0.20);
+      border-color: #06B6D4;
+      box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.30), 0 0 12px rgba(20, 184, 166, 0.38), inset 0 0 0 1px rgba(6, 182, 212, 0.25);
     }
   }
   .ai-glow-card {
-    border: 1.5px solid rgba(22, 140, 137, 0.45);
-    animation: aiBorderBlink 2.2s ease-in-out infinite;
+    border: 2px solid rgba(22, 140, 137, 0.32);
+    animation: aiBorderBlink 1.35s ease-in-out infinite;
   }
   .ai-glow-input {
-    border: 1.5px solid rgba(22, 140, 137, 0.45) !important;
-    animation: aiBorderBlink 2.2s ease-in-out infinite;
+    border: 2px solid rgba(22, 140, 137, 0.32) !important;
+    animation: aiBorderBlink 1.35s ease-in-out infinite !important;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
   .ai-glow-input:focus {
     border-color: #0D9488 !important;
-    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.28), 0 0 14px rgba(20, 184, 166, 0.22) !important;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.32), 0 0 14px rgba(20, 184, 166, 0.30) !important;
+  }
+  .ai-glow-btn {
+    border: 1.5px solid rgba(20, 184, 166, 0.55) !important;
+    animation: aiBorderBlink 1.35s ease-in-out infinite !important;
   }
 
   .hv-search-bar {
@@ -2114,12 +2118,12 @@
     align-items: center;
     gap: 8px;
     background: #FFFFFF;
-    border: 1.5px solid rgba(22, 140, 137, 0.45);
+    border: 2px solid rgba(22, 140, 137, 0.32);
     border-radius: 12px;
     padding: 6px 8px 6px 12px;
     margin-bottom: 14px;
     box-shadow: var(--shadow-sm);
-    animation: aiBorderBlink 2.2s ease-in-out infinite;
+    animation: aiBorderBlink 1.35s ease-in-out infinite;
   }
   .hv-search-bar input {
     flex: 1 1 auto;

@@ -6231,7 +6231,7 @@ var App = (function () {
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
             '<input id="aiQueryInput" class="input ai-glow-input" placeholder="Search or ask patient, payment, summary..." autocomplete="off" onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">' +
             '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
+            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal ai-glow-btn" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
           '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
           '<div class="pay-preset-bar" style="margin-top:9px;">' +
@@ -6494,7 +6494,7 @@ var App = (function () {
       '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="' + UI.esc(placeholderText || 'Search ONLY Home Visit patient, phone, address, or area...') + '" oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
       '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
       '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
-      '<button type="button" class="btn btn-teal btn-sm" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask AI</button>' +
+      '<button type="button" class="btn btn-teal btn-sm ai-glow-btn" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask AI</button>' +
     '</div>';
   }
 
@@ -6890,7 +6890,7 @@ var App = (function () {
           '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitHvAiForm(event)">' +
             '<input id="hvAiInput" class="input ai-glow-input" placeholder="Ask patient name, absent reason, 15-day/1M due, UPI/Cash..." autocomplete="off">' +
             '<button type="button" id="hvAiMicBtn" class="btn btn-secondary" onclick="App.toggleHvAiVoice()" title="Speak to AI Assistant"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" class="btn btn-teal"><i data-lucide="send"></i> <span>Ask</span></button>' +
+            '<button type="submit" class="btn btn-teal ai-glow-btn"><i data-lucide="send"></i> <span>Ask</span></button>' +
           '</form>' +
           '<div id="hvAiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="hvAiVoiceLiveText">Listening...</span></div>' +
           '<div class="pay-preset-bar" style="margin-top:8px;">' +
