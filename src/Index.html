@@ -317,54 +317,44 @@
   <!-- Patient-Facing Reception / Welcome Privacy Overlay -->
   <section id="clinicWelcomeOverlay" class="welcome-overlay" aria-label="Reception Welcome Screen" style="display:none;">
     <img id="welcomeWatermarkImg" class="welcome-watermark-bg" alt="" aria-hidden="true">
-    <header class="welcome-topbar">
-      <div class="welcome-topbar-brand">
-        <img id="welcomeMiniEmblem" class="welcome-mini-emblem" alt="Vindhy Emblem">
-        <span class="welcome-topbar-name">VINDHY PHYSIOTHERAPY AND REHAB CENTER</span>
-      </div>
-      <button type="button" class="btn btn-teal btn-sm welcome-back-btn" onclick="App.closeWelcomeScreen()">
-        <i data-lucide="arrow-left"></i><span>Back to Dashboard</span>
-      </button>
-    </header>
+    <img id="welcomeFullLogoImg" style="display:none;" alt="" aria-hidden="true">
 
     <div class="welcome-scroll-inner">
       <div class="welcome-hero-card">
-        <img id="welcomeCardWatermarkImg" class="welcome-card-watermark" alt="" aria-hidden="true">
-
-        <div class="welcome-logo-wrap welcome-anim-1">
-          <img id="welcomeFullLogoImg" class="welcome-full-logo" alt="Vindhy Physiotherapy Official Logo">
+        <div class="welcome-crest-wrap welcome-anim-1">
+          <div class="welcome-crest-ring">
+            <img id="welcomeMiniEmblem" class="welcome-crest-emblem" alt="Vindhy Emblem">
+          </div>
+          <span class="welcome-pill">WELCOME TO</span>
         </div>
 
         <div class="welcome-heading-group welcome-anim-2">
-          <span class="welcome-pill">WELCOME TO</span>
           <h1 class="welcome-title">Welcome to Vindhy Physiotherapy and Rehab Center</h1>
           <p class="welcome-subtitle">Official Management App for Vindhy Physiotherapy and Rehab Center</p>
-          <div class="welcome-tagline">MOVE BETTER • FEEL BETTER • LIVE BETTER</div>
+          <div class="welcome-tagline"><span>MOVE BETTER</span><i>•</i><span>FEEL BETTER</span><i>•</i><span>LIVE BETTER</span></div>
         </div>
 
         <div class="welcome-doctor-card welcome-anim-3">
           <div class="welcome-dr-stage">
             <div class="welcome-dr-halo" aria-hidden="true"></div>
-            <div class="welcome-dr-orbit" aria-hidden="true"></div>
             <div class="welcome-dr-photo-wrap">
               <img id="welcomeDrPhotoImg" class="welcome-dr-photo" alt="Dr. Satyam Vishwakarma (PT)">
             </div>
-            <span class="welcome-dr-live-tag"><span class="welcome-dr-live-dot"></span>PT Specialist</span>
           </div>
           <div class="welcome-dr-info">
-            <div class="welcome-dr-role">CONSULTANT PHYSIOTHERAPIST</div>
+            <div class="welcome-dr-role"><span class="welcome-dr-live-dot" aria-hidden="true"></span>CONSULTANT PHYSIOTHERAPIST</div>
             <h2 class="welcome-dr-name">Dr. Satyam Vishwakarma (PT)</h2>
             <p class="welcome-dr-bio">Dedicated to holistic pain relief, orthopedic &amp; neuro rehabilitation, post-operative recovery, and restoring pain-free movement for every patient.</p>
             <div class="welcome-dr-badges">
               <span class="welcome-chip">Orthopedic &amp; Spine Rehab</span>
               <span class="welcome-chip">Sports &amp; Electrotherapy</span>
-              <span class="welcome-chip">Home Visit Physiotherapy</span>
+              <span class="welcome-chip">Home Visit Care</span>
             </div>
           </div>
         </div>
 
         <div class="welcome-footer-cta welcome-anim-4">
-          <button type="button" class="btn btn-teal welcome-enter-btn" onclick="App.closeWelcomeScreen()">
+          <button type="button" class="btn welcome-enter-btn" onclick="App.closeWelcomeScreen()">
             <i data-lucide="arrow-right-circle"></i>
             <span>Open Clinic Management Dashboard</span>
           </button>

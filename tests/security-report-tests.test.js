@@ -2129,16 +2129,12 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.match(indexHtml, /Welcome to Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Official Management App for Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Dr\. Satyam Vishwakarma \(PT\)/);
-  // Minimal single-button Welcome header (logo + clinic name + Back to Dashboard only), big watermark & doctor animations
-  const topbarMatch = indexHtml.match(/<header class="welcome-topbar">([\s\S]*?)<\/header>/);
-  assert.ok(topbarMatch, 'Welcome topbar header must exist');
-  assert.match(topbarMatch[1], /welcomeMiniEmblem/);
-  assert.match(topbarMatch[1], /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
-  assert.match(topbarMatch[1], /Back to Dashboard/);
-  assert.equal((topbarMatch[1].match(/<button\b/g) || []).length, 1, 'Welcome header must have only one Back button');
-  assert.match(indexHtml, /id="welcomeCardWatermarkImg"/);
+  // Headerless Welcome showcase with single Open Clinic Management Dashboard CTA, clean watermark & doctor animations
+  assert.doesNotMatch(indexHtml, /class="welcome-topbar"/);
+  assert.match(indexHtml, /welcomeMiniEmblem/);
+  assert.match(indexHtml, /Open Clinic Management Dashboard/);
   assert.match(stylesHtml, /\.welcome-watermark-bg/);
-  assert.match(stylesHtml, /\.welcome-card-watermark/);
+  assert.match(stylesHtml, /\.welcome-crest-ring/);
   assert.match(stylesHtml, /100dvh/);
   assert.match(stylesHtml, /@keyframes welcomeOrbitSpin/);
   assert.match(stylesHtml, /@keyframes welcomeHaloPulse/);
@@ -2183,7 +2179,7 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   appCtx.App.openWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
   assert.ok(elems.welcomeWatermarkImg.src.startsWith('data:image/jpeg;base64,'));
-  assert.ok(elems.welcomeCardWatermarkImg.src.startsWith('data:image/jpeg;base64,'));
+  assert.ok(elems.welcomeMiniEmblem.src.startsWith('data:image/jpeg;base64,'));
   appCtx.App.closeWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
 });
