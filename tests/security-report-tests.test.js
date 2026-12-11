@@ -2154,7 +2154,7 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
     localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
-    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}), text: () => Promise.resolve('{}') }),
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, data: { noChange: true, syncVer: '1' } }), text: () => Promise.resolve('{"ok":true,"data":{"noChange":true,"syncVer":"1"}}') }),
     console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
@@ -2171,4 +2171,94 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
   appCtx.App.closeWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
+});
+
+test('51) Mobile / Browser Back button steps back 1 screen at a time (Overlay -> Profile -> Page -> Dashboard) without exiting app', () => {
+  const vm = require('vm');
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  const elems = {};
+  const mkClassList = () => {
+    const set = new Set();
+    return {
+      add: (c) => set.add(c),
+      remove: (c) => set.delete(c),
+      toggle: (c, force) => (force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : (force ? set.add(c) : set.delete(c))),
+      contains: (c) => set.has(c)
+    };
+  };
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkClassList(), innerHTML: '', textContent: '', value: '', focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  let pushCount = 0;
+  let popHandler = null;
+  const storageMap = {
+    vindhy_session_token: 'test-token-51',
+    vindhy_cached_bootstrap_v1: JSON.stringify({
+      savedAt: Date.now(),
+      configured: true,
+      dbStatus: { valid: true },
+      today: '2026-12-11',
+      currentMonth: '2026-12',
+      user: { email: 'test@vindhy', role: 'Admin', isAdmin: true },
+      settings: { payment_modes: 'Cash,UPI' },
+      enums: {},
+      snapshot: {
+        today: '2026-12-11',
+        currentMonth: '2026-12',
+        patients: [], appointments: [], attendance: [], charges: [], payments: [], allocations: [], packages: [],
+        settings: { payment_modes: 'Cash,UPI' }
+      }
+    })
+  };
+  const ctx = {
+    window: null,
+    history: {
+      pushState: () => { pushCount++; },
+      replaceState: () => {}
+    },
+    document: {
+      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [],
+      addEventListener: () => {}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
+    },
+    addEventListener: (ev, fn) => { if (ev === 'popstate') popHandler = fn; },
+    removeEventListener: () => {},
+    matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem(k, v){ storageMap[k] = String(v); }, removeItem(k){ delete storageMap[k]; } },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, data: { noChange: true, syncVer: '1' } }), text: () => Promise.resolve('{"ok":true,"data":{"noChange":true,"syncVer":"1"}}') }),
+    console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+
+  assert.equal(typeof popHandler, 'function', 'popstate listener must be bound');
+  assert.equal(typeof ctx.App.goBackOneStep, 'function');
+
+  // Navigate Dashboard -> Patients -> Settings -> Welcome Overlay -> Back steps 1 at a time
+  ctx.App.navigate('patients');
+  assert.equal(elems.topbarTitle.textContent, 'Patients Directory');
+  ctx.App.navigate('settings');
+  assert.equal(elems.topbarTitle.textContent, 'Settings & Database');
+  assert.ok(pushCount >= 2);
+
+  // Opening Welcome overlay and pressing Back closes ONLY Welcome overlay (stays on Settings)
+  ctx.App.openWelcomeScreen();
+  assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
+  popHandler();
+  assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
+  assert.equal(elems.topbarTitle.textContent, 'Settings & Database');
+
+  // Pressing Back again goes from Settings -> Patients (NOT straight out of the app)
+  popHandler();
+  assert.equal(elems.topbarTitle.textContent, 'Patients Directory');
+
+  // Pressing Back again goes from Patients -> Dashboard
+  popHandler();
+  assert.equal(elems.topbarTitle.textContent, 'Dashboard');
 });

@@ -443,21 +443,113 @@ var App = (function () {
     });
   }
 
-  function toggleMobileSidebar(open) {
-    document.getElementById('sidebar').classList.toggle('open', !!open);
-    document.getElementById('sidebarOverlay').classList.toggle('open', !!open);
+  var _navHistoryStack = [{ page: 'dashboard', selectedPatientId: '', profileTab: 'overview' }];
+  var _isRestoringHistory = false;
+  var _historyListenerBound = false;
+
+  function pushHistoryOverlay_(kind) {
+    try {
+      if (typeof window !== 'undefined' && window.history && window.history.pushState) {
+        window.history.pushState({ vindhyOverlay: kind }, '');
+      }
+    } catch (e) {}
+  }
+
+  function pushHistoryRoute_(pageKey, patientId, tab) {
+    if (_isRestoringHistory) return;
+    var normPage = (pageKey === 'homevisit') ? 'hv-dashboard' : String(pageKey || 'dashboard');
+    var pid = normPage === 'profile' ? String(patientId || state.selectedPatientId || '') : '';
+    var pTab = normPage === 'profile' ? String(tab || state.profileTab || 'overview') : '';
+    var top = _navHistoryStack[_navHistoryStack.length - 1];
+    if (top && top.page === normPage && top.selectedPatientId === pid && (normPage !== 'profile' || top.profileTab === pTab)) {
+      return;
+    }
+    _navHistoryStack.push({ page: normPage, selectedPatientId: pid, profileTab: pTab });
+    if (_navHistoryStack.length > 40) _navHistoryStack.shift();
+    try {
+      if (typeof window !== 'undefined' && window.history && window.history.pushState) {
+        window.history.pushState({ vindhyNav: true, idx: _navHistoryStack.length - 1 }, '');
+      }
+    } catch (e) {}
+  }
+
+  function onAppPopState_() {
+    var welcomeEl = document.getElementById('clinicWelcomeOverlay');
+    if (welcomeEl && welcomeEl.style && welcomeEl.style.display && welcomeEl.style.display !== 'none') {
+      closeWelcomeScreen(true);
+      return;
+    }
+    var sideEl = document.getElementById('sidebar');
+    if (sideEl && sideEl.classList && sideEl.classList.contains('open')) {
+      toggleMobileSidebar(false, true);
+      return;
+    }
+    var modalEl = document.getElementById('modalBackdrop');
+    if (modalEl && modalEl.classList && modalEl.classList.contains('open')) {
+      closeModal(true);
+      return;
+    }
+    if (_navHistoryStack.length > 1) {
+      _navHistoryStack.pop();
+      var prev = _navHistoryStack[_navHistoryStack.length - 1] || { page: 'dashboard', selectedPatientId: '', profileTab: 'overview' };
+      _isRestoringHistory = true;
+      try {
+        if (prev.page === 'profile' && prev.selectedPatientId) {
+          openProfile(prev.selectedPatientId, prev.profileTab);
+        } else {
+          navigate(prev.page || 'dashboard');
+        }
+      } finally {
+        _isRestoringHistory = false;
+      }
+      return;
+    }
+    if (isHvPage(state.page)) {
+      _isRestoringHistory = true;
+      try {
+        _navHistoryStack = [{ page: 'dashboard', selectedPatientId: '', profileTab: 'overview' }];
+        navigate('dashboard');
+      } finally {
+        _isRestoringHistory = false;
+      }
+    }
+  }
+
+  function goBackOneStep() {
+    onAppPopState_();
+  }
+
+  function initHistoryNavigation_() {
+    if (_historyListenerBound || typeof window === 'undefined') return;
+    _historyListenerBound = true;
+    try {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({ vindhyRoot: true, idx: 0 }, '');
+      }
+    } catch (e) {}
+    window.addEventListener('popstate', onAppPopState_);
+  }
+
+  function toggleMobileSidebar(open, fromPopstate) {
+    var isOpen = !!open;
+    document.getElementById('sidebar').classList.toggle('open', isOpen);
+    document.getElementById('sidebarOverlay').classList.toggle('open', isOpen);
+    if (isOpen && !fromPopstate) pushHistoryOverlay_('sidebar');
   }
 
   function openModal(title, bodyHtml, footerHtml, isLarge) {
     state.activeModalSubmitLock = false;
+    var modalEl = document.getElementById('modalBackdrop');
+    var wasOpen = !!(modalEl && modalEl.classList && modalEl.classList.contains('open'));
     var box = document.getElementById('modalBox');
     box.className = isLarge ? 'modal modal-lg' : 'modal';
     document.getElementById('modalTitle').textContent = title;
     document.getElementById('modalBody').innerHTML = bodyHtml;
     document.getElementById('modalFooter').innerHTML = footerHtml || '';
-    document.getElementById('modalBackdrop').classList.add('open');
+    modalEl.classList.add('open');
     if (document.documentElement) document.documentElement.classList.add('modal-open');
     if (document.body) document.body.classList.add('modal-open');
+    if (!wasOpen) pushHistoryOverlay_('modal');
     UI.refreshIcons();
   }
 
@@ -942,6 +1034,7 @@ var App = (function () {
   }
 
   function init() {
+    initHistoryNavigation_();
     // Strip transient ?_upd= cache-buster after a GitHub app update reload
     try {
       if (window.location && window.location.search && window.location.search.indexOf('_upd=') !== -1 && window.history && window.history.replaceState) {
@@ -1034,14 +1127,18 @@ var App = (function () {
   }
 
   function navigate(page, param) {
-    state.page = page;
+    var normPage = page === 'homevisit' ? 'hv-dashboard' : page;
+    state.page = normPage;
     var mc = document.getElementById('mainContent');
     if (mc) mc.scrollTop = 0;
-    if (!state.configured && page !== 'settings') {
+    if (!state.configured && normPage !== 'settings') {
+      pushHistoryRoute_(normPage, param);
       renderSetupRequired(state.dbStatus);
       return;
     }
-    if (page === 'dashboard') { updateChrome('dashboard', 'Dashboard'); loadDashboard(); }
+    if (normPage === 'profile' && param) { openProfile(param); return; }
+    pushHistoryRoute_(normPage, param);
+    if (normPage === 'dashboard') { updateChrome('dashboard', 'Dashboard'); loadDashboard(); }
     else if (page === 'ai') { updateChrome('ai', 'Clinic AI Assistant'); loadAiAssistant(); }
     else if (page === 'patients') { updateChrome('patients', 'Patients Directory'); loadPatients(); }
     else if (page === 'register') { updateChrome('register', 'Register Patient'); renderRegisterPatient(); }
@@ -2490,6 +2587,7 @@ var App = (function () {
     state.selectedPatientId = patientId;
     if (tab) state.profileTab = tab;
     state.page = 'profile';
+    pushHistoryRoute_('profile', patientId, state.profileTab);
     var mc = document.getElementById('mainContent');
     if (mc) mc.scrollTop = 0;
     updateChrome('patients', 'Patient Profile');
@@ -7765,72 +7863,6 @@ var App = (function () {
     if (bannerEl) {
       if (info.isVisited) {
         bannerEl.innerHTML =
-          '<div style="background:#FEF6E7;border:1px solid #F4D59A;border-left:4px solid #D99527;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#7C4F08;">' +
-            '<strong>Already marked Visited on ' + UI.esc(UI.date(dateVal)) + '</strong>' +
-            (info.log && info.log.Visit_Time ? ' at ' + UI.esc(info.log.Visit_Time) : '') +
-            '. Pick any older/unmarked date above to mark a missed day.' +
-          '</div>';
-      } else if (info.isMissed) {
-        bannerEl.innerHTML =
-          '<div style="background:#FFFBEB;border:1px solid #FCD34D;border-left:4px solid #B45309;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#92400E;">' +
-            'Previously marked <strong>' + UI.esc(info.log.Visit_Status) + '</strong> on ' + UI.esc(UI.date(dateVal)) + ' — saving will update it to <strong>Visited</strong>.' +
-          '</div>';
-      } else {
-        bannerEl.innerHTML =
-          '<div style="background:#ECFDF5;border:1px solid #86EFAC;border-left:4px solid #16865B;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#166534;">' +
-            '✓ <strong>' + UI.esc(UI.date(dateVal)) + '</strong> is unmarked — ready to save Home Visit.' +
-          '</div>';
-      }
-    }
-    if (saveBtn) {
-      saveBtn.disabled = info.isVisited;
-      saveBtn.innerHTML = info.isVisited
-        ? ('Already Visited on ' + UI.esc(UI.date(dateVal)))
-        : '✓ Save Home Visit';
-    }
-  }
-
-  function openHvVisitModal(hvId, dateStr) {
-    var prof = HomeVisitStore.getPatientProfile(hvId);
-    if (!prof) return;
-    var pt = prof.patient;
-    var targetDate = dateStr || state.hvDate || state.today;
-    var paySection = renderHvVisitPaySectionHtml_(pt, targetDate);
-
-    var body =
-      '<div style="margin-bottom:10px;"><strong>' + UI.esc(pt.Patient_Name) + '</strong> (' + UI.esc(pt.HV_Patient_ID) + ')</div>' +
-      '<div class="form-grid" style="margin-bottom:10px;">' +
-        '<div class="form-group full">' +
-          '<label for="hvVisitDate">Visit Date * (Default Today — pick any old or today date)</label>' +
-          '<input id="hvVisitDate" type="date" class="input" value="' + UI.esc(targetDate) + '" onchange="App.onHvVisitDateChange(\'' + UI.esc(hvId) + '\')" oninput="App.onHvVisitDateChange(\'' + UI.esc(hvId) + '\')">' +
-          '<div id="hvVisitDateBanner" style="margin-top:6px;"></div>' +
-        '</div>' +
-      '</div>' +
-      '<div id="hvVisitPayWrap">' + paySection + '</div>' +
-      '<div class="form-group" style="margin-top:8px;"><label>Visit / Exercise Notes (optional)</label><input id="hvVisitNotes" class="input" placeholder="e.g., Knee flexion 110°, IFT + exercise done"></div>';
-    var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button id="hvVisitSaveBtn" type="button" class="btn btn-teal" onclick="App.submitHvVisit(\'' + UI.esc(hvId) + '\', \'' + UI.esc(targetDate) + '\')">✓ Save Home Visit</button>';
-    openModal('Mark Home Visit — Present / Visited', body, footer, true);
-    onHvVisitDateChange(hvId);
-  }
-
-  function submitHvVisit(hvId, dateStr) {
-    var dateEl = document.getElementById('hvVisitDate');
-    var chosenDate = (dateEl && dateEl.value) ? dateEl.value.trim() : (dateStr || state.today);
-    if (!chosenDate) {
-      toast('Please select a valid Visit Date.', 'warning');
-      return;
-    }
-    var lookup = getHvDateLookup_(hvId, chosenDate);
-    if (lookup.isVisited) {
-      toast('Already marked Visited on ' + UI.date(chosenDate) + '. Choose another old/unmarked date.', 'warning');
-      return;
-    }
-    var actEl = document.getElementById('hvVisitPayAction');
-    var amtEl = document.getElementById('hvVisitPayAmt');
-    var modeEl = document.getElementById('hvVisitPayMode');
-    var notesEl = document.getElementById('hvVisitNotes');
-    var payAction = actEl ? actEl.value : 'later';
     var collectingNow = payAction === 'paid' || payAction === 'collect_advance';
     var payload = {
       hvPatientId: hvId,
@@ -8295,8 +8327,10 @@ var App = (function () {
     _welcomeClockTimer = setInterval(updateWelcomeClock_, 15000);
     var overlay = document.getElementById('clinicWelcomeOverlay');
     if (overlay) {
+      var wasOpen = overlay.style.display && overlay.style.display !== 'none';
       overlay.style.display = 'flex';
       document.body.classList.add('welcome-open');
+      if (!wasOpen) pushHistoryOverlay_('welcome');
     }
     UI.refreshIcons();
   }
@@ -8381,6 +8415,7 @@ var App = (function () {
 
   return {
     navigate: navigate,
+    goBackOneStep: goBackOneStep,
     syncNow: syncNow,
     refreshSection: refreshSection,
     submitUnlock: submitUnlock,
