@@ -1593,3 +1593,46 @@ test('42) Package amount/start-date display hides session fee & reconciles unpai
   const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
   assert.match(cssSrc, /-webkit-fill-available/);
 });
+
+test('43) Correct Attendance updates payment method (e.g. Cash -> UPI) across Payments, Dashboard & Attendance board', () => {
+  const env = createGasTestEnv();
+  const reg = env.apiRegisterPatient({
+    patientName: 'Mode Fix Pt',
+    phoneNumber: '9800099887',
+    age: 32,
+    primaryReason: 'Neck pain',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  assert.equal(reg.ok, true);
+  const pid = reg.data.patient.Patient_ID;
+
+  const markRes = env.apiMarkAttendance({
+    patientId: pid,
+    visitDate: '2026-12-11',
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 200,
+    paymentMode: 'Cash',
+    idempotencyKey: 'ATT_CASH_1'
+  });
+  assert.equal(markRes.ok, true);
+  const attId = markRes.data.attendance.Attendance_ID;
+
+  let dash = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dash.paymentModesBreakdown.Cash, 200);
+  assert.equal(dash.paymentModesBreakdown.UPI, 0);
+
+  // Correct attendance payment mode from Cash -> UPI without requiring manual reason
+  const corrRes = env.apiCorrectAttendance(attId, 'Present', '', { paymentMode: 'UPI' });
+  assert.equal(corrRes.ok, true);
+
+  dash = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dash.paymentModesBreakdown.Cash, 0);
+  assert.equal(dash.paymentModesBreakdown.UPI, 200);
+
+  const board = env.apiGetDailyAttendance('2026-12-11').data;
+  const row = board.rows.find((r) => r.Attendance_ID === attId);
+  assert.equal(row.Payment_Badge, 'Paid (UPI)');
+});

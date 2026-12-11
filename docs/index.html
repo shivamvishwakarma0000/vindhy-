@@ -9597,15 +9597,47 @@ var App = (function () {
   }
 
   function openCorrectAttendanceModal(attendanceId, currentStatus, patientId) {
+    var prof = (Store.hasSnapshot() && patientId) ? Store.getPatientProfile(resolveAliasedId(patientId)) : null;
     var existingAtt = null;
-    if (state.activeProfileData && state.activeProfileData.attendanceHistory) {
+    if (prof && prof.attendanceHistory) {
+      existingAtt = prof.attendanceHistory.find(function (x) { return x.Attendance_ID === attendanceId; }) || null;
+    }
+    if (!existingAtt && state.activeProfileData && state.activeProfileData.attendanceHistory) {
       existingAtt = state.activeProfileData.attendanceHistory.find(function (x) { return x.Attendance_ID === attendanceId; }) || null;
     }
     var notesVal = existingAtt && existingAtt.Session_Notes !== '[Restricted]' ? (existingAtt.Session_Notes || '') : '';
     var fuVal = existingAtt ? (existingAtt.Followup_Date || '') : '';
 
+    var chargesList = (prof && prof.charges) || (state.activeProfileData && state.activeProfileData.charges) || [];
+    var paysList = (prof && prof.payments) || (state.activeProfileData && state.activeProfileData.payments) || [];
+    var linkedChg = chargesList.find(function (c) { return c.Related_Attendance_ID === attendanceId && c.Charge_Status !== 'Cancelled'; }) || null;
+    var linkedPay = null;
+    if (linkedChg) {
+      linkedPay = paysList.find(function (py) {
+        return py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Related_Charge_ID === linkedChg.Charge_ID;
+      }) || null;
+    }
+    if (!linkedPay && existingAtt && existingAtt.Visit_Date) {
+      linkedPay = paysList.find(function (py) {
+        return py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Transaction_Date === existingAtt.Visit_Date;
+      }) || null;
+    }
+    var modesList = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) { return m.trim(); }).filter(Boolean);
+    var payModeGroupHtml = linkedPay
+      ? '<div class="form-group"><label>Payment Method (Paid: ' + UI.money(linkedPay.Amount) + ')</label>' +
+          '<select id="corrPayMode" class="select">' +
+            modesList.map(function (m) {
+              return '<option value="' + UI.esc(m) + '"' + (m === linkedPay.Payment_Mode ? ' selected' : '') + '>' + UI.esc(m) + '</option>';
+            }).join('') +
+          '</select>' +
+          '<input type="hidden" id="corrOrigPayMode" value="' + UI.esc(linkedPay.Payment_Mode || '') + '">' +
+          '<input type="hidden" id="corrOrigPayId" value="' + UI.esc(linkedPay.Transaction_ID || '') + '">' +
+        '</div>'
+      : '';
+
     var body =
-      '<div class="alert alert-warning">Historical attendance corrections are logged in the Audit Log and automatically recalculate session counts, First Visit Date, and unpaid/advance charges.</div>' +
+      '<div class="alert alert-warning">Corrections update attendance, session counts, and payment method across Daily Reports, Cash/UPI totals &amp; Patient Ledger.</div>' +
+      '<input type="hidden" id="corrOrigStatus" value="' + UI.esc(currentStatus) + '">' +
       '<div class="form-grid">' +
         '<div class="form-group"><label>Current Status</label><input class="input" disabled value="' + UI.esc(currentStatus) + '"></div>' +
         '<div class="form-group"><label>New Status *</label><select id="corrStatus" class="select">' +
@@ -9613,31 +9645,50 @@ var App = (function () {
             return '<option' + (s === currentStatus ? ' selected' : '') + '>' + s + '</option>';
           }).join('') +
         '</select></div>' +
+        payModeGroupHtml +
         '<div class="form-group"><label>Follow-up Date</label><input id="corrFollowup" type="date" class="input" value="' + UI.esc(fuVal) + '"></div>' +
         '<div class="form-group"><label>Session Notes</label><input id="corrNotes" class="input" value="' + UI.esc(notesVal) + '" placeholder="Optional session notes"></div>' +
-        '<div class="form-group full"><label>Reason for Correction *</label><input id="corrReason" class="input" required placeholder="e.g., Marked absent by mistake, updated session notes"></div>' +
+        '<div class="form-group full"><label>Reason for Correction ' + (linkedPay ? '(Auto-filled if changing Payment Method)' : '*') + '</label><input id="corrReason" class="input" placeholder="e.g., Changed Cash to UPI, marked absent by mistake"></div>' +
       '</div>';
     var footer = '<button class="btn btn-secondary" onclick="App.closeModal()">Cancel</button>' +
-      '<button class="btn btn-primary" onclick="App.submitCorrectAttendance(\'' + UI.esc(attendanceId) + '\', \'' + UI.esc(patientId) + '\')">Save Correction</button>';
+      '<button id="corrSaveBtn" class="btn btn-primary" onclick="App.submitCorrectAttendance(\'' + UI.esc(attendanceId) + '\', \'' + UI.esc(patientId) + '\')">Save Correction</button>';
     openModal('Correct / Edit Attendance Record', body, footer, true);
   }
 
   function submitCorrectAttendance(attendanceId, patientId) {
+    var payModeEl = document.getElementById('corrPayMode');
+    var origPayEl = document.getElementById('corrOrigPayMode');
+    var origPayIdEl = document.getElementById('corrOrigPayId');
+    var origStatusEl = document.getElementById('corrOrigStatus');
+    var newStatus = document.getElementById('corrStatus').value;
     var reason = document.getElementById('corrReason').value.trim();
-    if (!reason) { toast('Correction reason is required.', 'warning'); return; }
+    var payModeChanged = !!(payModeEl && origPayEl && payModeEl.value !== origPayEl.value);
+    if (!reason) {
+      if (payModeChanged) {
+        reason = 'Changed payment method from ' + (origPayEl.value || 'previous') + ' to ' + payModeEl.value;
+      } else {
+        toast('Correction reason is required.', 'warning');
+        return;
+      }
+    }
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
+    var btn = document.getElementById('corrSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     var extraFields = {
       sessionNotes: document.getElementById('corrNotes').value.trim(),
-      followupDate: document.getElementById('corrFollowup').value.trim()
+      followupDate: document.getElementById('corrFollowup').value.trim(),
+      paymentMode: payModeEl ? payModeEl.value : '',
+      paymentId: origPayIdEl ? origPayIdEl.value : ''
     };
-    callApi('apiCorrectAttendance', attendanceId, document.getElementById('corrStatus').value, reason, extraFields).then(function () {
+    callApi('apiCorrectAttendance', attendanceId, newStatus, reason, extraFields).then(function () {
       closeModal();
-      toast('Attendance corrected and recalculated.', 'success');
+      toast('Attendance & payment method updated.', 'success');
       if (state.page === 'profile') openProfile(patientId);
       else loadAttendance();
     }).catch(function () {
       state.activeModalSubmitLock = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Save Correction'; }
     });
   }
 
@@ -13887,7 +13938,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiqtecr","builtAt":"2026-12-11T08:47:40.011Z","parentCommit":"4e8e94e6f7b8391d65998e17f9e60f73c9f04770","parentShort":"4e8e94e"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxirq9th","builtAt":"2026-12-11T09:13:13.781Z","parentCommit":"e642ce9b734bff814cad80ea2fed72e380f6421e","parentShort":"e642ce9"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

@@ -716,9 +716,14 @@ var AttendanceService = (function () {
    */
   function correctAttendance(attendanceId, newStatus, correctionReason, extraFields) {
     return Database.withLock(function () {
+      var extras = extraFields || {};
       var ctx = Security.requirePermission('attendance.correct');
       var status = Validation.assertEnum(newStatus, CONFIG.ENUMS.ATTENDANCE_STATUS, 'Attendance Status');
+      var requestedPayMode = extras.paymentMode ? Validation.assertEnum(extras.paymentMode, CONFIG.ENUMS.PAYMENT_MODES, 'Payment Mode') : '';
       var reason = Validation.cleanText(correctionReason, 250);
+      if (!reason && requestedPayMode) {
+        reason = 'Updated payment method to ' + requestedPayMode;
+      }
       if (!reason) {
         throw new Error('A correction reason is required when modifying historical attendance.');
       }
@@ -740,7 +745,6 @@ var AttendanceService = (function () {
         Session_Notes: target.Session_Notes
       };
 
-      var extras = extraFields || {};
       var now = Validation.nowTimestampIST();
       var patch = {
         Attendance_Status: status,
@@ -788,6 +792,45 @@ var AttendanceService = (function () {
           }
           if (reversedAdv > 0) {
             Security.logAudit('Charge', ch.Charge_ID, 'REVERSE_ADVANCE', 'Reversed ₹' + reversedAdv + ' advance due to attendance correction', null, null);
+          }
+        }
+      }
+
+      // Allow changing Payment_Mode (e.g., Cash <-> UPI) for this attendance payment when Present
+      if (requestedPayMode && status === 'Present') {
+        var allChgsForMode = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+        var attChgIds = {};
+        for (var mc = 0; mc < allChgsForMode.length; mc++) {
+          if (allChgsForMode[mc].Related_Attendance_ID === attendanceId && allChgsForMode[mc].Charge_Status !== 'Cancelled') {
+            attChgIds[allChgsForMode[mc].Charge_ID] = true;
+          }
+        }
+        var allPays = Database.readSheetObjects(CONFIG.SHEETS.PAYMENTS);
+        var matchingPays = [];
+        if (extras.paymentId) {
+          matchingPays = allPays.filter(function (py) {
+            return py.Transaction_ID === extras.paymentId && py.Patient_ID === target.Patient_ID && py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment';
+          });
+        }
+        if (matchingPays.length === 0) {
+          matchingPays = allPays.filter(function (py) {
+            return py.Patient_ID === target.Patient_ID && py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Related_Charge_ID && attChgIds[py.Related_Charge_ID];
+          });
+        }
+        if (matchingPays.length === 0 && target.Visit_Date) {
+          var sameDayPays = allPays.filter(function (py) {
+            return py.Patient_ID === target.Patient_ID && py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Transaction_Date === target.Visit_Date;
+          });
+          if (sameDayPays.length > 0) matchingPays = [sameDayPays[sameDayPays.length - 1]];
+        }
+        for (var mp = 0; mp < matchingPays.length; mp++) {
+          var pyRow = matchingPays[mp];
+          if (pyRow.Payment_Mode !== requestedPayMode) {
+            var oldMode = pyRow.Payment_Mode;
+            Database.updateRowById(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', pyRow.Transaction_ID, {
+              Payment_Mode: requestedPayMode
+            });
+            Security.logAudit('Payment', pyRow.Transaction_ID, 'UPDATE_PAYMENT_MODE', 'Changed payment mode from ' + oldMode + ' to ' + requestedPayMode, { Payment_Mode: oldMode }, { Payment_Mode: requestedPayMode });
           }
         }
       }
