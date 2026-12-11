@@ -1166,17 +1166,17 @@ var App = (function () {
     function renderHvSearchRes(hvRows, q) {
       var safeQ = UI.esc(q.replace(/'/g, ''));
       var askAiFooter = '<div class="search-ai-footer" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')">' +
-        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask Home Visit AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
-        '<span>Ask HV AI →</span>' +
+        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
+        '<span>Ask AI →</span>' +
       '</div>';
       if (!hvRows || hvRows.length === 0) {
         dropdown.innerHTML =
           '<div style="padding:18px 14px;text-align:center;">' +
             '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No Home Visit patient found for "' + UI.esc(q) + '"</div>' +
-            '<div class="help-text" style="margin-bottom:10px;">Showing only Home Visit records (separate from Clinic). Ask HV AI or register a new Home Visit patient.</div>' +
+            '<div class="help-text" style="margin-bottom:10px;">Showing only Home Visit records (separate from Clinic). Ask AI or register a new Home Visit patient.</div>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')"><i data-lucide="sparkles"></i> Ask HV AI</button>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'hv-register\')">+ Register HV Patient</button>' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')"><i data-lucide="sparkles"></i> Ask AI</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'hv-register\')">+ Register Patient</button>' +
             '</div>' +
           '</div>';
         dropdown.classList.add('open');
@@ -6395,7 +6395,7 @@ var App = (function () {
         state.hvQuery
           ? 'Searched ONLY Home Visit records (Clinic patients stay separate).'
           : 'Register your first Home Visit patient with Per-Day, 15-Day / 1-Month Advance, or Pay After 15D / 1M Postpaid plan.',
-        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register HV Patient</button>'
+        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register Patient</button>'
       );
     }
 
@@ -6510,7 +6510,7 @@ var App = (function () {
       '<div class="toolbar-group" style="width:auto;">' +
         '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="App.navigate(\'dashboard\')"><i data-lucide="arrow-left"></i> Clinic</button>' +
         '<input type="date" class="input" style="width:145px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
-        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register HV</button>' +
+        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register Patient</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
       '</div>' +
     '</div>';

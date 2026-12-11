@@ -598,7 +598,8 @@
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    justify-content: space-between;
+    gap: 5px;
     transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
   }
 
@@ -1763,6 +1764,16 @@
     .modal-body .form-grid, .modal-body .grid-2 { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
     .modal-footer { padding: 12px 14px; flex-wrap: wrap; }
     .modal-footer .btn { flex: 1; min-width: 110px; }
+    .mobile-card .badge { white-space: normal; line-height: 1.25; }
+    .hv-portal-hero { padding: 14px; }
+    .hv-portal-hero .toolbar-group { width: 100% !important; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .hv-portal-hero .toolbar-group .input { width: 100% !important; }
+    .hv-portal-hero .toolbar-group .btn { width: 100%; justify-content: center; min-height: 36px; }
+    .hv-search-bar { padding: 5px 6px 5px 10px; gap: 5px; }
+    .hv-search-bar .btn { min-height: 34px; height: 34px; padding: 0 10px; white-space: nowrap; flex-shrink: 0; }
+    .hv-action-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .hv-action-row > :first-child { grid-column: 1 / -1; }
+    .hv-action-row .btn { width: 100%; min-width: 0; justify-content: center; padding: 0 8px; }
   }
 
   @media (max-width: 560px) {
@@ -1770,7 +1781,8 @@
     .kpi-card { padding: 11px 12px; }
     .kpi-value { font-size: 17px; }
     .dash-mini-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .stat-mini { padding: 8px 10px; }
+    .stat-row-box:not(.dash-mini-strip):not(.pay-stat-4) > .stat-mini:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .stat-mini { padding: 9px 10px; display: flex; flex-direction: column; justify-content: center; }
     .stat-mini .val { font-size: 15.5px; }
     .page-heading { font-size: 15.5px; }
     .pay-stat-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2217,7 +2229,6 @@
   }
   @media (max-width: 768px) {
     .hv-search-bar input { font-size: 16px; }
-    .hv-action-row .btn { flex: 1 1 auto; min-height: 36px; justify-content: center; }
   }
 </style>
 
@@ -3197,6 +3208,16 @@ var Store = (function () {
         ch.Amount_Paid = fromPaise(toPaise(ch.Amount_Paid) + allocP);
         ch.Remaining_Due = fromPaise(dueP - allocP);
         ch.Charge_Status = toPaise(ch.Remaining_Due) === 0 ? 'Paid' : 'Partially Paid';
+        if (ch.Charge_Type === 'Package') {
+          var ptPkgsSync = (_byPt && _byPt.packages[payload.patientId]) || [];
+          for (var ps = 0; ps < ptPkgsSync.length; ps++) {
+            var spk = ptPkgsSync[ps];
+            if (String(ch.Description || '').indexOf('[' + spk.Package_ID + ']') !== -1) {
+              spk.Amount_Paid = ch.Amount_Paid;
+              spk.Balance_Amount = ch.Remaining_Due;
+            }
+          }
+        }
         remP -= allocP;
       }
     }
@@ -7065,17 +7086,17 @@ var App = (function () {
     function renderHvSearchRes(hvRows, q) {
       var safeQ = UI.esc(q.replace(/'/g, ''));
       var askAiFooter = '<div class="search-ai-footer" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')">' +
-        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask Home Visit AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
-        '<span>Ask HV AI →</span>' +
+        '<span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Ask AI about &ldquo;' + UI.esc(q) + '&rdquo;</span>' +
+        '<span>Ask AI →</span>' +
       '</div>';
       if (!hvRows || hvRows.length === 0) {
         dropdown.innerHTML =
           '<div style="padding:18px 14px;text-align:center;">' +
             '<div style="font-weight:600;color:var(--navy);margin-bottom:4px;">No Home Visit patient found for "' + UI.esc(q) + '"</div>' +
-            '<div class="help-text" style="margin-bottom:10px;">Showing only Home Visit records (separate from Clinic). Ask HV AI or register a new Home Visit patient.</div>' +
+            '<div class="help-text" style="margin-bottom:10px;">Showing only Home Visit records (separate from Clinic). Ask AI or register a new Home Visit patient.</div>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')"><i data-lucide="sparkles"></i> Ask HV AI</button>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'hv-register\')">+ Register HV Patient</button>' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.askHvAi(\'' + safeQ + '\')"><i data-lucide="sparkles"></i> Ask AI</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'globalSearchDropdown\').classList.remove(\'open\');App.navigate(\'hv-register\')">+ Register Patient</button>' +
             '</div>' +
           '</div>';
         dropdown.classList.add('open');
@@ -12294,7 +12315,7 @@ var App = (function () {
         state.hvQuery
           ? 'Searched ONLY Home Visit records (Clinic patients stay separate).'
           : 'Register your first Home Visit patient with Per-Day, 15-Day / 1-Month Advance, or Pay After 15D / 1M Postpaid plan.',
-        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register HV Patient</button>'
+        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register Patient</button>'
       );
     }
 
@@ -12409,7 +12430,7 @@ var App = (function () {
       '<div class="toolbar-group" style="width:auto;">' +
         '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="App.navigate(\'dashboard\')"><i data-lucide="arrow-left"></i> Clinic</button>' +
         '<input type="date" class="input" style="width:145px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
-        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register HV</button>' +
+        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register Patient</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
       '</div>' +
     '</div>';
@@ -13558,7 +13579,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiiilyv","builtAt":"2026-12-11T04:55:19.735Z","parentCommit":"074988e09de5e05b68a5f0f3818a808454fdf745","parentShort":"074988e"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiitvxb","builtAt":"2026-12-11T05:04:05.855Z","parentCommit":"c49f23dca2c3b67bbcb8f6d0a441193fea76b653","parentShort":"c49f23d"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

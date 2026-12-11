@@ -672,6 +672,16 @@ var Store = (function () {
         ch.Amount_Paid = fromPaise(toPaise(ch.Amount_Paid) + allocP);
         ch.Remaining_Due = fromPaise(dueP - allocP);
         ch.Charge_Status = toPaise(ch.Remaining_Due) === 0 ? 'Paid' : 'Partially Paid';
+        if (ch.Charge_Type === 'Package') {
+          var ptPkgsSync = (_byPt && _byPt.packages[payload.patientId]) || [];
+          for (var ps = 0; ps < ptPkgsSync.length; ps++) {
+            var spk = ptPkgsSync[ps];
+            if (String(ch.Description || '').indexOf('[' + spk.Package_ID + ']') !== -1) {
+              spk.Amount_Paid = ch.Amount_Paid;
+              spk.Balance_Amount = ch.Remaining_Due;
+            }
+          }
+        }
         remP -= allocP;
       }
     }
