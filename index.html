@@ -2966,6 +2966,44 @@ var Store = (function () {
         });
       }
     }
+    // Absorb overlapping Per-session charges in [startDate .. expiryDate] & count existing Present visits
+    var exChgs = _snap.charges || [];
+    for (var ci = 0; ci < exChgs.length; ci++) {
+      var chEx = exChgs[ci];
+      if (chEx.Patient_ID !== payload.patientId || chEx.Charge_Status === 'Cancelled' || chEx.Charge_Type !== 'Per-session') continue;
+      if (!chEx.Charge_Date || chEx.Charge_Date < startDate || (expiryDate && chEx.Charge_Date > expiryDate)) continue;
+      var exPaidP = toPaise(chEx.Amount_Paid || 0);
+      if (exPaidP === 0) {
+        chEx.Net_Amount = 0;
+        chEx.Remaining_Due = 0;
+        chEx.Charge_Status = 'Cancelled';
+        chEx.Description = (chEx.Description || 'Session') + ' [Covered by Package ' + pkgId + ']';
+      } else if (toPaise(chEx.Remaining_Due || 0) > 0) {
+        chEx.Net_Amount = fromPaise(exPaidP);
+        chEx.Remaining_Due = 0;
+        chEx.Charge_Status = 'Paid';
+        chEx.Description = (chEx.Description || 'Session') + ' [Due covered by Package ' + pkgId + ']';
+      }
+    }
+    var exAtts = _snap.attendance || [];
+    var exDateSet = {};
+    var exPresentCnt = 0;
+    var allowMultPkg = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    for (var ai = 0; ai < exAtts.length; ai++) {
+      var atEx = exAtts[ai];
+      if (atEx.Patient_ID !== payload.patientId || atEx.Attendance_Status !== 'Present') continue;
+      if (!atEx.Visit_Date || atEx.Visit_Date < startDate || (expiryDate && atEx.Visit_Date > expiryDate)) continue;
+      if (allowMultPkg || !exDateSet[atEx.Visit_Date]) {
+        exDateSet[atEx.Visit_Date] = true;
+        exPresentCnt++;
+      }
+    }
+    if (exPresentCnt > 0) {
+      var usedOpt = Math.min(totalSessions, exPresentCnt);
+      pkgObj.Sessions_Used = usedOpt;
+      pkgObj.Sessions_Remaining = Math.max(0, totalSessions - usedOpt);
+      if (pkgObj.Sessions_Remaining === 0) pkgObj.Package_Status = 'Completed';
+    }
     return pkgObj;
   }
 
@@ -3994,17 +4032,50 @@ var Store = (function () {
     var activePatients = 0;
     for (var i = 0; i < _snap.patients.length; i++) if (_snap.patients[i].Patient_Status === 'Active') activePatients++;
 
+    var monthKey = String(date).slice(0, 7);
     var directP = 0, advP = 0, refP = 0, modeP = {};
+    var mColP = 0, mDirP = 0, mAdvP = 0, mRefP = 0, mModeP = {};
+    var aColP = 0, aDirP = 0, aAdvP = 0, aRefP = 0, aModeP = {};
     for (var t = 0; t < _snap.payments.length; t++) {
       var tx = _snap.payments[t];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Correction_Status === 'Voided') continue;
       var amtP = toPaise(tx.Amount);
-      if (tx.Transaction_Type === 'Payment') { directP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Advance Deposit') { advP += amtP; modeP[tx.Payment_Mode] = (modeP[tx.Payment_Mode] || 0) + amtP; }
-      else if (tx.Transaction_Type === 'Refund') { refP += amtP; }
+      var txD = String(tx.Transaction_Date || '');
+      var txM = txD.slice(0, 7);
+      var mNm = tx.Payment_Mode || 'Cash';
+      if (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit') {
+        var isDir = tx.Transaction_Type === 'Payment';
+        aColP += amtP;
+        if (isDir) aDirP += amtP; else aAdvP += amtP;
+        aModeP[mNm] = (aModeP[mNm] || 0) + amtP;
+        if (txM === monthKey) {
+          mColP += amtP;
+          if (isDir) mDirP += amtP; else mAdvP += amtP;
+          mModeP[mNm] = (mModeP[mNm] || 0) + amtP;
+        }
+        if (txD === date) {
+          if (isDir) directP += amtP; else advP += amtP;
+          modeP[mNm] = (modeP[mNm] || 0) + amtP;
+        }
+      } else if (tx.Transaction_Type === 'Refund') {
+        aRefP += amtP;
+        if (txM === monthKey) mRefP += amtP;
+        if (txD === date) refP += amtP;
+      }
     }
-    var duesP = 0;
-    for (var c = 0; c < _snap.charges.length; c++) if (_snap.charges[c].Charge_Status !== 'Cancelled') duesP += toPaise(_snap.charges[c].Remaining_Due);
+    var duesP = 0, mBilledP = 0, mPendingP = 0, aBilledP = 0;
+    for (var c = 0; c < _snap.charges.length; c++) {
+      var chRow = _snap.charges[c];
+      if (chRow.Charge_Status === 'Cancelled') continue;
+      var chNet = toPaise(chRow.Net_Amount);
+      var chRem = toPaise(chRow.Remaining_Due);
+      duesP += chRem;
+      aBilledP += chNet;
+      if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
+        mBilledP += chNet;
+        mPendingP += chRem;
+      }
+    }
 
     var upcoming = 0, overdue = 0;
     for (var a = 0; a < _snap.appointments.length; a++) {
@@ -4013,18 +4084,31 @@ var Store = (function () {
       if (ap.Appointment_Date > date && ap.Appointment_Date <= upcomingEnd) upcoming++;
       else if (ap.Appointment_Date < date) overdue++;
     }
-    var modes = {};
-    for (var m = 0; m < PAYMENT_MODES.length; m++) modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
+    function buildModes(src) {
+      var out = {};
+      for (var m = 0; m < PAYMENT_MODES.length; m++) out[PAYMENT_MODES[m]] = fromPaise(src[PAYMENT_MODES[m]] || 0);
+      return out;
+    }
 
     return {
-      date: date, totalRegisteredPatients: _snap.patients.length, activePatients: activePatients,
+      date: date, monthKey: monthKey, totalRegisteredPatients: _snap.patients.length, activePatients: activePatients,
       newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
       totalScheduledToday: board.summary.totalScheduled, presentToday: board.summary.present,
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
       todayPaymentCollection: fromPaise(directP + advP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
+      monthCollection: fromPaise(mColP), monthDirectPayments: fromPaise(mDirP),
+      monthAdvanceDeposits: fromPaise(mAdvP), monthRefunds: fromPaise(mRefP),
+      monthNetCollection: fromPaise(mColP - mRefP), monthBilledBudget: fromPaise(mBilledP),
+      monthUnpaidPending: fromPaise(mPendingP),
+      allTimeCollection: fromPaise(aColP), allTimeDirectPayments: fromPaise(aDirP),
+      allTimeAdvanceDeposits: fromPaise(aAdvP), allTimeRefunds: fromPaise(aRefP),
+      allTimeNetCollection: fromPaise(aColP - aRefP), allTimeBilledBudget: fromPaise(aBilledP),
       outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
-      paymentModesBreakdown: modes, todayScheduleRows: board.rows.slice(0, 30),
+      paymentModesBreakdown: buildModes(modeP),
+      monthModesBreakdown: buildModes(mModeP),
+      allTimeModesBreakdown: buildModes(aModeP),
+      todayScheduleRows: board.rows.slice(0, 30),
       duplicatePresentAlerts: board.duplicatePresentAlerts || []
     };
   }
@@ -7714,11 +7798,41 @@ var App = (function () {
 
     var isToday = d.date === state.today;
     var dispDate = UI.date(d.date);
-    var modesHtml = Object.keys(d.paymentModesBreakdown || {}).map(function (mode) {
+    var monLbl = UI.month(d.monthKey || String(d.date || '').slice(0, 7));
+    var modesList = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
+    var todayModesMap = d.paymentModesBreakdown || {};
+    var monthModesMap = d.monthModesBreakdown || {};
+    var allTimeModesMap = d.allTimeModesBreakdown || {};
+
+    var modesHtml = modesList.map(function (mode) {
       return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">' +
         '<span style="color:var(--text-muted);">' + UI.esc(mode) + '</span>' +
-        '<strong class="mono">' + UI.money(d.paymentModesBreakdown[mode]) + '</strong></div>';
+        '<strong class="mono">' + UI.money(todayModesMap[mode] || 0) + '</strong></div>';
     }).join('');
+
+    var monthAndTotalModesHtml =
+      '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px;">' +
+        '<div class="stat-mini status-box-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
+          '<div class="lbl">Monthly Earned (' + UI.esc(monLbl) + ')</div>' +
+          '<div class="val mono">' + UI.money(d.monthCollection || 0) + '</div>' +
+        '</div>' +
+        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
+          '<div class="lbl">All-Time Total Received</div>' +
+          '<div class="val mono" style="color:var(--success);">' + UI.money(d.allTimeCollection || 0) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Mode</th><th style="text-align:right;">Month (' + UI.esc(monLbl) + ')</th><th style="text-align:right;">All-Time Total</th></tr></thead><tbody>' +
+      modesList.map(function (mode) {
+        return '<tr><td>' + UI.esc(mode) + '</td>' +
+          '<td class="mono" style="text-align:right;font-weight:600;">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
+          '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);">' + UI.money(allTimeModesMap[mode] || 0) + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div>' +
+      '<div class="help-text" style="margin-top:10px;">Received Cash/UPI only (Unpaid Postpaid / pending packages excluded until money is received). ' +
+        'Total Budget Billed: <strong class="mono">' + UI.money(d.allTimeBilledBudget || 0) + '</strong> • ' +
+        'Pending Unpaid / Postpaid Dues: <strong class="mono" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</strong>' +
+        ((d.monthRefunds > 0 || d.allTimeRefunds > 0) ? ' • Refunds (Mo/Total): ' + UI.money(d.monthRefunds || 0) + ' / ' + UI.money(d.allTimeRefunds || 0) : '') +
+      '</div>';
 
     var schedHtml = (!d.todayScheduleRows || d.todayScheduleRows.length === 0)
       ? UI.emptyState('calendar', 'No appointments on ' + dispDate, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
@@ -7774,11 +7888,11 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
+        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
-          '<div class="kpi-label"><span>Outstanding Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
+          '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
           '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
-          '<div class="kpi-sub">' + d.activePatients + ' active • ' + d.totalRegisteredPatients + ' total patients</div>' +
+          '<div class="kpi-sub">Postpaid &amp; unpaid • Not in earned total</div>' +
         '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
@@ -7793,21 +7907,28 @@ var App = (function () {
       '</div>' +
 
 
-      '<div class="grid-2">' +
+      '<div class="grid-2" style="margin-bottom:18px;">' +
         '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
-          '</div>' +
-          '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
-        '</div>' +
-        '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Collections by Payment Mode (' + UI.esc(dispDate) + ')</h3></div>' +
+          '<div class="card-header"><h3 class="card-title">Today Collection (' + UI.esc(dispDate) + ')</h3></div>' +
           '<div class="card-body">' +
             modesHtml +
-            '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Total Collected</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
-            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:6px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
+            '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Today Total Received</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
+            '<div class="help-text" style="margin-top:6px;">Only cash/UPI/card actually received on ' + UI.esc(dispDate) + '.</div>' +
+            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:4px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
           '</div>' +
         '</div>' +
+        '<div class="card">' +
+          '<div class="card-header"><h3 class="card-title">Monthly &amp; Total Collection (Cash / UPI)</h3>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.navigate(\'payments\')">Payments →</button>' +
+          '</div>' +
+          '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
+          '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
+        '</div>' +
+        '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
       '</div>';
 
     UI.refreshIcons();
@@ -8440,11 +8561,19 @@ var App = (function () {
               var linkedDue = dueLookup.byAttId[a.Attendance_ID] || (!dueLookup.allByAttId[a.Attendance_ID] && a.Attendance_Status === 'Present' && dueLookup.byDate[a.Visit_Date] ? { Remaining_Due: dueLookup.byDate[a.Visit_Date] } : null);
               var linkedChg = dueLookup.allByAttId[a.Attendance_ID] || null;
               var isDueRow = !!(linkedDue && Number(linkedDue.Remaining_Due || 0) > 0);
+              var coveringPkg = (!linkedChg && a.Attendance_Status === 'Present' && prof.packages && prof.packages.length > 0)
+                ? prof.packages.find(function (pk) {
+                    return pk.Package_Status !== 'Cancelled' && (!pk.Start_Date || pk.Start_Date <= a.Visit_Date) && (!pk.Expiry_Date || pk.Expiry_Date >= a.Visit_Date);
+                  })
+                : null;
+              var coveringPkgInfo = (coveringPkg && Store.getPackageBillingInfo) ? Store.getPackageBillingInfo(coveringPkg) : null;
               var payCell = isDueRow
                 ? '<span class="badge badge-danger">Due ' + UI.money(linkedDue.Remaining_Due) + '</span>'
-                : (linkedChg
-                  ? UI.statusBadge(linkedChg.Charge_Status || 'Paid')
-                  : (a.Attendance_Status === 'Absent' ? '<span class="help-text">No charge</span>' : '<span class="badge badge-success">Paid / Covered</span>'));
+                : (coveringPkgInfo
+                  ? UI.statusBadge(coveringPkgInfo.detailedBadge)
+                  : (linkedChg
+                    ? UI.statusBadge(linkedChg.Charge_Status || 'Paid')
+                    : (a.Attendance_Status === 'Absent' ? '<span class="help-text">No charge</span>' : '<span class="badge badge-success">Paid / Covered</span>')));
               return '<tr class="' + (isDueRow ? 'row-due-unpaid' : '') + '">' +
                 '<td class="mono">' + (isDueRow ? '<span class="due-date-tag-solid" title="Payment not done on this date">' + UI.esc(UI.date(a.Visit_Date)) + '</span>' : UI.esc(UI.date(a.Visit_Date))) + '</td>' +
                 '<td>' + UI.statusBadge(a.Attendance_Status) + (a.Corrected_By ? '<div class="help-text">Corrected: ' + UI.esc(a.Correction_Reason) + '</div>' : '') + '</td>' +
@@ -13617,7 +13746,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxino8qk","builtAt":"2026-12-11T07:19:40.604Z","parentCommit":"f1afda137d9ac1a00e8a9a31168cf29f73ec37e6","parentShort":"f1afda1"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxiod37f","builtAt":"2026-12-11T07:38:59.835Z","parentCommit":"9b82837b6c76715e4c69f5d11804d23de84d5c17","parentShort":"9b82837"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

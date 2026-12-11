@@ -54,6 +54,101 @@ var PackagesService = (function () {
     };
   }
 
+  function reconcilePackageCoverageInternal_(pkgRecord, preloadedCharges, preloadedAttendance, allowMultiple) {
+    if (!pkgRecord || !pkgRecord.Package_ID || !pkgRecord.Patient_ID || !pkgRecord.Start_Date) return false;
+    var pid = pkgRecord.Patient_ID;
+    var startDate = String(pkgRecord.Start_Date);
+    var expDate = String(pkgRecord.Expiry_Date || '');
+    var pkgId = pkgRecord.Package_ID;
+    var changed = false;
+
+    var charges = preloadedCharges || Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    for (var i = 0; i < charges.length; i++) {
+      var ch = charges[i];
+      if (ch.Patient_ID !== pid || ch.Charge_Status === 'Cancelled' || ch.Charge_Type !== 'Per-session') continue;
+      if (!ch.Charge_Date || ch.Charge_Date < startDate || (expDate && ch.Charge_Date > expDate)) continue;
+      var paidP = Validation.toPaise(ch.Amount_Paid || 0);
+      var remP = Validation.toPaise(ch.Remaining_Due || 0);
+      if (paidP === 0) {
+        var newDescZero = Validation.cleanText((ch.Description || 'Session') + ' [Covered by Package ' + pkgId + ']', 200);
+        Database.updateRowById(CONFIG.SHEETS.CHARGES, 'Charge_ID', ch.Charge_ID, {
+          Net_Amount: 0,
+          Remaining_Due: 0,
+          Charge_Status: 'Cancelled',
+          Description: newDescZero
+        });
+        ch.Net_Amount = 0;
+        ch.Remaining_Due = 0;
+        ch.Charge_Status = 'Cancelled';
+        ch.Description = newDescZero;
+        changed = true;
+      } else if (remP > 0) {
+        var paidMoney = Validation.fromPaise(paidP);
+        var newDescPart = Validation.cleanText((ch.Description || 'Session') + ' [Due covered by Package ' + pkgId + ']', 200);
+        Database.updateRowById(CONFIG.SHEETS.CHARGES, 'Charge_ID', ch.Charge_ID, {
+          Net_Amount: paidMoney,
+          Remaining_Due: 0,
+          Charge_Status: 'Paid',
+          Description: newDescPart
+        });
+        ch.Net_Amount = paidMoney;
+        ch.Remaining_Due = 0;
+        ch.Charge_Status = 'Paid';
+        ch.Description = newDescPart;
+        changed = true;
+      }
+    }
+
+    // Also count Present attendance visits already inside [Start_Date .. Expiry_Date]
+    var atts = preloadedAttendance || Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var presentDateSet = {};
+    var presentCount = 0;
+    for (var a = 0; a < atts.length; a++) {
+      var att = atts[a];
+      if (att.Patient_ID !== pid || att.Attendance_Status !== 'Present') continue;
+      if (!att.Visit_Date || att.Visit_Date < startDate || (expDate && att.Visit_Date > expDate)) continue;
+      if (allowMultiple) {
+        presentCount++;
+      } else if (!presentDateSet[att.Visit_Date]) {
+        presentDateSet[att.Visit_Date] = true;
+        presentCount++;
+      }
+    }
+    var totalSess = Number(pkgRecord.Total_Sessions || 0);
+    var curUsed = Number(pkgRecord.Sessions_Used || 0);
+    var targetUsed = Math.min(totalSess, presentCount);
+    if (totalSess > 0 && targetUsed > curUsed) {
+      var targetRem = Math.max(0, totalSess - targetUsed);
+      var targetStatus = targetRem === 0 ? 'Completed' : (pkgRecord.Package_Status || 'Active');
+      Database.updateRowById(CONFIG.SHEETS.PACKAGES, 'Package_ID', pkgId, {
+        Sessions_Used: targetUsed,
+        Sessions_Remaining: targetRem,
+        Package_Status: targetStatus
+      });
+      pkgRecord.Sessions_Used = targetUsed;
+      pkgRecord.Sessions_Remaining = targetRem;
+      pkgRecord.Package_Status = targetStatus;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function reconcileAllActivePackageOverlaps(preloadedPkgs, preloadedChgs, preloadedAtts, allowMultiple) {
+    var pkgs = preloadedPkgs || Database.readSheetObjects(CONFIG.SHEETS.PACKAGES);
+    if (!pkgs || pkgs.length === 0) return false;
+    var chgs = preloadedChgs || Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+    var atts = preloadedAtts || Database.readSheetObjects(CONFIG.SHEETS.ATTENDANCE);
+    var anyChanged = false;
+    for (var i = 0; i < pkgs.length; i++) {
+      var pkg = pkgs[i];
+      if (pkg.Package_Status !== 'Active') continue;
+      if (reconcilePackageCoverageInternal_(pkg, chgs, atts, allowMultiple)) {
+        anyChanged = true;
+      }
+    }
+    return anyChanged;
+  }
+
   function createSessionPackageInternal(payload, ctxOverride) {
     var ctx = ctxOverride || Security.getCurrentContext();
     var patientId = Validation.cleanText(payload.patientId, 30);
@@ -152,6 +247,9 @@ var PackagesService = (function () {
         if (refreshedPkg.length > 0) pkgRecord = refreshedPkg[0];
       }
     }
+
+    var allowMult = SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true';
+    reconcilePackageCoverageInternal_(pkgRecord, null, null, allowMult);
 
     Security.logAudit('Package', packageId, 'CREATE_PACKAGE', 'Created ' + billingMode + ' package for ' + patientId, null, pkgRecord);
     return { pkg: pkgRecord, charge: chargeRes ? chargeRes.charge : null, billingInfo: getPackageBillingInfo(pkgRecord) };
@@ -252,6 +350,9 @@ var PackagesService = (function () {
       }
 
       var updated = Database.updateRowById(CONFIG.SHEETS.PACKAGES, 'Package_ID', packageId, patch);
+      if (updated && updated.Package_Status === 'Active') {
+        reconcilePackageCoverageInternal_(updated, null, null, SettingsService.getCachedSetting('allow_multiple_sessions_per_day', 'false') === 'true');
+      }
       Security.logAudit('Package', packageId, 'UPDATE_PACKAGE', 'Updated session package', target, updated);
       return updated;
     });
@@ -262,6 +363,7 @@ var PackagesService = (function () {
     getPackageBillingInfo: getPackageBillingInfo,
     findActiveEligiblePackage: findActiveEligiblePackage,
     createSessionPackageInternal: createSessionPackageInternal,
+    reconcileAllActivePackageOverlaps: reconcileAllActivePackageOverlaps,
     createSessionPackage: createSessionPackage,
     updateSessionPackage: updateSessionPackage,
     consumePackageSession: consumePackageSession,

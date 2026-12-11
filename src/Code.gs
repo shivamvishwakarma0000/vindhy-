@@ -196,6 +196,12 @@ function buildClinicSnapshot_(forceFresh) {
   }
 
   var settingsMap = SettingsService.getAllSettingsMapSafe();
+  PackagesService.reconcileAllActivePackageOverlaps(
+    batchData[CONFIG.SHEETS.PACKAGES] || [],
+    batchData[CONFIG.SHEETS.CHARGES] || [],
+    batchData[CONFIG.SHEETS.ATTENDANCE] || [],
+    settingsMap && settingsMap.allow_multiple_sessions_per_day === 'true'
+  );
   var todayStr = Validation.todayIST();
   var snap = {
     syncVer: ver,

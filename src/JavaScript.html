@@ -1766,11 +1766,41 @@ var App = (function () {
 
     var isToday = d.date === state.today;
     var dispDate = UI.date(d.date);
-    var modesHtml = Object.keys(d.paymentModesBreakdown || {}).map(function (mode) {
+    var monLbl = UI.month(d.monthKey || String(d.date || '').slice(0, 7));
+    var modesList = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
+    var todayModesMap = d.paymentModesBreakdown || {};
+    var monthModesMap = d.monthModesBreakdown || {};
+    var allTimeModesMap = d.allTimeModesBreakdown || {};
+
+    var modesHtml = modesList.map(function (mode) {
       return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">' +
         '<span style="color:var(--text-muted);">' + UI.esc(mode) + '</span>' +
-        '<strong class="mono">' + UI.money(d.paymentModesBreakdown[mode]) + '</strong></div>';
+        '<strong class="mono">' + UI.money(todayModesMap[mode] || 0) + '</strong></div>';
     }).join('');
+
+    var monthAndTotalModesHtml =
+      '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px;">' +
+        '<div class="stat-mini status-box-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
+          '<div class="lbl">Monthly Earned (' + UI.esc(monLbl) + ')</div>' +
+          '<div class="val mono">' + UI.money(d.monthCollection || 0) + '</div>' +
+        '</div>' +
+        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')">' +
+          '<div class="lbl">All-Time Total Received</div>' +
+          '<div class="val mono" style="color:var(--success);">' + UI.money(d.allTimeCollection || 0) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Mode</th><th style="text-align:right;">Month (' + UI.esc(monLbl) + ')</th><th style="text-align:right;">All-Time Total</th></tr></thead><tbody>' +
+      modesList.map(function (mode) {
+        return '<tr><td>' + UI.esc(mode) + '</td>' +
+          '<td class="mono" style="text-align:right;font-weight:600;">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
+          '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);">' + UI.money(allTimeModesMap[mode] || 0) + '</td></tr>';
+      }).join('') +
+      '</tbody></table></div>' +
+      '<div class="help-text" style="margin-top:10px;">Received Cash/UPI only (Unpaid Postpaid / pending packages excluded until money is received). ' +
+        'Total Budget Billed: <strong class="mono">' + UI.money(d.allTimeBilledBudget || 0) + '</strong> • ' +
+        'Pending Unpaid / Postpaid Dues: <strong class="mono" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</strong>' +
+        ((d.monthRefunds > 0 || d.allTimeRefunds > 0) ? ' • Refunds (Mo/Total): ' + UI.money(d.monthRefunds || 0) + ' / ' + UI.money(d.allTimeRefunds || 0) : '') +
+      '</div>';
 
     var schedHtml = (!d.todayScheduleRows || d.todayScheduleRows.length === 0)
       ? UI.emptyState('calendar', 'No appointments on ' + dispDate, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
@@ -1826,11 +1856,11 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Direct: ' + UI.money(d.todayDirectPayments) + ' • Adv: ' + UI.money(d.todayAdvanceDeposits) + '</div></div>' +
+        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthCollection || 0) + ' • Total: ' + UI.money(d.allTimeCollection || 0) + '</div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view patients with pending dues, date &amp; time">' +
-          '<div class="kpi-label"><span>Outstanding Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
+          '<div class="kpi-label"><span>Outstanding Dues (Unpaid)</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
           '<div class="kpi-value">' + UI.money(d.outstandingPatientDues) + '</div>' +
-          '<div class="kpi-sub">' + d.activePatients + ' active • ' + d.totalRegisteredPatients + ' total patients</div>' +
+          '<div class="kpi-sub">Postpaid &amp; unpaid • Not in earned total</div>' +
         '</div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Follow-ups</div><div class="kpi-value">' + d.upcomingFollowups + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">Upcoming</span></div><div class="kpi-sub">Overdue: ' + d.overdueFollowups + ' • Pending today: ' + d.pendingAttendance + '</div></div>' +
       '</div>' +
@@ -1845,21 +1875,28 @@ var App = (function () {
       '</div>' +
 
 
-      '<div class="grid-2">' +
+      '<div class="grid-2" style="margin-bottom:18px;">' +
         '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
-            '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
-          '</div>' +
-          '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
-        '</div>' +
-        '<div class="card">' +
-          '<div class="card-header"><h3 class="card-title">Collections by Payment Mode (' + UI.esc(dispDate) + ')</h3></div>' +
+          '<div class="card-header"><h3 class="card-title">Today Collection (' + UI.esc(dispDate) + ')</h3></div>' +
           '<div class="card-body">' +
             modesHtml +
-            '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Total Collected</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
-            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:6px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
+            '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Today Total Received</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
+            '<div class="help-text" style="margin-top:6px;">Only cash/UPI/card actually received on ' + UI.esc(dispDate) + '.</div>' +
+            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:4px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
           '</div>' +
         '</div>' +
+        '<div class="card">' +
+          '<div class="card-header"><h3 class="card-title">Monthly &amp; Total Collection (Cash / UPI)</h3>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.navigate(\'payments\')">Payments →</button>' +
+          '</div>' +
+          '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
+          '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
+        '</div>' +
+        '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
       '</div>';
 
     UI.refreshIcons();
@@ -2492,11 +2529,19 @@ var App = (function () {
               var linkedDue = dueLookup.byAttId[a.Attendance_ID] || (!dueLookup.allByAttId[a.Attendance_ID] && a.Attendance_Status === 'Present' && dueLookup.byDate[a.Visit_Date] ? { Remaining_Due: dueLookup.byDate[a.Visit_Date] } : null);
               var linkedChg = dueLookup.allByAttId[a.Attendance_ID] || null;
               var isDueRow = !!(linkedDue && Number(linkedDue.Remaining_Due || 0) > 0);
+              var coveringPkg = (!linkedChg && a.Attendance_Status === 'Present' && prof.packages && prof.packages.length > 0)
+                ? prof.packages.find(function (pk) {
+                    return pk.Package_Status !== 'Cancelled' && (!pk.Start_Date || pk.Start_Date <= a.Visit_Date) && (!pk.Expiry_Date || pk.Expiry_Date >= a.Visit_Date);
+                  })
+                : null;
+              var coveringPkgInfo = (coveringPkg && Store.getPackageBillingInfo) ? Store.getPackageBillingInfo(coveringPkg) : null;
               var payCell = isDueRow
                 ? '<span class="badge badge-danger">Due ' + UI.money(linkedDue.Remaining_Due) + '</span>'
-                : (linkedChg
-                  ? UI.statusBadge(linkedChg.Charge_Status || 'Paid')
-                  : (a.Attendance_Status === 'Absent' ? '<span class="help-text">No charge</span>' : '<span class="badge badge-success">Paid / Covered</span>'));
+                : (coveringPkgInfo
+                  ? UI.statusBadge(coveringPkgInfo.detailedBadge)
+                  : (linkedChg
+                    ? UI.statusBadge(linkedChg.Charge_Status || 'Paid')
+                    : (a.Attendance_Status === 'Absent' ? '<span class="help-text">No charge</span>' : '<span class="badge badge-success">Paid / Covered</span>')));
               return '<tr class="' + (isDueRow ? 'row-due-unpaid' : '') + '">' +
                 '<td class="mono">' + (isDueRow ? '<span class="due-date-tag-solid" title="Payment not done on this date">' + UI.esc(UI.date(a.Visit_Date)) + '</span>' : UI.esc(UI.date(a.Visit_Date))) + '</td>' +
                 '<td>' + UI.statusBadge(a.Attendance_Status) + (a.Corrected_By ? '<div class="help-text">Corrected: ' + UI.esc(a.Correction_Reason) + '</div>' : '') + '</td>' +

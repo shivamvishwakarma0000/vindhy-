@@ -1425,3 +1425,90 @@ test('Viewport shell keeps topbar pinned and mobile bottom-nav docked at bottom 
   assert.match(jsSrc, /mbHv\.classList\.toggle\('nav-hidden-mode'/);
   assert.match(indexHtml, /nav-hidden-mode"[^>]*id="mobileBottomHv"/);
 });
+
+test('Retroactive 30-day Postpaid package from 08/12 absorbs prior unpaid per-session dues, counts visits & excludes unpaid Postpaid from Today/Month/All-Time Cash & UPI totals', () => {
+  const env = createGasTestEnv();
+  const ptRes = env.apiRegisterPatient({
+    patientName: 'Backdated Pkg Pt',
+    phoneNumber: '9800055667',
+    age: 38,
+    registrationDate: '2026-12-08',
+    primaryReason: 'Sciatica',
+    feeType: 'Per-session',
+    agreedFee: 200
+  });
+  assert.equal(ptRes.ok, true);
+  const pid = ptRes.data.patient.Patient_ID;
+
+  // 1. Mark unpaid Per-session Present on 08/12 and 09/12 -> ₹400 due
+  env.apiMarkAttendance({ patientId: pid, visitDate: '2026-12-08', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+  env.apiMarkAttendance({ patientId: pid, visitDate: '2026-12-09', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+  assert.equal(env.apiGetPatientProfile(pid).data.financialSummary.outstandingDues, 400);
+
+  // 2. Add 30-day Postpaid Package (₹5000) starting from 2026-12-08
+  const pkgRes = env.apiCreateSessionPackage({
+    patientId: pid,
+    packageName: '30-Day Monthly Physiotherapy Package',
+    durationDays: 30,
+    totalSessions: 30,
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    amountPaidNow: 0,
+    startDate: '2026-12-08'
+  });
+  assert.equal(pkgRes.ok, true);
+  assert.equal(pkgRes.data.pkg.Sessions_Used, 2);
+  assert.equal(pkgRes.data.pkg.Sessions_Remaining, 28);
+
+  // Prior ₹400 per-session dues from 08/12 & 09/12 must be cancelled; only ₹5000 Postpaid package due remains
+  const profAfterPkg = env.apiGetPatientProfile(pid).data;
+  assert.equal(profAfterPkg.financialSummary.outstandingDues, 5000);
+  const oldPerSessionActive = profAfterPkg.charges.filter((c) => c.Charge_Type === 'Per-session' && c.Charge_Status !== 'Cancelled');
+  assert.equal(oldPerSessionActive.length, 0);
+
+  // 3. Before collecting Postpaid payment: Today, Month & All-Time Cash/UPI collected MUST be ₹0
+  const dashUnpaid = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashUnpaid.todayPaymentCollection, 0);
+  assert.equal(dashUnpaid.monthCollection, 0);
+  assert.equal(dashUnpaid.allTimeCollection, 0);
+  assert.equal(dashUnpaid.monthModesBreakdown.UPI, 0);
+  assert.equal(dashUnpaid.allTimeModesBreakdown.Cash, 0);
+  assert.equal(dashUnpaid.outstandingPatientDues, 5000);
+  assert.equal(dashUnpaid.allTimeBilledBudget, 5000);
+
+  // 4. Collect ₹5000 Postpaid package via UPI on 2026-12-11 -> adds to Today, Month, Total & UPI cleanly
+  const payRes = env.apiRecordPayment({
+    patientId: pid,
+    transactionDate: '2026-12-11',
+    transactionType: 'Payment',
+    amount: 5000,
+    paymentMode: 'UPI',
+    idempotencyKey: 'SETTLE_POST_5000'
+  });
+  assert.equal(payRes.ok, true);
+
+  const dashPaid = env.apiGetDashboard('2026-12-11').data;
+  assert.equal(dashPaid.todayPaymentCollection, 5000);
+  assert.equal(dashPaid.monthCollection, 5000);
+  assert.equal(dashPaid.allTimeCollection, 5000);
+  assert.equal(dashPaid.monthModesBreakdown.UPI, 5000);
+  assert.equal(dashPaid.allTimeModesBreakdown.UPI, 5000);
+  assert.equal(dashPaid.outstandingPatientDues, 0);
+
+  // 5. Client Store mirrors pure received totals & overlapping per-session cancellation instantaneously
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const vm = require('vm');
+  const compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8')
+    .replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
+  const compCtx = { window: {}, document: {}, navigator: {}, Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise };
+  vm.createContext(compCtx);
+  vm.runInContext(compRaw, compCtx);
+  compCtx.Store.setSnapshot(snap);
+
+  const cDash = compCtx.Store.getDashboardSummary('2026-12-11');
+  assert.equal(cDash.todayPaymentCollection, 5000);
+  assert.equal(cDash.monthCollection, 5000);
+  assert.equal(cDash.allTimeCollection, 5000);
+  assert.equal(cDash.monthModesBreakdown.UPI, 5000);
+  assert.equal(cDash.allTimeModesBreakdown.UPI, 5000);
+});

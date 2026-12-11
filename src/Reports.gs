@@ -33,31 +33,68 @@ var ReportsService = (function () {
 
     var board = AttendanceService.getDailyAttendanceBoard(date);
 
-    // Selected date collections (Payment + Advance Deposit, excluding Refunds & Voided)
+    // Selected date, Selected month & All-time collections (Payment + Advance Deposit ONLY; unpaid Postpaid excluded until paid)
+    var monthKey = Validation.monthKeyFromDate(date);
     var directCollectedPaise = 0;
     var advanceCollectedPaise = 0;
     var refundsPaise = 0;
     var modePaise = {};
 
+    var monthCollectedPaise = 0;
+    var monthDirectPaise = 0;
+    var monthAdvancePaise = 0;
+    var monthRefundsPaise = 0;
+    var monthModePaise = {};
+
+    var allTimeCollectedPaise = 0;
+    var allTimeDirectPaise = 0;
+    var allTimeAdvancePaise = 0;
+    var allTimeRefundsPaise = 0;
+    var allTimeModePaise = {};
+
     for (var t = 0; t < payments.length; t++) {
       var tx = payments[t];
-      if (tx.Correction_Status === 'Voided' || tx.Transaction_Date !== date) continue;
+      if (tx.Correction_Status === 'Voided') continue;
       var amtP = Validation.toPaise(tx.Amount);
-      if (tx.Transaction_Type === 'Payment') {
-        directCollectedPaise += amtP;
-        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
-      } else if (tx.Transaction_Type === 'Advance Deposit') {
-        advanceCollectedPaise += amtP;
-        modePaise[tx.Payment_Mode] = (modePaise[tx.Payment_Mode] || 0) + amtP;
+      var txDate = String(tx.Transaction_Date || '');
+      var txMon = txDate.slice(0, 7);
+      var mName = tx.Payment_Mode || 'Cash';
+
+      if (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit') {
+        var isDirect = tx.Transaction_Type === 'Payment';
+        allTimeCollectedPaise += amtP;
+        if (isDirect) allTimeDirectPaise += amtP; else allTimeAdvancePaise += amtP;
+        allTimeModePaise[mName] = (allTimeModePaise[mName] || 0) + amtP;
+
+        if (txMon === monthKey) {
+          monthCollectedPaise += amtP;
+          if (isDirect) monthDirectPaise += amtP; else monthAdvancePaise += amtP;
+          monthModePaise[mName] = (monthModePaise[mName] || 0) + amtP;
+        }
+        if (txDate === date) {
+          if (isDirect) directCollectedPaise += amtP; else advanceCollectedPaise += amtP;
+          modePaise[mName] = (modePaise[mName] || 0) + amtP;
+        }
       } else if (tx.Transaction_Type === 'Refund') {
-        refundsPaise += amtP;
+        allTimeRefundsPaise += amtP;
+        if (txMon === monthKey) monthRefundsPaise += amtP;
+        if (txDate === date) refundsPaise += amtP;
       }
     }
 
     var totalOutstandingDuesPaise = 0;
+    var monthBilledBudgetPaise = 0;
+    var monthUnpaidPendingPaise = 0;
+    var allTimeBilledBudgetPaise = 0;
     for (var c = 0; c < charges.length; c++) {
-      if (charges[c].Charge_Status !== 'Cancelled') {
-        totalOutstandingDuesPaise += Validation.toPaise(charges[c].Remaining_Due);
+      if (charges[c].Charge_Status === 'Cancelled') continue;
+      var cNetP = Validation.toPaise(charges[c].Net_Amount);
+      var cRemP = Validation.toPaise(charges[c].Remaining_Due);
+      totalOutstandingDuesPaise += cRemP;
+      allTimeBilledBudgetPaise += cNetP;
+      if (String(charges[c].Charge_Date || '').slice(0, 7) === monthKey) {
+        monthBilledBudgetPaise += cNetP;
+        monthUnpaidPendingPaise += cRemP;
       }
     }
 
@@ -74,15 +111,17 @@ var ReportsService = (function () {
       }
     }
 
-    var modeBreakdown = initPaymentModesMap();
-    for (var mk in modePaise) {
-      if (modePaise.hasOwnProperty(mk)) {
-        modeBreakdown[mk] = Validation.fromPaise(modePaise[mk]);
+    function fillModeMap(src) {
+      var m = initPaymentModesMap();
+      for (var mk in src) {
+        if (src.hasOwnProperty(mk)) m[mk] = Validation.fromPaise(src[mk]);
       }
+      return m;
     }
 
     return {
       date: date,
+      monthKey: monthKey,
       totalRegisteredPatients: totalRegistered,
       activePatients: activePatients,
       newPatientsToday: board.summary.newPatientsPresent,
@@ -96,10 +135,25 @@ var ReportsService = (function () {
       todayDirectPayments: Validation.fromPaise(directCollectedPaise),
       todayAdvanceDeposits: Validation.fromPaise(advanceCollectedPaise),
       todayRefunds: Validation.fromPaise(refundsPaise),
+      monthCollection: Validation.fromPaise(monthCollectedPaise),
+      monthDirectPayments: Validation.fromPaise(monthDirectPaise),
+      monthAdvanceDeposits: Validation.fromPaise(monthAdvancePaise),
+      monthRefunds: Validation.fromPaise(monthRefundsPaise),
+      monthNetCollection: Validation.fromPaise(monthCollectedPaise - monthRefundsPaise),
+      monthBilledBudget: Validation.fromPaise(monthBilledBudgetPaise),
+      monthUnpaidPending: Validation.fromPaise(monthUnpaidPendingPaise),
+      allTimeCollection: Validation.fromPaise(allTimeCollectedPaise),
+      allTimeDirectPayments: Validation.fromPaise(allTimeDirectPaise),
+      allTimeAdvanceDeposits: Validation.fromPaise(allTimeAdvancePaise),
+      allTimeRefunds: Validation.fromPaise(allTimeRefundsPaise),
+      allTimeNetCollection: Validation.fromPaise(allTimeCollectedPaise - allTimeRefundsPaise),
+      allTimeBilledBudget: Validation.fromPaise(allTimeBilledBudgetPaise),
       outstandingPatientDues: Validation.fromPaise(totalOutstandingDuesPaise),
       upcomingFollowups: upcomingFollowups,
       overdueFollowups: overdueFollowups,
-      paymentModesBreakdown: modeBreakdown,
+      paymentModesBreakdown: fillModeMap(modePaise),
+      monthModesBreakdown: fillModeMap(monthModePaise),
+      allTimeModesBreakdown: fillModeMap(allTimeModePaise),
       duplicatePresentAlerts: board.duplicatePresentAlerts || [],
       todayScheduleRows: board.rows.slice(0, 30)
     };
