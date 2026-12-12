@@ -2398,3 +2398,76 @@ test('54) Daily Attendance & Report count Existing package + direct + 2nd visit 
   assert.equal(cRep.counts.existingPatients, 3);
   assert.equal(cRep.counts.newPatients + cRep.counts.existingPatients, cRep.counts.present);
 });
+
+test('55) Streamlined Daily Report & PDF include clinic emblem logo, Today Due with Present Package per-day share, no Follow-ups & no Absent rows', () => {
+  const env = createGasTestEnv({ today: '2026-12-12' });
+  const vm = require('vm');
+
+  const pDirect = env.apiRegisterPatient({ patientName: 'Payal Pandey', phoneNumber: '8546087921', age: 32, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const pPkgPres = env.apiRegisterPatient({ patientName: 'Ashish Package Present', phoneNumber: '8318884841', age: 40, primaryReason: 'Knee rehab', feeType: 'Advance/Package', agreedFee: 5000 }).data.patient.Patient_ID;
+  const pPkgAbs = env.apiRegisterPatient({ patientName: 'Absent Package Pt', phoneNumber: '8318884899', age: 38, primaryReason: 'Shoulder', feeType: 'Advance/Package', agreedFee: 3000 }).data.patient.Patient_ID;
+  const pSessAbs = env.apiRegisterPatient({ patientName: 'Sindhu Devi', phoneNumber: '9125301482', age: 45, primaryReason: 'Neck', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+
+  env.apiCreateSessionPackage({ patientId: pPkgPres, packageName: '30-Day Monthly Physiotherapy Package', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', amountPaidNow: 0, startDate: '2026-12-08' });
+  env.apiCreateSessionPackage({ patientId: pPkgAbs, packageName: '30-Day Monthly Physiotherapy Package', durationDays: 30, totalSessions: 30, packageAmount: 3000, packageBillingMode: 'Postpaid', amountPaidNow: 0, startDate: '2026-12-08' });
+
+  // Present: Direct Unpaid ₹200 + Unpaid Postpaid Package (₹5000/30 = ₹166.67); Absent: Unpaid Package (₹0!) + Direct (₹0)
+  env.apiMarkAttendance({ patientId: pDirect, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  env.apiMarkAttendance({ patientId: pPkgPres, visitDate: '2026-12-12', status: 'Present', isWalkIn: true });
+  env.apiMarkAttendance({ patientId: pPkgAbs, visitDate: '2026-12-12', status: 'Absent', isWalkIn: true });
+  env.apiMarkAttendance({ patientId: pSessAbs, visitDate: '2026-12-12', status: 'Absent', isWalkIn: true });
+
+  // Server getDailyReport: Today Due = 200 + 166.67 = 366.67; duesCharges lists BOTH Payal & Ashish (Package); Absent pkg adds ₹0
+  const repSrv = env.apiGetDailyReport('2026-12-12').data;
+  assert.equal(repSrv.counts.present, 2);
+  assert.equal(repSrv.financials.newDues, 366.67);
+  assert.equal(repSrv.duesCharges.length, 2);
+  assert.ok(repSrv.duesCharges.some((d) => d.Patient_Name === 'Ashish Package Present' && d.Remaining_Due === 166.67 && /Package/i.test(d.Description)));
+
+  // Server getMonthlyReport dailyBreakdown shows ₹366.67 for 2026-12-12
+  const monSrv = env.apiGetMonthlyReport({ yearMonth: '2026-12' }).data;
+  const day12Row = monSrv.dailyBreakdown.find((x) => x.date === '2026-12-12');
+  assert.equal(day12Row.dueAmount, 366.67);
+
+  // Client Store & PDFReport with real VINDHY_BRAND_ASSETS.emblem embeds JPEG XObject (/DCTDecode), excludes Absent rows, and shows Package due
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Buffer, Uint8Array };
+  compSandbox.window = compSandbox;
+  vm.createContext(compSandbox);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  compSandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+
+  const repCli = compSandbox.Store.getDailyReport('2026-12-12');
+  assert.equal(repCli.financials.newDues, 366.67);
+  assert.equal(repCli.duesCharges.length, 2);
+
+  const builtPdf = compSandbox.PDFReport.buildClinicReportPdf({
+    clinicName: 'VINDHY PHYSIOTHERAPY AND REHAB CENTER',
+    title: 'DAILY CLINIC REPORT',
+    periodLabel: '12/12/2026',
+    compactDaily: true,
+    totalCollected: 0,
+    modes: [{ mode: 'Cash', txCount: 0, amount: 0 }],
+    kpis: [
+      { label: 'TOTAL COLLECTED TODAY', value: 'Rs. 0', sub: 'Direct: Rs. 0' },
+      { label: 'TODAY ATTENDANCE', value: '2 Present', sub: 'Patients present on 12/12/2026' },
+      { label: 'ALL PRESENT VALUE (TODAY)', value: 'Rs. 366.67', sub: 'Paid + Due + Package' },
+      { label: 'TODAY DUE (12/12/2026)', value: 'Rs. 366.67', sub: 'Total Clinic Due (All-Time): Rs. 366.67' }
+    ],
+    duesRows: repCli.duesCharges,
+    visits: repCli.presentPatients,
+    transactions: repCli.transactions
+  });
+  const pdfLatin = Buffer.from(builtPdf.bytes).toString('latin1');
+  assert.match(pdfLatin, /\/Subtype \/Image/);
+  assert.match(pdfLatin, /\/Filter \/DCTDecode/);
+  assert.match(pdfLatin, /\/Im1 Do/);
+  assert.match(pdfLatin, /2 Present/);
+  assert.match(pdfLatin, /Ashish Package Present/);
+  assert.match(pdfLatin, /Package \\?\(Per-Day\\?\)/);
+  assert.doesNotMatch(pdfLatin, /Absent Package Pt/);
+  assert.doesNotMatch(pdfLatin, /Sindhu Devi/);
+  assert.doesNotMatch(pdfLatin, /TOMORROW FOLLOW-UPS/);
+});

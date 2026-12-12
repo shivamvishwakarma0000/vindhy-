@@ -1791,7 +1791,7 @@ var Store = (function () {
       if (chRow.Charge_Type === 'Monthly' && String(chRow.Billing_Period || '') === monthKey) {
         monthlyChgByPtP[chRow.Patient_ID] = chNet;
       }
-      if (String(chRow.Charge_Date || '') === date) {
+      if (String(chRow.Charge_Date || '') === date && chRow.Charge_Type !== 'Package') {
         todayDuesP += chRem;
       }
       if (String(chRow.Charge_Date || '').slice(0, 7) === monthKey) {
@@ -1819,7 +1819,14 @@ var Store = (function () {
         return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
       });
       if (ptPks.length > 0) {
-        todayPresentValP += Math.round(toPaise(ptPks[0].Package_Amount || 0) / Number(ptPks[0].Total_Sessions || 1));
+        var pkDash = ptPks[0];
+        var pkDashDayP = Math.round(toPaise(pkDash.Package_Amount || 0) / Number(pkDash.Total_Sessions || 1));
+        todayPresentValP += pkDashDayP;
+        var pkDashInfo = getPackageBillingInfo(pkDash, _byPt.charges[attR.Patient_ID] || []);
+        var pkDashBalP = pkDashInfo ? toPaise(pkDashInfo.balanceDue || 0) : toPaise(pkDash.Balance_Amount || 0);
+        if (pkDashBalP > 0) {
+          todayDuesP += Math.min(pkDashBalP, pkDashDayP);
+        }
         continue;
       }
       var ptObj = (_byPt && _byPt.ptMap && _byPt.ptMap[attR.Patient_ID]) || null;
@@ -1880,16 +1887,24 @@ var Store = (function () {
       var attRow = _snap.attendance[ai];
       if (attRow.Attendance_ID) attMap[attRow.Attendance_ID] = attRow;
     }
+    var chargeByAttDMap = {}, monthlyChgDMap = {};
     for (var c = 0; c < _snap.charges.length; c++) {
       var ch = _snap.charges[c];
       if (ch.Charge_Status === 'Cancelled') continue;
+      var chNetD = toPaise(ch.Net_Amount);
       var effD = getChargeAccruedBreakdown(ch);
       totalClinicDuesP += effD.effectiveDuePaise;
+      if (ch.Related_Attendance_ID) {
+        chargeByAttDMap[ch.Related_Attendance_ID] = (chargeByAttDMap[ch.Related_Attendance_ID] || 0) + chNetD;
+      }
+      if (ch.Charge_Type === 'Monthly' && String(ch.Billing_Period || '') === date.slice(0, 7)) {
+        monthlyChgDMap[ch.Patient_ID] = chNetD;
+      }
       if (ch.Charge_Date === date) {
-        chgP += toPaise(ch.Net_Amount);
-        newDuesP += effD.effectiveDuePaise;
+        chgP += chNetD;
         dayCharges.push(ch);
-        if (effD.effectiveDuePaise > 0) {
+        if (ch.Charge_Type !== 'Package' && effD.effectiveDuePaise > 0) {
+          newDuesP += effD.effectiveDuePaise;
           var ptC = _byPt.ptMap[ch.Patient_ID] || {};
           var relAtt = ch.Related_Attendance_ID ? attMap[ch.Related_Attendance_ID] : null;
           var chTime = (relAtt && relAtt.Arrival_Time) || String((relAtt && relAtt.Created_At) || ch.Created_At || '').split(' ')[1] || '';
@@ -1897,11 +1912,64 @@ var Store = (function () {
             Charge_ID: ch.Charge_ID, Patient_ID: ch.Patient_ID,
             Patient_Name: ptC.Patient_Name || ch.Patient_ID, Phone_Number: ptC.Phone_Number || '',
             Charge_Date: ch.Charge_Date, Charge_Time: chTime, Created_At: ch.Created_At || '',
-            Description: ch.Description || ch.Charge_Type,
+            Description: ch.Description || ch.Charge_Type || 'Session Fee',
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
-            Remaining_Due: fromPaise(effD.effectiveDuePaise), Full_Remaining_Due: fromPaise(effD.fullBalancePaise), Charge_Status: ch.Charge_Status
+            Remaining_Due: fromPaise(effD.effectiveDuePaise), Full_Remaining_Due: fromPaise(effD.fullBalancePaise),
+            Is_Package_Per_Day: false, Charge_Status: ch.Charge_Status
           });
         }
+      }
+    }
+    var todayPresentValDailyP = 0;
+    for (var br = 0; br < board.rows.length; br++) {
+      var bRowD = board.rows[br];
+      if (!bRowD || bRowD.Attendance_Status !== 'Present') continue;
+      if (bRowD.Attendance_ID && chargeByAttDMap[bRowD.Attendance_ID] > 0) {
+        todayPresentValDailyP += chargeByAttDMap[bRowD.Attendance_ID];
+        continue;
+      }
+      var dPkg = ((_byPt && _byPt.packages && _byPt.packages[bRowD.Patient_ID]) || []).filter(function (pk) {
+        if (!pk || pk.Package_Status === 'Cancelled') return false;
+        if (Number(pk.Total_Sessions || 0) <= 0 || toPaise(pk.Package_Amount || 0) <= 0) return false;
+        if (pk.Start_Date && pk.Start_Date > date) return false;
+        if (pk.Package_Status === 'Active') return true;
+        return pk.Package_Status === 'Completed' && (!pk.End_Date || pk.End_Date >= date);
+      }).sort(function (a, b) {
+        if ((a.Package_Status === 'Active') !== (b.Package_Status === 'Active')) return a.Package_Status === 'Active' ? -1 : 1;
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      })[0] || null;
+      if (dPkg) {
+        var dPkgDayRateP = Math.round(toPaise(dPkg.Package_Amount || 0) / Number(dPkg.Total_Sessions || 1));
+        todayPresentValDailyP += dPkgDayRateP;
+        var dPkgInfo = getPackageBillingInfo(dPkg, _byPt.charges[bRowD.Patient_ID] || []);
+        var dPkgBalP = dPkgInfo ? toPaise(dPkgInfo.balanceDue || 0) : toPaise(dPkg.Balance_Amount || 0);
+        if (dPkgBalP > 0) {
+          var dPkgDueP = Math.min(dPkgBalP, dPkgDayRateP);
+          newDuesP += dPkgDueP;
+          var ptPkC = _byPt.ptMap[bRowD.Patient_ID] || {};
+          duesCharges.push({
+            Charge_ID: (dPkgInfo && dPkgInfo.linkedChargeId) || dPkg.Package_ID,
+            Patient_ID: bRowD.Patient_ID,
+            Patient_Name: ptPkC.Patient_Name || bRowD.Patient_Name || bRowD.Patient_ID,
+            Phone_Number: ptPkC.Phone_Number || bRowD.Phone_Number || '',
+            Charge_Date: date,
+            Charge_Time: bRowD.Arrival_Time || '',
+            Created_At: date + ' ' + (bRowD.Arrival_Time || ''),
+            Description: 'Package (' + (dPkg.Package_Name || (dPkg.Total_Sessions + ' Days')) + ' • Per-Day)',
+            Net_Amount: roundMoney(dPkg.Package_Amount),
+            Amount_Paid: roundMoney(dPkgInfo ? dPkgInfo.amountPaid : (dPkg.Amount_Paid || 0)),
+            Remaining_Due: fromPaise(dPkgDueP),
+            Full_Remaining_Due: fromPaise(dPkgBalP),
+            Is_Package_Per_Day: true,
+            Charge_Status: 'Package'
+          });
+        }
+        continue;
+      }
+      var drPtC = _byPt.ptMap[bRowD.Patient_ID] || null;
+      if (drPtC && drPtC.Fee_Type === 'Monthly') {
+        var drMonC = monthlyChgDMap[bRowD.Patient_ID] || toPaise(drPtC.Agreed_Fee || 0);
+        if (drMonC > 0) todayPresentValDailyP += Math.round(drMonC / 30);
       }
     }
     var tomorrowStr = addDays(date, 1);
@@ -1958,7 +2026,7 @@ var Store = (function () {
         tomorrowFollowups: tomorrowFollowups, activePatients: activePts
       },
       financials: {
-        totalCollected: fromPaise(directP + advP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
+        totalCollected: fromPaise(directP + advP), todayPresentTotalValue: fromPaise(todayPresentValDailyP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
         refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP),
         totalClinicOutstandingDues: fromPaise(totalClinicDuesP),
         avgPerVisit: board.summary.present > 0 ? roundMoney(fromPaise(directP + advP) / board.summary.present) : 0,
@@ -2088,7 +2156,8 @@ var Store = (function () {
             Patient_Name: ptC2.Patient_Name || ch.Patient_ID, Phone_Number: ptC2.Phone_Number || '',
             Charge_Date: ch.Charge_Date, Description: ch.Description || ch.Charge_Type,
             Net_Amount: roundMoney(ch.Net_Amount), Amount_Paid: roundMoney(ch.Amount_Paid),
-            Remaining_Due: fromPaise(effM.effectiveDuePaise), Full_Remaining_Due: fromPaise(effM.fullBalancePaise), Charge_Status: ch.Charge_Status
+            Remaining_Due: fromPaise(effM.effectiveDuePaise), Full_Remaining_Due: fromPaise(effM.fullBalancePaise),
+            Charge_Status: ch.Charge_Status, Charge_Type: ch.Charge_Type
           });
         }
       }
@@ -2130,7 +2199,33 @@ var Store = (function () {
       }
     }
     for (var dlC = 0; dlC < periodDuesCharges.length; dlC++) {
-      ensureDayRow(periodDuesCharges[dlC].Charge_Date).dueP += toPaise(periodDuesCharges[dlC].Remaining_Due);
+      if (periodDuesCharges[dlC].Charge_Type !== 'Package') {
+        ensureDayRow(periodDuesCharges[dlC].Charge_Date).dueP += toPaise(periodDuesCharges[dlC].Remaining_Due);
+      }
+    }
+    // Add unpaid/postpaid Package per-day due strictly on days the patient was Present (never Absent)
+    for (var dlPk = 0; dlPk < _snap.attendance.length; dlPk++) {
+      var attMR = _snap.attendance[dlPk];
+      if (!attMR || attMR.Attendance_Status !== 'Present') continue;
+      if (attMR.Visit_Date < start || attMR.Visit_Date > end) continue;
+      if (chargeByAttMon[attMR.Attendance_ID]) continue;
+      var mPkg = ((_byPt && _byPt.packages && _byPt.packages[attMR.Patient_ID]) || []).filter(function (pk) {
+        if (!pk || pk.Package_Status === 'Cancelled') return false;
+        if (Number(pk.Total_Sessions || 0) <= 0 || toPaise(pk.Package_Amount || 0) <= 0) return false;
+        if (pk.Start_Date && pk.Start_Date > attMR.Visit_Date) return false;
+        if (pk.Package_Status === 'Active') return true;
+        return pk.Package_Status === 'Completed' && (!pk.End_Date || pk.End_Date >= attMR.Visit_Date);
+      }).sort(function (a, b) {
+        if ((a.Package_Status === 'Active') !== (b.Package_Status === 'Active')) return a.Package_Status === 'Active' ? -1 : 1;
+        return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+      })[0] || null;
+      if (!mPkg) continue;
+      var mPkgInf = getPackageBillingInfo(mPkg, _byPt.charges[attMR.Patient_ID] || []);
+      var mPkgBalP = mPkgInf ? toPaise(mPkgInf.balanceDue || 0) : toPaise(mPkg.Balance_Amount || 0);
+      if (mPkgBalP > 0) {
+        var mPkgPerDayP = Math.min(mPkgBalP, Math.round(toPaise(mPkg.Package_Amount || 0) / Number(mPkg.Total_Sessions || 1)));
+        ensureDayRow(attMR.Visit_Date).dueP += mPkgPerDayP;
+      }
     }
     var dailyBreakdown = Object.keys(dailyMapMon).sort().reverse().map(function (dk) {
       var dr = dailyMapMon[dk];
@@ -3672,10 +3767,59 @@ var PDFReport = (function () {
     return (typeof UI !== 'undefined' && UI.date) ? UI.date(v) : String(v || '');
   }
 
+  function decodeBase64Latin1(b64) {
+    if (!b64) return '';
+    if (typeof atob === 'function') return atob(b64);
+    if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('latin1');
+    return '';
+  }
+
+  function parseJpegDims(bin) {
+    if (!bin || bin.length < 4 || bin.charCodeAt(0) !== 0xFF || bin.charCodeAt(1) !== 0xD8) return null;
+    var i = 2;
+    while (i + 4 < bin.length) {
+      if (bin.charCodeAt(i) !== 0xFF) { i++; continue; }
+      while (i < bin.length && bin.charCodeAt(i) === 0xFF) i++;
+      if (i >= bin.length) break;
+      var marker = bin.charCodeAt(i++);
+      if (marker === 0xD9 || marker === 0xDA) break;
+      if (marker === 0x00 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+      var segLen = (bin.charCodeAt(i) << 8) + bin.charCodeAt(i + 1);
+      if (segLen < 2) break;
+      if ((marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7) || (marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF)) {
+        if (i + 7 < bin.length) {
+          return {
+            height: (bin.charCodeAt(i + 3) << 8) + bin.charCodeAt(i + 4),
+            width: (bin.charCodeAt(i + 5) << 8) + bin.charCodeAt(i + 6),
+            components: bin.charCodeAt(i + 7)
+          };
+        }
+      }
+      i += segLen;
+    }
+    return null;
+  }
+
   function createDoc() {
     var pages = [[]];
+    var images = [];
     var y = TOP_Y;
     function cur() { return pages[pages.length - 1]; }
+    function registerJpeg(dataUri) {
+      if (!dataUri || typeof dataUri !== 'string') return null;
+      var m = dataUri.match(/^data:image\/jpe?g;base64,(.+)$/i);
+      if (!m) return null;
+      var bin = decodeBase64Latin1(m[1]);
+      var dims = parseJpegDims(bin);
+      if (!dims || !dims.width || !dims.height) return null;
+      var name = 'Im' + (images.length + 1);
+      images.push({ name: name, bin: bin, width: dims.width, height: dims.height, components: dims.components });
+      return name;
+    }
+    function drawImage(x, yBottom, w, h, imgName) {
+      if (!imgName) return;
+      cur().push('q ' + w.toFixed(2) + ' 0 0 ' + h.toFixed(2) + ' ' + x.toFixed(2) + ' ' + yBottom.toFixed(2) + ' cm /' + imgName + ' Do Q');
+    }
     function newPage() {
       pages.push([]);
       y = TOP_Y;
@@ -3780,15 +3924,25 @@ var PDFReport = (function () {
       var objs = [];
       objs.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
       var kids = [];
-      for (var pi = 0; pi < total; pi++) kids.push((5 + pi * 2) + ' 0 R');
+      var baseObjId = 5 + images.length;
+      for (var pi = 0; pi < total; pi++) kids.push((baseObjId + pi * 2) + ' 0 R');
       objs.push('2 0 obj\n<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + total + ' >>\nendobj\n');
       objs.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
       objs.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+      var xObjParts = [];
+      for (var imi = 0; imi < images.length; imi++) {
+        var imObj = images[imi];
+        var imId = 5 + imi;
+        xObjParts.push('/' + imObj.name + ' ' + imId + ' 0 R');
+        var cs = imObj.components === 1 ? '/DeviceGray' : '/DeviceRGB';
+        objs.push(imId + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + imObj.width + ' /Height ' + imObj.height + ' /ColorSpace ' + cs + ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' + imObj.bin.length + ' >>\nstream\n' + imObj.bin + '\nendstream\nendobj\n');
+      }
+      var xObjRes = xObjParts.length > 0 ? (' /XObject << ' + xObjParts.join(' ') + ' >>') : '';
       for (var pj = 0; pj < total; pj++) {
-        var pageObjId = 5 + pj * 2;
-        var contObjId = 6 + pj * 2;
+        var pageObjId = baseObjId + pj * 2;
+        var contObjId = pageObjId + 1;
         var streamBody = pages[pj].join('\n');
-        objs.push(pageObjId + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW.toFixed(2) + ' ' + PH.toFixed(2) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + contObjId + ' 0 R >>\nendobj\n');
+        objs.push(pageObjId + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW.toFixed(2) + ' ' + PH.toFixed(2) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + xObjRes + ' >> /Contents ' + contObjId + ' 0 R >>\nendobj\n');
         objs.push(contObjId + ' 0 obj\n<< /Length ' + streamBody.length + ' >>\nstream\n' + streamBody + '\nendstream\nendobj\n');
       }
 
@@ -3816,6 +3970,7 @@ var PDFReport = (function () {
     return {
       newPage: newPage, ensureSpace: ensureSpace, fillRect: fillRect, strokeRect: strokeRect,
       drawLine: drawLine, drawText: drawText, sectionTitle: sectionTitle, drawTable: drawTable,
+      registerJpeg: registerJpeg, drawImage: drawImage,
       getY: function () { return y; }, setY: function (v) { y = v; }, finalizeBytes: finalizeBytes
     };
   }
@@ -3824,20 +3979,28 @@ var PDFReport = (function () {
     var doc = createDoc();
     var clinicName = (model && model.clinicName) || 'VINDHY PHYSIOTHERAPY AND REHAB CENTER';
     var clinicTag = (model && model.clinicTagline) || 'MOVE BETTER . FEEL BETTER . LIVE BETTER';
+    var logoUri = (model && model.logoDataUri) || (typeof window !== 'undefined' && window.VINDHY_BRAND_ASSETS && window.VINDHY_BRAND_ASSETS.emblem) || '';
+    var logoImgName = doc.registerJpeg(logoUri);
     var now = new Date();
     var genStamp = ddmmyyyy(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')) +
       ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
 
-    // PAGE 1: Header Banner + Essential Clinic Data + Whole Collection Summary
+    // PAGE 1: Header Banner (with Clinic Logo) + Essential Clinic Data + Collection Breakdown
     var y = doc.getY();
     doc.fillRect(ML, y, CW, 62, [0.078, 0.169, 0.271]);
     doc.fillRect(ML, y - 62, CW, 4, [0.086, 0.549, 0.537]);
-    doc.drawText(clinicName, ML + 12, y - 19, 13, true, [1, 1, 1]);
-    doc.drawText(clinicTag, ML + 12, y - 31, 7.5, false, [0.76, 0.89, 0.91]);
-    doc.drawText(model.title || 'Clinic Report', ML + 12, y - 47, 11.5, true, [0.68, 0.96, 0.93]);
-    doc.drawText('Period: ' + (model.periodLabel || ''), ML + 290, y - 45, 8.5, true, [1, 1, 1], CW - 302);
-    doc.drawText('Generated: ' + genStamp, ML + 290, y - 55, 7.5, false, [0.80, 0.88, 0.93], CW - 302);
-    doc.setY(y - 78);
+    var textX = ML + 12;
+    if (logoImgName) {
+      doc.fillRect(ML + 10, y - 9, 44, 44, [1, 1, 1]);
+      doc.drawImage(ML + 12, y - 51, 40, 40, logoImgName);
+      textX = ML + 62;
+    }
+    doc.drawText(fitStr(clinicName, 250, 12.5, true), textX, y - 20, 12.5, true, [1, 1, 1]);
+    doc.drawText(clinicTag, textX, y - 32, 7.5, false, [0.76, 0.89, 0.91]);
+    doc.drawText(model.title || 'Clinic Report', textX, y - 48, 11, true, [0.68, 0.96, 0.93]);
+    doc.drawText('Date: ' + (model.periodLabel || ''), ML + 295, y - 44, 8.5, true, [1, 1, 1], CW - 307);
+    doc.drawText('Generated: ' + genStamp, ML + 295, y - 55, 7.2, false, [0.80, 0.88, 0.93], CW - 307);
+    doc.setY(y - 76);
 
     doc.sectionTitle('1. Essential Clinic & Collection Summary (Page 1 Overview)', 'All key collection, attendance, charges and dues figures at a glance');
     var kpis = model.kpis || [];
@@ -3889,9 +4052,10 @@ var PDFReport = (function () {
       { label: 'Share (%)', key: 'share', w: CW - 455, align: 'right' }
     ], modeRows, { rowH: 17 });
 
-    // Key Summary Points on Page 1
+    var isCompact = !!(model && model.compactDaily);
+    // Key Summary Points & Top Dues Preview on Page 1 (skip for compactDaily so Page 1 stays clean and short)
     var highlights = model.highlights || [];
-    if (highlights.length > 0) {
+    if (!isCompact && highlights.length > 0) {
       doc.sectionTitle('3. Key Financial & Clinic Metrics');
       doc.drawTable([
         { label: 'Metric / Highlight', key: 'label', w: 340, bold: false },
@@ -3900,7 +4064,7 @@ var PDFReport = (function () {
     }
 
     var duesRows = model.duesRows || [];
-    if (duesRows.length > 0 && doc.getY() > 140) {
+    if (!isCompact && duesRows.length > 0 && doc.getY() > 140) {
       doc.sectionTitle('4. Pending Dues Summary (Top Receivables)');
       doc.drawTable([
         { label: 'Date', key: 'date', w: 68 },
@@ -3919,7 +4083,30 @@ var PDFReport = (function () {
       }), { rowH: 16 });
     }
 
-    // PAGE 2+: Full Scrollable Details (Day-by-Day + Patient Names, Attendance & Transactions with Time)
+    if (isCompact && duesRows.length > 0) {
+      doc.sectionTitle('3. Today Pending & Package Dues (' + duesRows.length + ')', 'Direct unpaid sessions + Present unpaid Package patients (Per-Day Share)');
+      doc.drawTable([
+        { label: '#', key: 'idx', w: 22 },
+        { label: 'Date', key: 'date', w: 60 },
+        { label: 'Patient Name (ID)', key: 'patient', w: 148, bold: true },
+        { label: 'Phone', key: 'phone', w: 72 },
+        { label: 'Plan / Description', key: 'desc', w: 122 },
+        { label: 'Pkg/Fee', key: 'fee', w: 50, align: 'right' },
+        { label: 'Due', key: 'due', w: CW - 474, align: 'right', bold: true, colorFn: function () { return [0.80, 0.16, 0.16]; } }
+      ], duesRows.map(function (d, idx) {
+        return {
+          idx: String(idx + 1),
+          date: ddmmyyyy(d.Charge_Date || d.date || ''),
+          patient: (d.Patient_Name || d.patientName || '') + ' (' + (d.Patient_ID || d.patientId || '') + ')',
+          phone: d.Phone_Number || d.phone || '-',
+          desc: d.Is_Package_Per_Day ? 'Package (Per-Day)' : (d.Description || d.Charge_Type || 'Session Due'),
+          fee: rsMoney(d.Net_Amount || d.outstandingDues || 0),
+          due: rsMoney(d.Remaining_Due !== undefined ? d.Remaining_Due : (d.outstandingDues || 0))
+        };
+      }), { rowH: 17 });
+    }
+
+    // PAGE 2+: Full Scrollable Details (Day-by-Day + Patient Names & Transactions with Time)
     doc.newPage();
     var dailyRows = model.dailyBreakdown || [];
     if (dailyRows.length > 0) {
@@ -3961,8 +4148,8 @@ var PDFReport = (function () {
         { label: 'Paid + Due', key: 'combined', w: CW - 432, align: 'right', bold: true }
       ], dRowsFmt, { rowH: 17 });
     }
-    doc.sectionTitle('Detailed Patient Visits & Attendance Log (With Time)', 'Complete patient list with arrival time, visit type, attendance and payment status');
     var visits = model.visits || [];
+    doc.sectionTitle(isCompact ? 'Present Patients Log (' + visits.length + ' Present)' : 'Detailed Patient Visits & Attendance Log (With Time)', isCompact ? 'Only Present patients on this date (Absent rows excluded)' : 'Complete patient list with arrival time, visit type, attendance and payment status');
     doc.drawTable([
       { label: '#', key: 'idx', w: 22 },
       { label: 'Date', key: 'date', w: 60 },
@@ -4008,7 +4195,7 @@ var PDFReport = (function () {
       };
     }), { rowH: 17, emptyText: 'No financial transactions recorded in this period.' });
 
-    if (duesRows.length > 0) {
+    if (!isCompact && duesRows.length > 0) {
       doc.sectionTitle('Complete Pending Dues Details');
       doc.drawTable([
         { label: '#', key: 'idx', w: 22 },
