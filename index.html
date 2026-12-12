@@ -4861,22 +4861,27 @@ var Store = (function () {
         rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
       }
     }
-    for (var pkgPtId in activePkg) {
-      if (!activePkg.hasOwnProperty(pkgPtId) || representedPt[pkgPtId]) continue;
-      var pkgPt = _byPt.ptMap[pkgPtId];
-      var pkgObj = activePkg[pkgPtId];
-      if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
-      if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
-      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) > 0)) {
-        representedPt[pkgPtId] = true;
-        rows.push(buildRow(pkgPtId, {
-          Appointment_ID: '',
-          Patient_ID: pkgPtId,
-          Appointment_Date: date,
-          Appointment_Type: Number(pkgObj.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package',
-          Appointment_Status: 'Scheduled'
-        }, null));
-      }
+    // Auto-include ALL Active clinic patients (registered on or before `date`) so
+    // Daily Attendance displays every ongoing clinic patient alongside scheduled & walk-ins.
+    var allPts = _snap.patients || [];
+    for (var actIdx = 0; actIdx < allPts.length; actIdx++) {
+      var actPt = allPts[actIdx];
+      var actPid = actPt.Patient_ID;
+      if (!actPid || representedPt[actPid]) continue;
+      if (actPt.Patient_Status !== 'Active') continue;
+      if (actPt.Registration_Date && actPt.Registration_Date > date) continue;
+      var actPkg = activePkg[actPid] || null;
+      var autoType = actPkg
+        ? (Number(actPkg.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package')
+        : (actPt.Fee_Type === 'Monthly' ? 'Monthly Plan' : 'Active Patient');
+      representedPt[actPid] = true;
+      rows.push(buildRow(actPid, {
+        Appointment_ID: '',
+        Patient_ID: actPid,
+        Appointment_Date: date,
+        Appointment_Type: autoType,
+        Appointment_Status: 'Scheduled'
+      }, null));
     }
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
@@ -11017,7 +11022,7 @@ var App = (function () {
         filteredRows.map(function (r) {
           var stLower = String(r.Attendance_Status || 'Pending').toLowerCase();
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
-          var sourceLabel = r.Is_Walk_In ? '<span style="color:var(--teal);font-weight:600;">Walk-in</span>' : '<span style="color:var(--text-muted);">Scheduled</span>';
+          var sourceLabel = r.Is_Walk_In ? '<span style="color:var(--teal);font-weight:600;">Walk-in</span>' : (r.Appointment_ID ? '<span style="color:var(--text-muted);">Scheduled</span>' : '<span style="color:var(--navy);font-weight:600;">Active Patient</span>');
           return '<tr class="row-status-' + stLower + flashCls + '">' +
             '<td>' +
               '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
@@ -11055,7 +11060,7 @@ var App = (function () {
         filteredRows.map(function (r) {
           var boxCls = r.Attendance_Status === 'Present' ? 'status-box-present' : (r.Attendance_Status === 'Absent' ? 'status-box-absent' : 'status-box-pending');
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
-          var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : 'Scheduled';
+          var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : (r.Appointment_ID ? 'Scheduled' : 'Active Patient');
           return '<div class="mobile-card ' + boxCls + flashCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
               '<div style="min-width:0;"><strong class="pt-card-name" style="cursor:pointer;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) + (r.Is_Extra_Same_Day ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit</span>' : '') +
@@ -16516,7 +16521,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjvg7m5","builtAt":"2026-12-12T03:45:09.005Z","parentCommit":"363c2e53839e1b5187e95f0cd969617fd45626c6","parentShort":"363c2e5"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjw53j6","builtAt":"2026-12-12T04:04:30.114Z","parentCommit":"bb66a9c468f013fbbb6ddee558a45224580187c1","parentShort":"bb66a9c"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

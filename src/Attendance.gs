@@ -201,24 +201,27 @@ var AttendanceService = (function () {
       rows.push(buildRow(stAtt.Patient_ID, null, stAtt));
     }
 
-    // Auto-include Active patients currently inside an active multi-day/monthly Package so
-    // daily attendance shows them as Pending (Present when visited, Absent on skip or Close Day)
-    for (var pkgPtId in activePkgByPt) {
-      if (!activePkgByPt.hasOwnProperty(pkgPtId) || representedPt[pkgPtId]) continue;
-      var pkgPt = ptMap[pkgPtId];
-      var pkgObj = activePkgByPt[pkgPtId];
-      if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
-      if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
-      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) > 0)) {
-        representedPt[pkgPtId] = true;
-        rows.push(buildRow(pkgPtId, {
-          Appointment_ID: '',
-          Patient_ID: pkgPtId,
-          Appointment_Date: date,
-          Appointment_Type: Number(pkgObj.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package',
-          Appointment_Status: 'Scheduled'
-        }, null));
-      }
+    // Auto-include ALL Active clinic patients (registered on or before `date`) so
+    // daily attendance shows every active patient (package, monthly, or per-session)
+    // as Pending when not yet marked Present or Absent for `date`.
+    for (var actIdx = 0; actIdx < patients.length; actIdx++) {
+      var actPt = patients[actIdx];
+      var actPid = actPt.Patient_ID;
+      if (!actPid || representedPt[actPid]) continue;
+      if (actPt.Patient_Status !== 'Active') continue;
+      if (actPt.Registration_Date && actPt.Registration_Date > date) continue;
+      var actPkg = activePkgByPt[actPid] || null;
+      var autoType = actPkg
+        ? (Number(actPkg.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package')
+        : (actPt.Fee_Type === 'Monthly' ? 'Monthly Plan' : 'Active Patient');
+      representedPt[actPid] = true;
+      rows.push(buildRow(actPid, {
+        Appointment_ID: '',
+        Patient_ID: actPid,
+        Appointment_Date: date,
+        Appointment_Type: autoType,
+        Appointment_Status: 'Scheduled'
+      }, null));
     }
 
     // Detect any accidental duplicate Present rows per Patient_ID and deduplicate board rows

@@ -3218,7 +3218,7 @@ var App = (function () {
         filteredRows.map(function (r) {
           var stLower = String(r.Attendance_Status || 'Pending').toLowerCase();
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
-          var sourceLabel = r.Is_Walk_In ? '<span style="color:var(--teal);font-weight:600;">Walk-in</span>' : '<span style="color:var(--text-muted);">Scheduled</span>';
+          var sourceLabel = r.Is_Walk_In ? '<span style="color:var(--teal);font-weight:600;">Walk-in</span>' : (r.Appointment_ID ? '<span style="color:var(--text-muted);">Scheduled</span>' : '<span style="color:var(--navy);font-weight:600;">Active Patient</span>');
           return '<tr class="row-status-' + stLower + flashCls + '">' +
             '<td>' +
               '<a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
@@ -3256,7 +3256,7 @@ var App = (function () {
         filteredRows.map(function (r) {
           var boxCls = r.Attendance_Status === 'Present' ? 'status-box-present' : (r.Attendance_Status === 'Absent' ? 'status-box-absent' : 'status-box-pending');
           var flashCls = state.lastUpdatedPatientId === r.Patient_ID ? ' just-updated' : '';
-          var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : 'Scheduled';
+          var sourceLabelM = r.Is_Walk_In ? 'Walk-in' : (r.Appointment_ID ? 'Scheduled' : 'Active Patient');
           return '<div class="mobile-card ' + boxCls + flashCls + '">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
               '<div style="min-width:0;"><strong class="pt-card-name" style="cursor:pointer;" onclick="App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">' + UI.esc(r.Patient_Name) + '</strong> ' + UI.statusBadge(r.Visit_Type) + (r.Is_Extra_Same_Day ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit</span>' : '') +

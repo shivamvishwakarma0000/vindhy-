@@ -1303,22 +1303,27 @@ var Store = (function () {
         rows.push(buildRow(attOnDate[s].Patient_ID, null, attOnDate[s]));
       }
     }
-    for (var pkgPtId in activePkg) {
-      if (!activePkg.hasOwnProperty(pkgPtId) || representedPt[pkgPtId]) continue;
-      var pkgPt = _byPt.ptMap[pkgPtId];
-      var pkgObj = activePkg[pkgPtId];
-      if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
-      if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
-      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) > 0)) {
-        representedPt[pkgPtId] = true;
-        rows.push(buildRow(pkgPtId, {
-          Appointment_ID: '',
-          Patient_ID: pkgPtId,
-          Appointment_Date: date,
-          Appointment_Type: Number(pkgObj.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package',
-          Appointment_Status: 'Scheduled'
-        }, null));
-      }
+    // Auto-include ALL Active clinic patients (registered on or before `date`) so
+    // Daily Attendance displays every ongoing clinic patient alongside scheduled & walk-ins.
+    var allPts = _snap.patients || [];
+    for (var actIdx = 0; actIdx < allPts.length; actIdx++) {
+      var actPt = allPts[actIdx];
+      var actPid = actPt.Patient_ID;
+      if (!actPid || representedPt[actPid]) continue;
+      if (actPt.Patient_Status !== 'Active') continue;
+      if (actPt.Registration_Date && actPt.Registration_Date > date) continue;
+      var actPkg = activePkg[actPid] || null;
+      var autoType = actPkg
+        ? (Number(actPkg.Total_Sessions || 0) === 30 ? '30-Day Package' : 'Active Package')
+        : (actPt.Fee_Type === 'Monthly' ? 'Monthly Plan' : 'Active Patient');
+      representedPt[actPid] = true;
+      rows.push(buildRow(actPid, {
+        Appointment_ID: '',
+        Patient_ID: actPid,
+        Appointment_Date: date,
+        Appointment_Type: autoType,
+        Appointment_Status: 'Scheduled'
+      }, null));
     }
 
     var allowMultBoard = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';

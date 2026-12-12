@@ -52,7 +52,7 @@ test('TEST 3, 4, 5: New vs Existing patient classification based on actual atten
   let dash = env.apiGetDashboard('2026-12-01').data;
   assert.equal(dash.newPatientsToday, 0);
   assert.equal(dash.existingPatientsToday, 0);
-  assert.equal(dash.pendingAttendance, 2); // A and C scheduled
+  assert.equal(dash.pendingAttendance, 3); // All Active patients (A, B, C) visible on Daily Attendance
 
   // Now mark Patient A Present on 2026-12-01 -> New patient count increases to 1
   const attA = env.apiMarkAttendance({

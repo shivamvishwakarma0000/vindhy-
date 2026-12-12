@@ -2483,3 +2483,52 @@ test('55) Streamlined Daily Report & PDF include clinic emblem logo, Today Due w
   assert.doesNotMatch(pdfLatin, /Sindhu Devi/);
   assert.doesNotMatch(pdfLatin, /TOMORROW FOLLOW-UPS/);
 });
+
+test('56) Daily Attendance auto-includes ALL Active clinic patients (even without same-day follow-up) on Server & Store', () => {
+  const env = createGasTestEnv({ today: '2026-12-12' });
+  const vm = require('vm');
+
+  // 1) Patient registered yesterday WITHOUT nextFollowupDate for 2026-12-12
+  const pOldNoApp = env.apiRegisterPatient({ patientName: 'Old No Followup', phoneNumber: '9500000001', age: 40, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200, registrationDate: '2026-12-10' }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pOldNoApp, visitDate: '2026-12-11', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V56_1' });
+
+  // 2) Patient registered yesterday with yesterday followup ONLY (missed/absent)
+  const pOldAbs = env.apiRegisterPatient({ patientName: 'Old Absent Pt', phoneNumber: '9500000002', age: 35, primaryReason: 'Neck pain', feeType: 'Per-session', agreedFee: 200, registrationDate: '2026-12-11', nextFollowupDate: '2026-12-11' }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pOldAbs, visitDate: '2026-12-11', status: 'Absent', isWalkIn: true });
+
+  // 3) Patient scheduled specifically for 2026-12-12
+  const pSchedToday = env.apiRegisterPatient({ patientName: 'Sched Today', phoneNumber: '9500000003', age: 28, primaryReason: 'Knee', feeType: 'Per-session', agreedFee: 200, registrationDate: '2026-12-11', nextFollowupDate: '2026-12-12' }).data.patient.Patient_ID;
+
+  // 4) Patient on Active Package
+  const pPkg = env.apiRegisterPatient({ patientName: 'Pkg Patient', phoneNumber: '9500000004', age: 42, primaryReason: 'Spine', feeType: 'Advance/Package', agreedFee: 5000, registrationDate: '2026-12-08' }).data.patient.Patient_ID;
+  env.apiCreateSessionPackage({ patientId: pPkg, packageName: '30-Day Pkg', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', startDate: '2026-12-08' });
+
+  // 5) Completed patient -> should NOT clutter Daily Attendance on 2026-12-12
+  const pComp = env.apiRegisterPatient({ patientName: 'Completed Patient', phoneNumber: '9500000005', age: 50, primaryReason: 'Ankle', feeType: 'Per-session', agreedFee: 200, registrationDate: '2026-12-05' }).data.patient.Patient_ID;
+  env.apiUpdatePatient(pComp, { patientStatus: 'Completed' });
+
+  // 6) Future-registered patient (2026-12-13) -> should NOT appear on 2026-12-12
+  const pFuture = env.apiRegisterPatient({ patientName: 'Future Patient', phoneNumber: '9500000006', age: 30, primaryReason: 'Shoulder', feeType: 'Per-session', agreedFee: 200, registrationDate: '2026-12-13' }).data.patient.Patient_ID;
+
+  const srvBoard = env.apiGetDailyAttendance('2026-12-12').data;
+  const srvIds = srvBoard.rows.map(r => r.Patient_ID);
+  assert.equal(srvBoard.summary.totalScheduled, 4);
+  assert.ok(srvIds.includes(pOldNoApp), 'Active patient without today follow-up must appear');
+  assert.ok(srvIds.includes(pOldAbs), 'Active patient marked Absent yesterday must still appear today');
+  assert.ok(srvIds.includes(pSchedToday));
+  assert.ok(srvIds.includes(pPkg));
+  assert.ok(!srvIds.includes(pComp), 'Completed patient excluded from Daily Attendance');
+  assert.ok(!srvIds.includes(pFuture), 'Patient registered after date excluded');
+
+  // Verify client Store matches Server identically
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  compSandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+  const cliBoard = compSandbox.Store.getDailyAttendanceBoard('2026-12-12');
+  assert.equal(cliBoard.summary.totalScheduled, 4);
+  const cliIds = cliBoard.rows.map(r => r.Patient_ID);
+  assert.ok(cliIds.includes(pOldNoApp) && cliIds.includes(pOldAbs) && cliIds.includes(pSchedToday) && cliIds.includes(pPkg));
+  assert.ok(!cliIds.includes(pComp) && !cliIds.includes(pFuture));
+});
