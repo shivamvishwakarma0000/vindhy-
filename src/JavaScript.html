@@ -1975,17 +1975,17 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
       '<div class="kpi-grid">' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + ' <span style="font-size:14px;font-weight:500;color:var(--text-muted);">/ ' + d.totalScheduledToday + '</span></div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
+        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + '</div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Received today &amp; total value of all Present patients today (Paid + Due + Package daily rate)"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">All Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + '): <strong class="mono" style="color:var(--navy);">' + UI.money(d.todayPresentTotalValue || 0) + '</strong></div></div>' +
-        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all pending clinic dues">' +
-          '<div class="kpi-label"><span>Total Due</span><span style="font-size:11px;font-weight:600;color:var(--danger);">View All →</span></div>' +
-          '<div class="kpi-value" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
-          '<div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthUnpaidPending || 0) + ' • All unpaid</div>' +
-        '</div>' +
         '<div class="kpi-card ' + (Number(d.todayNewDues || 0) > 0 ? 'accent-warning' : 'accent-teal') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')" title="Tap to view dues generated on ' + UI.esc(dispDate) + '">' +
           '<div class="kpi-label"><span>' + (isToday ? 'Today Due' : UI.esc(dispDate) + ' Due') + '</span><span style="font-size:11px;font-weight:600;color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--text-muted)') + ';">Tap View →</span></div>' +
           '<div class="kpi-value" style="color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--navy)') + ';">' + UI.money(d.todayNewDues || 0) + '</div>' +
           '<div class="kpi-sub">Unpaid on ' + UI.esc(dispDate) + ' • Not in earned</div>' +
+        '</div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all pending clinic dues">' +
+          '<div class="kpi-label"><span>Total Due</span><span style="font-size:11px;font-weight:600;color:var(--danger);">View All →</span></div>' +
+          '<div class="kpi-value" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
+          '<div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthUnpaidPending || 0) + ' • All unpaid</div>' +
         '</div>' +
       '</div>' +
 
