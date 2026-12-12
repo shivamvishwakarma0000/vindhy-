@@ -8,7 +8,7 @@
   <link rel="dns-prefetch" href="https://script.google.com">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async onload="if(window.UI)UI.refreshIcons()"></script>
   <?!= include('Styles'); ?>
 </head>
@@ -314,51 +314,209 @@
     </div>
   </div>
 
-  <!-- Patient-Facing Reception / Welcome Privacy Overlay -->
-  <section id="clinicWelcomeOverlay" class="welcome-overlay" aria-label="Reception Welcome Screen" style="display:none;">
-    <img id="welcomeWatermarkImg" class="welcome-watermark-bg" alt="" aria-hidden="true">
+  <!-- Exact Reference-Inspired Welcome / Public Landing Page Overlay -->
+  <section id="clinicWelcomeOverlay" class="welcome-overlay" aria-label="Vindhy Physiotherapy Welcome Page" style="display:none;">
+    <img id="welcomeWatermarkImg" class="welcome-watermark-bg" alt="" aria-hidden="true" style="display:none;">
     <img id="welcomeFullLogoImg" style="display:none;" alt="" aria-hidden="true">
 
-    <div class="welcome-scroll-inner">
-      <div class="welcome-hero-card">
-        <div class="welcome-crest-wrap welcome-anim-1">
-          <div class="welcome-crest-ring">
-            <img id="welcomeMiniEmblem" class="welcome-crest-emblem" alt="Vindhy Emblem">
-          </div>
-          <span class="welcome-pill">WELCOME TO</span>
-        </div>
-
-        <div class="welcome-heading-group welcome-anim-2">
-          <h1 class="welcome-title">Welcome to Vindhy Physiotherapy and Rehab Center</h1>
-          <p class="welcome-subtitle">Official Management App for Vindhy Physiotherapy and Rehab Center</p>
-          <div class="welcome-tagline"><span>MOVE BETTER</span><i>•</i><span>FEEL BETTER</span><i>•</i><span>LIVE BETTER</span></div>
-        </div>
-
-        <div class="welcome-doctor-card welcome-anim-3">
-          <div class="welcome-dr-stage">
-            <div class="welcome-dr-halo" aria-hidden="true"></div>
-            <div class="welcome-dr-photo-wrap">
-              <img id="welcomeDrPhotoImg" class="welcome-dr-photo" alt="Dr. Satyam Vishwakarma (PT)">
+    <div class="welcome-page-scroll">
+      <div class="welcome-shell" role="main">
+        <!-- NavigationBar & BrandLogo -->
+        <header class="welcome-nav">
+          <a href="javascript:void(0)" class="welcome-nav-brand" onclick="App.scrollWelcomeTo('welcomeHeroSection')">
+            <div class="welcome-brand-logo-slot">
+              <img id="welcomeMiniEmblem" class="welcome-nav-logo" src="./assets/clinic-logo.png" alt="Vindhy Physiotherapy Official Logo">
             </div>
-          </div>
-          <div class="welcome-dr-info">
-            <div class="welcome-dr-role"><span class="welcome-dr-live-dot" aria-hidden="true"></span>CONSULTANT PHYSIOTHERAPIST</div>
-            <h2 class="welcome-dr-name">Dr. Satyam Vishwakarma (PT)</h2>
-            <p class="welcome-dr-bio">Dedicated to holistic pain relief, orthopedic &amp; neuro rehabilitation, post-operative recovery, and restoring pain-free movement for every patient.</p>
-            <div class="welcome-dr-badges">
-              <span class="welcome-chip">Orthopedic &amp; Spine Rehab</span>
-              <span class="welcome-chip">Sports &amp; Electrotherapy</span>
-              <span class="welcome-chip">Home Visit Care</span>
+            <div class="welcome-nav-title">
+              <span class="welcome-nav-title-top">VINDHY PHYSIOTHERAPY</span>
+              <span class="welcome-nav-title-sub">&amp; REHAB CENTER</span>
             </div>
-          </div>
-        </div>
+          </a>
 
-        <div class="welcome-footer-cta welcome-anim-4">
-          <button type="button" class="btn welcome-enter-btn" onclick="App.closeWelcomeScreen()">
-            <i data-lucide="arrow-right-circle"></i>
-            <span>Open Clinic Management Dashboard</span>
+          <nav class="welcome-nav-links" aria-label="Welcome Navigation">
+            <a href="javascript:void(0)" class="welcome-nav-link active" onclick="App.scrollWelcomeTo('welcomeHeroSection', this)">Home</a>
+            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeServicesSection', this)">Services</a>
+            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeDoctorsSection', this)">Doctors</a>
+            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeAboutSection', this)">About</a>
+            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeContactSection', this)">Contact</a>
+            <button type="button" class="welcome-nav-cta" onclick="App.scrollWelcomeTo('welcomeContactSection')">Book Appointment</button>
+          </nav>
+
+          <button type="button" id="welcomeHamburgerBtn" class="welcome-hamburger" aria-label="Toggle Navigation Menu" aria-expanded="false" onclick="App.toggleWelcomeMenu()">
+            <i data-lucide="menu"></i>
           </button>
+        </header>
+
+        <div id="welcomeMobileMenu" class="welcome-mobile-menu" aria-hidden="true">
+          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeHeroSection')">Home</a>
+          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeServicesSection')">Services</a>
+          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeDoctorsSection')">Doctors</a>
+          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeAboutSection')">About</a>
+          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Contact</a>
+          <button type="button" class="welcome-btn-primary" style="width:100%;justify-content:center;" onclick="App.scrollWelcomeTo('welcomeContactSection')">Book Appointment</button>
+          <button type="button" class="welcome-btn-secondary" style="width:100%;justify-content:center;" onclick="App.closeWelcomeScreen()">Open Clinic Management Dashboard →</button>
         </div>
+
+        <!-- HeroSection: Soft Mint Left + Teal & Cream Blocks Right -->
+        <section id="welcomeHeroSection" class="welcome-hero">
+          <div class="welcome-hero-bg-teal" aria-hidden="true"></div>
+          <div class="welcome-hero-bg-cream" aria-hidden="true"></div>
+
+          <div class="welcome-hero-grid">
+            <!-- Left Column (48%) -->
+            <div class="welcome-hero-left">
+              <div class="welcome-badge-wrap">
+                <span class="welcome-pill">WELCOME TO</span>
+              </div>
+
+              <h1 class="welcome-hero-heading" aria-label="Welcome to Vindhy Physiotherapy and Rehab Center">
+                <span class="w-line-clip"><span class="w-line w-line-1">Welcome to</span></span>
+                <span class="w-line-clip"><span class="w-line w-line-2">Vindhy Physiotherapy</span></span>
+                <span class="w-line-clip"><span class="w-line w-line-3">and Rehab Center</span></span>
+              </h1>
+
+              <p class="welcome-hero-sub">Official Management App for Vindhy Physiotherapy and Rehab Center</p>
+
+              <div class="welcome-tagline-wrap">
+                <span class="welcome-tagline">MOVE BETTER • FEEL BETTER • LIVE BETTER</span>
+              </div>
+
+              <div class="welcome-cta-row">
+                <button type="button" class="welcome-btn-primary" onclick="App.closeWelcomeScreen()">
+                  <span>Open Clinic Management Dashboard</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+                <button type="button" class="welcome-btn-secondary" onclick="App.scrollWelcomeTo('welcomeServicesSection')">
+                  <span>Explore Our Services</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Right Column (52%): DoctorImage + Floating TrustCard -->
+            <div class="welcome-hero-right">
+              <div class="welcome-photo-stage">
+                <div class="welcome-dr-frame">
+                  <img id="welcomeDrPhotoImg" class="welcome-dr-img" src="./assets/doctor-satyam.png" alt="Dr. Satyam Vishwakarma (PT) — Consultant Physiotherapist" onerror="this.style.display='none';document.getElementById('welcomeDrFallback').style.display='flex';">
+                  <div id="welcomeDrFallback" class="welcome-dr-placeholder" style="display:none;">
+                    <span>DOCTOR IMAGE PLACEHOLDER</span>
+                  </div>
+                  <div class="welcome-dr-caption">
+                    <strong>Dr. Satyam Vishwakarma (PT)</strong>
+                    <span>Consultant Physiotherapist</span>
+                  </div>
+                </div>
+
+                <!-- Floating Trust Card -->
+                <div class="welcome-trust-card" aria-label="Patient-Centred Care">
+                  <div class="welcome-trust-title">PATIENT-CENTRED CARE</div>
+                  <div class="welcome-trust-items">
+                    <div class="welcome-trust-item">
+                      <span class="welcome-trust-icon"><i data-lucide="stethoscope"></i></span>
+                      <span>Professional Care</span>
+                    </div>
+                    <div class="welcome-trust-item">
+                      <span class="welcome-trust-icon"><i data-lucide="activity"></i></span>
+                      <span>Rehabilitation</span>
+                    </div>
+                    <div class="welcome-trust-item">
+                      <span class="welcome-trust-icon"><i data-lucide="heart-handshake"></i></span>
+                      <span>Patient Support</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Clean White Below-Hero Sections Inside Container -->
+        <section id="welcomeServicesSection" class="welcome-section welcome-section-white">
+          <div class="welcome-sec-head">
+            <span class="welcome-sec-eyebrow">OUR SERVICES</span>
+            <h2 class="welcome-sec-title">Comprehensive Physiotherapy &amp; Rehabilitation Care</h2>
+          </div>
+          <div class="welcome-services-grid">
+            <article class="welcome-srv-card">
+              <div class="welcome-srv-icon"><i data-lucide="bone"></i></div>
+              <h3>Orthopedic &amp; Spine Rehabilitation</h3>
+              <p>Focused physiotherapy for back pain, neck pain, joint discomfort, and guided movement rehabilitation.</p>
+              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+            </article>
+            <article class="welcome-srv-card">
+              <div class="welcome-srv-icon"><i data-lucide="zap"></i></div>
+              <h3>Sports Injury Rehabilitation</h3>
+              <p>Recovery-focused care for sports-related injuries, mobility restoration, and safe physical performance.</p>
+              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+            </article>
+            <article class="welcome-srv-card">
+              <div class="welcome-srv-icon"><i data-lucide="shield-check"></i></div>
+              <h3>Post-Operative Rehabilitation</h3>
+              <p>Structured, step-by-step rehabilitation support designed for safe recovery following orthopedic surgery.</p>
+              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+            </article>
+            <article class="welcome-srv-card">
+              <div class="welcome-srv-icon"><i data-lucide="home"></i></div>
+              <h3>Home Visit Care</h3>
+              <p>Dedicated doorstep physiotherapy visits for patients requiring comfortable, home-based rehabilitation.</p>
+              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+            </article>
+          </div>
+        </section>
+
+        <section id="welcomeDoctorsSection" class="welcome-section welcome-section-soft">
+          <div class="welcome-about-grid" id="welcomeAboutSection">
+            <div class="welcome-about-card">
+              <span class="welcome-sec-eyebrow">CONSULTANT PHYSIOTHERAPIST</span>
+              <h2 class="welcome-sec-title" style="margin-bottom:8px;">Dr. Satyam Vishwakarma (PT)</h2>
+              <p class="welcome-about-text">Dedicated to holistic pain relief, orthopedic &amp; neuro rehabilitation, post-operative recovery, and restoring pain-free movement for every patient.</p>
+              <div class="welcome-chip-row">
+                <span class="welcome-chip">Orthopedic &amp; Spine Rehab</span>
+                <span class="welcome-chip">Sports &amp; Electrotherapy</span>
+                <span class="welcome-chip">Home Visit Care</span>
+              </div>
+            </div>
+            <div class="welcome-about-card">
+              <span class="welcome-sec-eyebrow">ABOUT THE CLINIC</span>
+              <h2 class="welcome-sec-title" style="margin-bottom:8px;">Care That Puts Your Recovery First</h2>
+              <p class="welcome-about-text">Vindhy Physiotherapy and Rehab Center combines clinical assessment, personalized rehabilitation plans, and attentive follow-up support to help patients regain comfortable movement.</p>
+              <div class="welcome-journey-pills">
+                <span>01 • Initial Consultation</span>
+                <span>02 • Clinical Assessment</span>
+                <span>03 • Personalized Rehab Plan</span>
+                <span>04 • Recovery Support</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="welcomeContactSection" class="welcome-section welcome-contact-band">
+          <div class="welcome-contact-inner">
+            <div>
+              <div class="welcome-sec-eyebrow" style="color:#B5E4DF;">VISIT OUR CLINIC</div>
+              <h2 class="welcome-contact-title">VINDHY PHYSIOTHERAPY AND REHAB CENTER</h2>
+              <p class="welcome-contact-addr"><i data-lucide="map-pin"></i> Amrauti Chauraha, Vindhyachal, Mirzapur.</p>
+            </div>
+            <div class="welcome-contact-actions">
+              <a href="https://www.google.com/maps/search/?api=1&query=Vindhy+Physiotherapy+and+Rehab+Center+Amrauti+Chauraha+Vindhyachal+Mirzapur" target="_blank" rel="noopener" class="welcome-btn-secondary" style="border-color:#B5E4DF;color:#fff;background:rgba(255,255,255,0.08);text-decoration:none;">
+                <i data-lucide="navigation"></i>
+                <span>Google Maps Directions</span>
+              </a>
+              <button type="button" class="welcome-btn-primary" onclick="App.closeWelcomeScreen()">
+                <span>Open Clinic Management Dashboard</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <footer class="welcome-footer">
+          <div>
+            <strong>VINDHY PHYSIOTHERAPY AND REHAB CENTER</strong>
+            <span> • MOVE BETTER • FEEL BETTER • LIVE BETTER</span>
+          </div>
+          <div class="welcome-footer-copy">Amrauti Chauraha, Vindhyachal, Mirzapur • Official Clinic Portal</div>
+        </footer>
       </div>
     </div>
   </section>

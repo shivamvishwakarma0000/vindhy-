@@ -8370,10 +8370,15 @@ var App = (function () {
     var mini = document.getElementById('welcomeMiniEmblem');
     var full = document.getElementById('welcomeFullLogoImg');
     var dr = document.getElementById('welcomeDrPhotoImg');
-    if (wm && assets.emblem && !wm.src) wm.src = assets.emblem;
-    if (mini && assets.emblem && !mini.src) mini.src = assets.emblem;
-    if (full && assets.fullLogo && !full.src) full.src = assets.fullLogo;
-    if (dr && assets.drPhoto && !dr.src) dr.src = assets.drPhoto;
+    if (wm && assets.emblem && (!wm.src || wm.src.indexOf('data:') !== 0)) wm.src = assets.emblem;
+    if (mini && assets.emblem && (!mini.src || mini.src.indexOf('data:') !== 0)) mini.src = assets.emblem;
+    if (full && assets.fullLogo && (!full.src || full.src.indexOf('data:') !== 0)) full.src = assets.fullLogo;
+    if (dr && assets.drPhoto && (!dr.src || dr.src.indexOf('data:') !== 0)) {
+      dr.src = assets.drPhoto;
+      dr.style.display = 'block';
+    }
+    var drFb = document.getElementById('welcomeDrFallback');
+    if (drFb && assets.drPhoto) drFb.style.display = 'none';
   }
 
   function updateWelcomeClock_() {
@@ -8391,15 +8396,40 @@ var App = (function () {
     el.textContent = dd + '/' + mm + '/' + yyyy + ' • ' + h12 + ':' + min + ' ' + ampm + ' IST';
   }
 
+  function toggleWelcomeMenu(forceOpen) {
+    var menu = document.getElementById('welcomeMobileMenu');
+    var btn = document.getElementById('welcomeHamburgerBtn');
+    if (!menu) return;
+    var nextOpen = forceOpen !== undefined ? !!forceOpen : !menu.classList.contains('open');
+    menu.classList.toggle('open', nextOpen);
+    menu.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
+    if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  }
+
+  function scrollWelcomeTo(sectionId, navEl) {
+    toggleWelcomeMenu(false);
+    var links = document.querySelectorAll('.welcome-nav-link');
+    for (var i = 0; i < links.length; i++) links[i].classList.remove('active');
+    if (navEl && navEl.classList) navEl.classList.add('active');
+    var target = document.getElementById(sectionId);
+    if (target && target.scrollIntoView) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   function openWelcomeScreen() {
     hydrateBrandAssets_();
     updateWelcomeClock_();
+    toggleWelcomeMenu(false);
     if (_welcomeClockTimer) clearInterval(_welcomeClockTimer);
     _welcomeClockTimer = setInterval(updateWelcomeClock_, 15000);
     var overlay = document.getElementById('clinicWelcomeOverlay');
     if (overlay) {
       var wasOpen = overlay.style.display && overlay.style.display !== 'none';
+      overlay.classList.remove('welcome-is-playing');
       overlay.style.display = 'flex';
+      if (overlay.offsetWidth !== undefined) void overlay.offsetWidth;
+      overlay.classList.add('welcome-is-playing');
       document.body.classList.add('welcome-open');
       if (!wasOpen) pushHistoryOverlay_('welcome');
     }
@@ -8411,8 +8441,12 @@ var App = (function () {
       clearInterval(_welcomeClockTimer);
       _welcomeClockTimer = null;
     }
+    toggleWelcomeMenu(false);
     var overlay = document.getElementById('clinicWelcomeOverlay');
-    if (overlay) overlay.style.display = 'none';
+    if (overlay) {
+      overlay.style.display = 'none';
+      overlay.classList.remove('welcome-is-playing');
+    }
     document.body.classList.remove('welcome-open');
   }
 
@@ -8673,6 +8707,8 @@ var App = (function () {
     applyHvReportRange: applyHvReportRange,
     openWelcomeScreen: openWelcomeScreen,
     closeWelcomeScreen: closeWelcomeScreen,
+    toggleWelcomeMenu: toggleWelcomeMenu,
+    scrollWelcomeTo: scrollWelcomeTo,
     exportHvPdfReport: exportHvPdfReport,
     exportHvCsvReport: exportHvCsvReport
   };

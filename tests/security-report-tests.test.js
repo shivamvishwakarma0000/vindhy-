@@ -2129,18 +2129,27 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.match(indexHtml, /Welcome to Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Official Management App for Vindhy Physiotherapy and Rehab Center/);
   assert.match(indexHtml, /Dr\. Satyam Vishwakarma \(PT\)/);
-  // Headerless Welcome showcase with single Open Clinic Management Dashboard CTA, clean watermark & doctor animations
+  // Reference-inspired Welcome Landing Page: deep navy frame, white shell, nav, 48/52 hero with teal/cream blocks, trust card & 0-3.2s animation
   assert.doesNotMatch(indexHtml, /class="welcome-topbar"/);
   assert.match(indexHtml, /welcomeMiniEmblem/);
   assert.match(indexHtml, /Open Clinic Management Dashboard/);
+  assert.match(indexHtml, /class="welcome-shell"/);
+  assert.match(indexHtml, /class="welcome-nav"/);
+  assert.match(indexHtml, /class="welcome-hero"/);
+  assert.match(indexHtml, /class="welcome-hero-bg-teal"/);
+  assert.match(indexHtml, /class="welcome-hero-bg-cream"/);
+  assert.match(indexHtml, /class="welcome-trust-card"/);
+  assert.match(indexHtml, /PATIENT-CENTRED CARE/);
   assert.match(stylesHtml, /\.welcome-watermark-bg/);
-  assert.match(stylesHtml, /\.welcome-crest-ring/);
-  assert.match(stylesHtml, /100dvh/);
-  assert.match(stylesHtml, /@keyframes welcomeOrbitSpin/);
-  assert.match(stylesHtml, /@keyframes welcomeHaloPulse/);
-  assert.match(stylesHtml, /@keyframes welcomeCardShimmer/);
+  assert.match(stylesHtml, /\.welcome-shell/);
+  assert.match(stylesHtml, /#102B4C/);
+  assert.match(stylesHtml, /#EAF7F5/);
+  assert.match(stylesHtml, /@keyframes wLineUp/);
+  assert.match(stylesHtml, /@keyframes wMaskReveal/);
   assert.match(jsHtml, /openWelcomeScreen/);
   assert.match(jsHtml, /closeWelcomeScreen/);
+  assert.match(jsHtml, /toggleWelcomeMenu/);
+  assert.match(jsHtml, /scrollWelcomeTo/);
 
   const brandCtx = { window: {} };
   vm.createContext(brandCtx);
@@ -2152,7 +2161,7 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   // Boot Components + JavaScript runtime module in VM and verify App initializes cleanly with zero ReferenceErrors
   const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
   const elems = {};
-  const mkEl = (id) => elems[id] || (elems[id] = { id, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
   const appCtx = {
     window: null,
     document: {
@@ -2173,13 +2182,16 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
   vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
   assert.ok(appCtx.App, 'App module must initialize cleanly without ReferenceError');
-  for (const fn of ['navigate', 'openWelcomeScreen', 'closeWelcomeScreen', 'openHvVisitModal', 'openHvMissedModal', 'selectHvMissedPreset', 'submitHvMissed', 'openHvPaymentModal']) {
+  for (const fn of ['navigate', 'openWelcomeScreen', 'closeWelcomeScreen', 'toggleWelcomeMenu', 'scrollWelcomeTo', 'openHvVisitModal', 'openHvMissedModal', 'selectHvMissedPreset', 'submitHvMissed', 'openHvPaymentModal']) {
     assert.equal(typeof appCtx.App[fn], 'function', 'App.' + fn + ' must be exported');
   }
   appCtx.App.openWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'flex');
   assert.ok(elems.welcomeWatermarkImg.src.startsWith('data:image/jpeg;base64,'));
   assert.ok(elems.welcomeMiniEmblem.src.startsWith('data:image/jpeg;base64,'));
+  assert.ok(elems.welcomeDrPhotoImg.src.startsWith('data:image/jpeg;base64,'));
+  appCtx.App.toggleWelcomeMenu(true);
+  appCtx.App.scrollWelcomeTo('welcomeServicesSection');
   appCtx.App.closeWelcomeScreen();
   assert.equal(elems.clinicWelcomeOverlay.style.display, 'none');
 });
@@ -2200,7 +2212,7 @@ test('51) Mobile / Browser Back button steps back 1 screen at a time (Overlay ->
       contains: (c) => set.has(c)
     };
   };
-  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkClassList(), innerHTML: '', textContent: '', value: '', focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkClassList(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
   let pushCount = 0;
   let popHandler = null;
   const storageMap = {
