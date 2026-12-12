@@ -2145,6 +2145,7 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.match(stylesHtml, /#102B4C/);
   assert.match(stylesHtml, /#EAF7F5/);
   assert.match(stylesHtml, /@keyframes wLineUp/);
+  assert.match(stylesHtml, /@keyframes wLineCycle/);
   assert.match(stylesHtml, /@keyframes wMaskReveal/);
   assert.match(jsHtml, /openWelcomeScreen/);
   assert.match(jsHtml, /closeWelcomeScreen/);
