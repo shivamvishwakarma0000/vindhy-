@@ -209,7 +209,7 @@ var AttendanceService = (function () {
       var pkgObj = activePkgByPt[pkgPtId];
       if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
       if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
-      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) >= 15)) {
+      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) > 0)) {
         representedPt[pkgPtId] = true;
         rows.push(buildRow(pkgPtId, {
           Appointment_ID: '',
@@ -316,6 +316,8 @@ var AttendanceService = (function () {
         } else {
           existingVisitRows++;
         }
+      } else {
+        existingVisitRows++;
       }
     }
 

@@ -5606,7 +5606,7 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(r.duplicatePresentAlerts, r.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected Today</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Avg/Visit: ' + UI.money(f.avgPerVisit || 0) + ' • Charges: ' + UI.money(f.totalChargesGenerated) + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + '</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + (c.extraSameDayVisits > 0 ? (' • +' + c.extraSameDayVisits + ' 2nd visit') : '') + '</div></div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Tomorrow Follow-ups</div><div class="kpi-value">' + (c.tomorrowFollowups || 0) + ' Scheduled</div><div class="kpi-sub">Active Clinic Patients: ' + (c.activePatients || 0) + '</div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(r.date) + '\')" title="Tap to view who has not paid, with date &amp; time">' +
           '<div class="kpi-label"><span>Clinic Pending Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +

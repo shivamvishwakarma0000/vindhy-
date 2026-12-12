@@ -2359,3 +2359,42 @@ test('53) Dashboard Collection card subline shows All Present Today total value 
   const idxTotalDue = jsSrc.indexOf('<span>Total Due</span>');
   assert.ok(idxTodayDue > 0 && idxTotalDue > idxTodayDue, 'Box 3 Today Due must come before Box 4 Total Due');
 });
+
+test('54) Daily Attendance & Report count Existing package + direct + 2nd visit + New so New + Existing always equals Present', () => {
+  const env = createGasTestEnv({ today: '2026-12-12' });
+  const vm = require('vm');
+
+  // 1 direct existing patient, 1 existing package patient, 1 new patient today
+  const pDirect = env.apiRegisterPatient({ patientName: 'Direct Exist', phoneNumber: '9400000001', age: 36, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const pPkg = env.apiRegisterPatient({ patientName: 'Pkg Exist', phoneNumber: '9400000002', age: 44, primaryReason: 'Knee pain', feeType: 'Advance/Package', agreedFee: 5000 }).data.patient.Patient_ID;
+  const pNew = env.apiRegisterPatient({ patientName: 'Fresh New', phoneNumber: '9400000003', age: 29, primaryReason: 'Shoulder', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+
+  env.apiCreateSessionPackage({ patientId: pPkg, packageName: '30-Day Pkg', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', amountPaidNow: 0, startDate: '2026-12-08' });
+
+  // Prior visits on 2026-12-10 make pDirect & pPkg "Existing" on 2026-12-12
+  env.apiMarkAttendance({ patientId: pDirect, visitDate: '2026-12-10', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V54_P1' });
+  env.apiMarkAttendance({ patientId: pPkg, visitDate: '2026-12-10', status: 'Present', isWalkIn: true });
+
+  // Today 2026-12-12: pDirect (1st visit), pDirect (2nd visit same day), pPkg (Existing package), pNew (New) => 4 Present: 1 New + 3 Existing!
+  env.apiMarkAttendance({ patientId: pDirect, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V54_T1' });
+  env.apiMarkAttendance({ patientId: pDirect, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, forceNewSession: true, extraSessionReason: 'Evening pain flare-up', paymentAction: 'paid', paymentAmount: 200, paymentMode: 'UPI', idempotencyKey: 'V54_T2' });
+  env.apiMarkAttendance({ patientId: pPkg, visitDate: '2026-12-12', status: 'Present', isWalkIn: true });
+  env.apiMarkAttendance({ patientId: pNew, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V54_T3' });
+
+  const rep = env.apiGetDailyReport('2026-12-12').data;
+  assert.equal(rep.counts.present, 4);
+  assert.equal(rep.counts.newPatients, 1);
+  assert.equal(rep.counts.existingPatients, 3);
+  assert.equal(rep.counts.newPatients + rep.counts.existingPatients, rep.counts.present);
+
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  compSandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+  const cRep = compSandbox.Store.getDailyReport('2026-12-12');
+  assert.equal(cRep.counts.present, 4);
+  assert.equal(cRep.counts.newPatients, 1);
+  assert.equal(cRep.counts.existingPatients, 3);
+  assert.equal(cRep.counts.newPatients + cRep.counts.existingPatients, cRep.counts.present);
+});

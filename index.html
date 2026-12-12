@@ -4368,7 +4368,7 @@ var Store = (function () {
       var pkgObj = activePkg[pkgPtId];
       if (!pkgPt || pkgPt.Patient_Status !== 'Active') continue;
       if (pkgPt.Registration_Date && pkgPt.Registration_Date > date) continue;
-      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) >= 15)) {
+      if (pkgObj && (pkgObj.Expiry_Date || Number(pkgObj.Total_Sessions || 0) > 0)) {
         representedPt[pkgPtId] = true;
         rows.push(buildRow(pkgPtId, {
           Appointment_ID: '',
@@ -4489,6 +4489,8 @@ var Store = (function () {
         uniquePresentMap[pRow.Patient_ID] = true;
         if (pRow.Visit_Type === 'New') newVisitRows++;
         else existingVisitRows++;
+      } else {
+        existingVisitRows++;
       }
     }
 
@@ -12717,7 +12719,7 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(r.duplicatePresentAlerts, r.date) +
       '<div class="kpi-grid">' +
         '<div class="kpi-card accent-success"><div class="kpi-label">Total Collected Today</div><div class="kpi-value">' + UI.money(f.totalCollected) + '</div><div class="kpi-sub">Avg/Visit: ' + UI.money(f.avgPerVisit || 0) + ' • Charges: ' + UI.money(f.totalChargesGenerated) + '</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + '</div></div>' +
+        '<div class="kpi-card accent-teal"><div class="kpi-label">Attendance (' + c.present + ' / ' + c.totalScheduled + ' Present)</div><div class="kpi-value">' + c.newPatients + ' New • ' + c.existingPatients + ' Existing</div><div class="kpi-sub">Absent: ' + c.absent + ' • Pending: ' + c.pending + (c.extraSameDayVisits > 0 ? (' • +' + c.extraSameDayVisits + ' 2nd visit') : '') + '</div></div>' +
         '<div class="kpi-card accent-warning"><div class="kpi-label">Tomorrow Follow-ups</div><div class="kpi-value">' + (c.tomorrowFollowups || 0) + ' Scheduled</div><div class="kpi-sub">Active Clinic Patients: ' + (c.activePatients || 0) + '</div></div>' +
         '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(r.date) + '\')" title="Tap to view who has not paid, with date &amp; time">' +
           '<div class="kpi-label"><span>Clinic Pending Dues</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div>' +
@@ -15797,7 +15799,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjqzlab","builtAt":"2026-12-12T01:40:15.107Z","parentCommit":"8999ed9c2faf5452ced9161639bac09347c4b5e6","parentShort":"8999ed9"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjrk9lv","builtAt":"2026-12-12T01:56:19.747Z","parentCommit":"1b63d3f3884ae567dc4759b8f9dd64babfc9ecd7","parentShort":"1b63d3f"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
