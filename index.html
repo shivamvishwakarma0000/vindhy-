@@ -8992,12 +8992,14 @@ var App = (function () {
         '<strong class="mono">' + UI.money(todayModesMap[mode] || 0) + '</strong></div>';
     }).join('');
 
+    var allTimeProbablePaid = Math.round((Number(d.allTimeCollection || 0) + Number(d.outstandingPatientDues || 0)) * 100) / 100;
     var monthAndTotalModesHtml =
       '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px;">' +
-        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Money actually received this month (Cash, UPI, Card, Bank)">' +
+        '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Money actually received this month &amp; All-Time Probable Paid (Paid + Due)">' +
           '<div class="lbl">Already Paid (' + UI.esc(monLbl) + ')</div>' +
           '<div class="val mono" style="color:var(--success);">' + UI.money(d.monthCollection || 0) + '</div>' +
-          '<div class="help-text" style="margin-top:3px;">All-Time Paid: <strong class="mono">' + UI.money(d.allTimeCollection || 0) + '</strong></div>' +
+          '<div class="help-text" style="margin-top:3px;">All-Time Probable Paid (Paid + Due): <strong class="mono" style="color:var(--navy);">' + UI.money(allTimeProbablePaid) + '</strong></div>' +
+          '<div class="help-text" style="margin-top:1px;font-size:10.5px;">Paid: ' + UI.money(d.allTimeCollection || 0) + ' + Due: ' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
         '</div>' +
         '<div class="stat-mini ' + (Number(d.monthUnpaidPending || 0) > 0 ? 'status-box-due' : '') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view unpaid / postponed dues for ' + UI.esc(monLbl) + '">' +
           '<div class="lbl" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? '#991B1B' : 'inherit') + ';">Due Money (' + UI.esc(monLbl) + ') →</div>' +
@@ -15795,7 +15797,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjqt7ls","builtAt":"2026-12-12T01:35:17.440Z","parentCommit":"0353c8d7a37a57ffd9ab360c293f10960d177056","parentShort":"0353c8d"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjqzlab","builtAt":"2026-12-12T01:40:15.107Z","parentCommit":"8999ed9c2faf5452ced9161639bac09347c4b5e6","parentShort":"8999ed9"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

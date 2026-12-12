@@ -2353,6 +2353,8 @@ test('53) Dashboard Collection card subline shows All Present Today total value 
   assert.match(jsSrc, /All Present/);
   assert.match(jsSrc, /todayPresentTotalValue/);
   assert.doesNotMatch(jsSrc, /'\/ '\s*\+\s*d\.totalScheduledToday/);
+  assert.match(jsSrc, /All-Time Probable Paid \(Paid \+ Due\)/);
+  assert.match(jsSrc, /allTimeProbablePaid/);
   const idxTodayDue = jsSrc.indexOf("Today Due' : UI.esc(dispDate) + ' Due'");
   const idxTotalDue = jsSrc.indexOf('<span>Total Due</span>');
   assert.ok(idxTodayDue > 0 && idxTotalDue > idxTodayDue, 'Box 3 Today Due must come before Box 4 Total Due');
