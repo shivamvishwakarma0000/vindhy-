@@ -2149,11 +2149,9 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   assert.match(stylesHtml, /@keyframes wCycleLine2/);
   assert.match(stylesHtml, /@keyframes wCycleLine3/);
   assert.match(stylesHtml, /@keyframes wMaskReveal/);
-  assert.doesNotMatch(indexHtml, /Explore Our Services/);
   assert.match(stylesHtml, /aspect-ratio:\s*3\s*\/\s*4/);
   assert.match(stylesHtml, /\.welcome-cta-row[\s\S]{0,60}order:\s*1/);
-  assert.match(stylesHtml, /\.welcome-hero-heading[\s\S]{0,60}order:\s*2/);
-  assert.match(stylesHtml, /\.welcome-hero-right[\s\S]{0,60}order:\s*3/);
+  assert.match(stylesHtml, /\.welcome-hero-right[\s\S]{0,60}order:\s*2/);
   assert.match(jsHtml, /openWelcomeScreen/);
   assert.match(jsHtml, /closeWelcomeScreen/);
   assert.match(jsHtml, /toggleWelcomeMenu/);
@@ -2539,4 +2537,74 @@ test('56) Daily Attendance auto-includes ALL Active clinic patients (even withou
   const cliIds = cliBoard.rows.map(r => r.Patient_ID);
   assert.ok(cliIds.includes(pOldNoApp) && cliIds.includes(pOldAbs) && cliIds.includes(pSchedToday) && cliIds.includes(pPkg));
   assert.ok(!cliIds.includes(pComp) && !cliIds.includes(pFuture));
+});
+
+test('57) Safari Load failed recovery: doGet JSONP endpoint & client fetch -> XHR -> JSONP fallback unlock seamlessly', async () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+
+  // 1. Server doGet handles base64-websafe RPC + safe JSONP callback and blocks unsafe callback names
+  const payloadJson = JSON.stringify({ fn: 'apiUnlockClinic', args: ['vindhy', null, true] });
+  const encoded = Buffer.from(payloadJson, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const jsonpOut = env.doGet({ parameter: { rpc: '1', callback: '__vcb_unlock', p: encoded } });
+  assert.equal(jsonpOut.getMimeType(), 'application/javascript');
+  assert.match(jsonpOut.getContent(), /^__vcb_unlock\(/);
+  const parsedWrapper = JSON.parse(jsonpOut.getContent().replace(/^__vcb_unlock\(/, '').replace(/\);$/, ''));
+  assert.equal(parsedWrapper.ok, true);
+  assert.ok(parsedWrapper.data.token);
+
+  const badCbOut = env.doGet({ parameter: { rpc: '1', callback: 'alert(1);//', p: encoded } });
+  assert.equal(badCbOut.getMimeType(), 'application/json');
+  assert.equal(JSON.parse(badCbOut.getContent()).ok, false);
+
+  // 2. Client App recovers automatically via JSONP when Safari throws TypeError('Load failed') on fetch
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  const elems = {};
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  let jsonpScriptsRun = 0;
+  const appCtx = {
+    window: null,
+    document: {
+      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {},
+      body: mkEl('body'), documentElement: mkEl('html'),
+      head: {
+        appendChild: (node) => {
+          if (node && node.src && node.src.indexOf('callback=') !== -1) {
+            jsonpScriptsRun++;
+            const u = new URL(node.src);
+            const out = env.doGet({ parameter: { rpc: u.searchParams.get('rpc'), callback: u.searchParams.get('callback'), p: u.searchParams.get('p') } });
+            vm.runInContext(out.getContent(), appCtx);
+          }
+        }
+      },
+      createElement: () => ({ style: {}, setAttribute(){}, remove(){} })
+    },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15' },
+    localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.reject(new TypeError('Load failed')),
+    console, setTimeout: (fn, ms) => (ms <= 60 ? 0 : 1), clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, TypeError, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    unescape: (s) => decodeURIComponent(s.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))))
+  };
+  appCtx.window = appCtx;
+  vm.createContext(appCtx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), appCtx);
+
+  await new Promise((r) => setTimeout(r, 15));
+  jsonpScriptsRun = 0;
+  mkEl('lockPasswordInput').value = 'vindhy';
+  appCtx.App.submitUnlock();
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.ok(jsonpScriptsRun >= 1, 'JSONP fallback must execute cleanly when Safari fetch rejects with Load failed');
+  assert.equal(elems.lockErrorMsg.textContent, '', 'Unlock must succeed without showing Load failed');
+  assert.equal(elems.lockOverlay.style.display, 'none', 'Lock overlay must hide after JSONP unlock succeeds');
 });

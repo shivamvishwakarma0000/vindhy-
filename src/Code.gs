@@ -3,7 +3,66 @@
  * Web App entry point (doGet) and secure server RPC endpoints called via google.script.run.
  */
 
+function decodeWebRpcPayload_(params) {
+  if (!params) return {};
+  if (params.p) {
+    var b64 = String(params.p).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var decoded = Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString('UTF-8');
+    return JSON.parse(decoded || '{}');
+  }
+  if (params.payload) {
+    return JSON.parse(String(params.payload));
+  }
+  return {
+    fn: params.fn ? String(params.fn) : '',
+    args: params.args ? JSON.parse(String(params.args)) : []
+  };
+}
+
+function dispatchWebRpc_(payload) {
+  try {
+    var fn = payload && payload.fn ? String(payload.fn) : '';
+    var args = Array.isArray(payload && payload.args) ? payload.args : [];
+    if (fn === 'apiPing') {
+      return { ok: true, data: { pong: true, time: Date.now() } };
+    } else if (fn === 'apiCheckLockStatus') {
+      return apiCheckLockStatus(args[0], args[1], args[2]);
+    } else if (fn === 'apiUnlockClinic') {
+      return apiUnlockClinic(args[0], args[1], args[2]);
+    } else if (fn === 'apiRpc') {
+      return apiRpc(args[0], args[1], args[2]);
+    }
+    return { ok: false, error: 'Unsupported API endpoint: ' + fn };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'Invalid request payload.' };
+  }
+}
+
 function doGet(e) {
+  var params = (e && e.parameter) ? e.parameter : null;
+  if (params && (params.rpc || params.callback)) {
+    var result;
+    try {
+      result = dispatchWebRpc_(decodeWebRpcPayload_(params));
+    } catch (err) {
+      result = { ok: false, error: err && err.message ? err.message : 'Invalid RPC request.' };
+    }
+    var cb = params.callback ? String(params.callback).trim() : '';
+    if (cb) {
+      if (!/^[A-Za-z_$][A-Za-z0-9_$]{0,64}$/.test(cb)) {
+        return ContentService
+          .createTextOutput(JSON.stringify({ ok: false, error: 'Invalid callback identifier.' }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
+      return ContentService
+        .createTextOutput(cb + '(' + JSON.stringify(result) + ');')
+        .setMimeType(ContentService.MimeType.JAVASCRIPT);
+    }
+    return ContentService
+      .createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
   var template = HtmlService.createTemplateFromFile('Index');
   template.appName = CONFIG.APP_NAME;
   template.clinicName = CONFIG.CLINIC_NAME;
@@ -28,20 +87,7 @@ function doPost(e) {
   var result;
   try {
     var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '{}';
-    var payload = JSON.parse(raw);
-    var fn = payload && payload.fn ? String(payload.fn) : '';
-    var args = Array.isArray(payload && payload.args) ? payload.args : [];
-    if (fn === 'apiPing') {
-      result = { ok: true, data: { pong: true, time: Date.now() } };
-    } else if (fn === 'apiCheckLockStatus') {
-      result = apiCheckLockStatus(args[0], args[1], args[2]);
-    } else if (fn === 'apiUnlockClinic') {
-      result = apiUnlockClinic(args[0], args[1], args[2]);
-    } else if (fn === 'apiRpc') {
-      result = apiRpc(args[0], args[1], args[2]);
-    } else {
-      result = { ok: false, error: 'Unsupported API endpoint: ' + fn };
-    }
+    result = dispatchWebRpc_(JSON.parse(raw));
   } catch (err) {
     result = { ok: false, error: err && err.message ? err.message : 'Invalid request payload.' };
   }

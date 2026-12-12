@@ -216,7 +216,11 @@ function createGasTestEnv(options = {}) {
     },
     Utilities: {
       formatDate: (d, tz, pat) => formatDateInTZ(d, tz, pat),
-      getUuid: () => 'uuid-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)
+      getUuid: () => 'uuid-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
+      base64Decode: (s) => Buffer.from(String(s || ''), 'base64'),
+      newBlob: (bytes) => ({
+        getDataAsString: (charset) => Buffer.from(bytes || []).toString(charset === 'UTF-8' ? 'utf8' : 'utf8')
+      })
     },
     SpreadsheetApp: {
       openById: (id) => {
@@ -275,7 +279,7 @@ function createGasTestEnv(options = {}) {
       createHtmlOutputFromFile: () => ({ getContent: () => '' })
     },
     ContentService: {
-      MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+      MimeType: { JSON: 'application/json', TEXT: 'text/plain', JAVASCRIPT: 'application/javascript' },
       createTextOutput: (txt) => {
         let mime = 'text/plain';
         const out = {

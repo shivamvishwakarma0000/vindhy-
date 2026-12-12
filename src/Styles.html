@@ -3009,7 +3009,7 @@
       display: flex;
       flex-direction: column;
       align-items: stretch;
-      gap: 12px;
+      gap: 18px;
     }
     .welcome-hero-left {
       display: contents;
@@ -3017,21 +3017,10 @@
     .welcome-cta-row {
       order: 1;
       margin-top: 0;
-      display: flex;
       justify-content: center;
-      width: 100%;
-    }
-    .welcome-badge-wrap {
-      display: none;
-    }
-    .welcome-hero-heading {
-      order: 2;
-      text-align: center;
-      font-size: clamp(22px, 5.4vw, 28px);
-      line-height: 1.14;
     }
     .welcome-hero-right {
-      order: 3;
+      order: 2;
       padding-bottom: 0;
       display: flex;
       flex-direction: column;
@@ -3039,74 +3028,81 @@
       width: 100%;
     }
     .welcome-photo-stage {
-      max-width: 280px;
+      max-width: 340px;
       margin: 0 auto;
     }
-    .welcome-tagline-wrap {
+    .welcome-badge-wrap {
+      order: 3;
+      text-align: center;
+    }
+    .welcome-hero-heading {
       order: 4;
-      display: flex;
-      justify-content: center;
+      text-align: center;
     }
     .welcome-hero-sub {
       order: 5;
       text-align: center;
       margin: 0 auto;
     }
+    .welcome-tagline-wrap {
+      order: 6;
+      display: flex;
+      justify-content: center;
+    }
     .welcome-hero-bg-teal { width: 42%; height: 48%; top: auto; bottom: 0; }
     .welcome-hero-bg-cream { width: 32%; height: 22%; }
     .welcome-trust-card {
       position: static;
-      margin: 10px auto 0;
+      margin: 14px auto 0;
       width: 100%;
       max-width: 100%;
     }
-    .welcome-trust-title { text-align: center; }
-    .welcome-trust-items { flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
+    .welcome-trust-items { flex-wrap: wrap; justify-content: center; gap: 10px 14px; }
   }
   @media (max-width: 640px) {
-    .welcome-page-scroll { padding: 8px 8px calc(14px + env(safe-area-inset-bottom, 0px)); }
-    .welcome-shell { width: 100%; border-radius: 18px; }
-    .welcome-nav { padding: 9px 12px; }
-    .welcome-brand-logo-slot { width: 34px; height: 34px; }
-    .welcome-nav-title-top { font-size: 11px; }
-    .welcome-nav-title-sub { font-size: 9.5px; }
-    .welcome-hamburger { width: 34px; height: 34px; }
-    .welcome-hero { padding: 12px 12px 18px; }
-    .welcome-hero-grid { gap: 10px; }
-    .welcome-hero-heading { font-size: clamp(19.5px, 5.1vw, 23px); line-height: 1.14; }
-    .welcome-hero-sub { font-size: 12.5px; }
-    .welcome-tagline { font-size: 10px; padding: 4px 10px; letter-spacing: 0.05em; }
-    .welcome-btn-primary {
+    .welcome-page-scroll { padding: 10px 8px calc(18px + env(safe-area-inset-bottom, 0px)); }
+    .welcome-shell { width: 100%; border-radius: 20px; }
+    .welcome-nav { padding: 11px 14px; }
+    .welcome-brand-logo-slot { width: 36px; height: 36px; }
+    .welcome-nav-title-top { font-size: 11.5px; }
+    .welcome-nav-title-sub { font-size: 9.8px; }
+    .welcome-hero { padding: 18px 14px 26px; }
+    .welcome-hero-heading { font-size: 25px; }
+    .welcome-hero-sub { font-size: 13.5px; }
+    .welcome-tagline { font-size: 10.5px; padding: 5px 11px; letter-spacing: 0.06em; }
+    .welcome-cta-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
       width: 100%;
-      max-width: 340px;
+    }
+    .welcome-btn-primary, .welcome-btn-secondary {
+      width: 100%;
       justify-content: center;
       text-align: center;
-      white-space: nowrap;
-      height: 40px;
-      font-size: 13px;
-      padding: 0 16px;
+      white-space: normal;
+      line-height: 1.2;
+      height: auto;
+      min-height: 44px;
+      font-size: 12px;
+      padding: 9px 10px;
     }
-    .welcome-photo-stage { max-width: 235px; }
-    .welcome-dr-frame { aspect-ratio: 3 / 4; max-height: 37dvh; border-radius: 16px; border-width: 3px; }
-    .welcome-dr-caption { right: 6px; bottom: 6px; padding: 4px 8px; border-radius: 9px; }
-    .welcome-dr-caption strong { font-size: 10.5px; }
-    .welcome-dr-caption span { font-size: 9px; }
-    .welcome-trust-card { margin-top: 8px; padding: 8px 10px; border-radius: 12px; }
-    .welcome-trust-title { font-size: 9.5px; margin-bottom: 6px; }
-    .welcome-trust-items { gap: 6px 10px; }
-    .welcome-trust-item { font-size: 10px; gap: 5px; }
-    .welcome-trust-icon { width: 20px; height: 20px; }
-    .welcome-trust-icon svg { width: 11px; height: 11px; }
-    .welcome-section, .welcome-contact-band, .welcome-footer { padding: 24px 14px; }
+    .welcome-photo-stage { max-width: 315px; }
+    .welcome-dr-frame { aspect-ratio: 3 / 4; border-radius: 18px; }
+    .welcome-dr-caption { right: 8px; bottom: 8px; padding: 5px 9px; }
+    .welcome-dr-caption strong { font-size: 11px; }
+    .welcome-dr-caption span { font-size: 9.5px; }
+    .welcome-trust-title { text-align: center; }
+    .welcome-section, .welcome-contact-band, .welcome-footer { padding: 26px 16px; }
     .welcome-services-grid, .welcome-about-grid { grid-template-columns: minmax(0, 1fr); }
     .welcome-contact-actions, .welcome-contact-actions a, .welcome-contact-actions button { width: 100%; justify-content: center; }
   }
   @media (max-width: 350px) {
-    .welcome-page-scroll { padding: 6px 4px calc(12px + env(safe-area-inset-bottom, 0px)); }
+    .welcome-page-scroll { padding: 6px 4px calc(14px + env(safe-area-inset-bottom, 0px)); }
     .welcome-shell { border-radius: 14px; }
-    .welcome-hero { padding: 10px 10px 16px; }
-    .welcome-hero-heading { font-size: 18.5px; }
-    .welcome-photo-stage { max-width: 210px; }
-    .welcome-nav-title-top { font-size: 10px; }
+    .welcome-hero { padding: 16px 10px 22px; }
+    .welcome-cta-row { grid-template-columns: minmax(0, 1fr); }
+    .welcome-hero-heading { font-size: 22px; }
+    .welcome-nav-title-top { font-size: 10.5px; }
   }
 </style>

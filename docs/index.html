@@ -3033,7 +3033,7 @@
       display: flex;
       flex-direction: column;
       align-items: stretch;
-      gap: 12px;
+      gap: 18px;
     }
     .welcome-hero-left {
       display: contents;
@@ -3041,21 +3041,10 @@
     .welcome-cta-row {
       order: 1;
       margin-top: 0;
-      display: flex;
       justify-content: center;
-      width: 100%;
-    }
-    .welcome-badge-wrap {
-      display: none;
-    }
-    .welcome-hero-heading {
-      order: 2;
-      text-align: center;
-      font-size: clamp(22px, 5.4vw, 28px);
-      line-height: 1.14;
     }
     .welcome-hero-right {
-      order: 3;
+      order: 2;
       padding-bottom: 0;
       display: flex;
       flex-direction: column;
@@ -3063,75 +3052,82 @@
       width: 100%;
     }
     .welcome-photo-stage {
-      max-width: 280px;
+      max-width: 340px;
       margin: 0 auto;
     }
-    .welcome-tagline-wrap {
+    .welcome-badge-wrap {
+      order: 3;
+      text-align: center;
+    }
+    .welcome-hero-heading {
       order: 4;
-      display: flex;
-      justify-content: center;
+      text-align: center;
     }
     .welcome-hero-sub {
       order: 5;
       text-align: center;
       margin: 0 auto;
     }
+    .welcome-tagline-wrap {
+      order: 6;
+      display: flex;
+      justify-content: center;
+    }
     .welcome-hero-bg-teal { width: 42%; height: 48%; top: auto; bottom: 0; }
     .welcome-hero-bg-cream { width: 32%; height: 22%; }
     .welcome-trust-card {
       position: static;
-      margin: 10px auto 0;
+      margin: 14px auto 0;
       width: 100%;
       max-width: 100%;
     }
-    .welcome-trust-title { text-align: center; }
-    .welcome-trust-items { flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
+    .welcome-trust-items { flex-wrap: wrap; justify-content: center; gap: 10px 14px; }
   }
   @media (max-width: 640px) {
-    .welcome-page-scroll { padding: 8px 8px calc(14px + env(safe-area-inset-bottom, 0px)); }
-    .welcome-shell { width: 100%; border-radius: 18px; }
-    .welcome-nav { padding: 9px 12px; }
-    .welcome-brand-logo-slot { width: 34px; height: 34px; }
-    .welcome-nav-title-top { font-size: 11px; }
-    .welcome-nav-title-sub { font-size: 9.5px; }
-    .welcome-hamburger { width: 34px; height: 34px; }
-    .welcome-hero { padding: 12px 12px 18px; }
-    .welcome-hero-grid { gap: 10px; }
-    .welcome-hero-heading { font-size: clamp(19.5px, 5.1vw, 23px); line-height: 1.14; }
-    .welcome-hero-sub { font-size: 12.5px; }
-    .welcome-tagline { font-size: 10px; padding: 4px 10px; letter-spacing: 0.05em; }
-    .welcome-btn-primary {
+    .welcome-page-scroll { padding: 10px 8px calc(18px + env(safe-area-inset-bottom, 0px)); }
+    .welcome-shell { width: 100%; border-radius: 20px; }
+    .welcome-nav { padding: 11px 14px; }
+    .welcome-brand-logo-slot { width: 36px; height: 36px; }
+    .welcome-nav-title-top { font-size: 11.5px; }
+    .welcome-nav-title-sub { font-size: 9.8px; }
+    .welcome-hero { padding: 18px 14px 26px; }
+    .welcome-hero-heading { font-size: 25px; }
+    .welcome-hero-sub { font-size: 13.5px; }
+    .welcome-tagline { font-size: 10.5px; padding: 5px 11px; letter-spacing: 0.06em; }
+    .welcome-cta-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
       width: 100%;
-      max-width: 340px;
+    }
+    .welcome-btn-primary, .welcome-btn-secondary {
+      width: 100%;
       justify-content: center;
       text-align: center;
-      white-space: nowrap;
-      height: 40px;
-      font-size: 13px;
-      padding: 0 16px;
+      white-space: normal;
+      line-height: 1.2;
+      height: auto;
+      min-height: 44px;
+      font-size: 12px;
+      padding: 9px 10px;
     }
-    .welcome-photo-stage { max-width: 235px; }
-    .welcome-dr-frame { aspect-ratio: 3 / 4; max-height: 37dvh; border-radius: 16px; border-width: 3px; }
-    .welcome-dr-caption { right: 6px; bottom: 6px; padding: 4px 8px; border-radius: 9px; }
-    .welcome-dr-caption strong { font-size: 10.5px; }
-    .welcome-dr-caption span { font-size: 9px; }
-    .welcome-trust-card { margin-top: 8px; padding: 8px 10px; border-radius: 12px; }
-    .welcome-trust-title { font-size: 9.5px; margin-bottom: 6px; }
-    .welcome-trust-items { gap: 6px 10px; }
-    .welcome-trust-item { font-size: 10px; gap: 5px; }
-    .welcome-trust-icon { width: 20px; height: 20px; }
-    .welcome-trust-icon svg { width: 11px; height: 11px; }
-    .welcome-section, .welcome-contact-band, .welcome-footer { padding: 24px 14px; }
+    .welcome-photo-stage { max-width: 315px; }
+    .welcome-dr-frame { aspect-ratio: 3 / 4; border-radius: 18px; }
+    .welcome-dr-caption { right: 8px; bottom: 8px; padding: 5px 9px; }
+    .welcome-dr-caption strong { font-size: 11px; }
+    .welcome-dr-caption span { font-size: 9.5px; }
+    .welcome-trust-title { text-align: center; }
+    .welcome-section, .welcome-contact-band, .welcome-footer { padding: 26px 16px; }
     .welcome-services-grid, .welcome-about-grid { grid-template-columns: minmax(0, 1fr); }
     .welcome-contact-actions, .welcome-contact-actions a, .welcome-contact-actions button { width: 100%; justify-content: center; }
   }
   @media (max-width: 350px) {
-    .welcome-page-scroll { padding: 6px 4px calc(12px + env(safe-area-inset-bottom, 0px)); }
+    .welcome-page-scroll { padding: 6px 4px calc(14px + env(safe-area-inset-bottom, 0px)); }
     .welcome-shell { border-radius: 14px; }
-    .welcome-hero { padding: 10px 10px 16px; }
-    .welcome-hero-heading { font-size: 18.5px; }
-    .welcome-photo-stage { max-width: 210px; }
-    .welcome-nav-title-top { font-size: 10px; }
+    .welcome-hero { padding: 16px 10px 22px; }
+    .welcome-cta-row { grid-template-columns: minmax(0, 1fr); }
+    .welcome-hero-heading { font-size: 22px; }
+    .welcome-nav-title-top { font-size: 10.5px; }
   }
 </style>
 
@@ -3508,6 +3504,10 @@
               <div class="welcome-cta-row">
                 <button type="button" class="welcome-btn-primary" onclick="App.closeWelcomeScreen()">
                   <span>Open Clinic Management Dashboard</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+                <button type="button" class="welcome-btn-secondary" onclick="App.scrollWelcomeTo('welcomeServicesSection')">
+                  <span>Explore Our Services</span>
                   <span aria-hidden="true">→</span>
                 </button>
               </div>
@@ -8248,6 +8248,100 @@ var App = (function () {
     notifyParentAuthState(true);
   }
 
+  function encodeWebSafeB64_(str) {
+    var utf8 = unescape(encodeURIComponent(String(str || '')));
+    return btoa(utf8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function tryXhrGas_(bodyStr) {
+    return new Promise(function (resolve, reject) {
+      if (typeof XMLHttpRequest !== 'function') {
+        reject(new Error('XHR unavailable'));
+        return;
+      }
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', GAS_WEBAPP_URL, true);
+        xhr.withCredentials = false;
+        xhr.timeout = 45000;
+        xhr.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+        xhr.onload = function () {
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(new Error('Server error (' + xhr.status + ')'));
+            return;
+          }
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch (e) {
+            reject(new Error('Unexpected backend response.'));
+          }
+        };
+        xhr.onerror = function () { reject(new Error('XHR network error')); };
+        xhr.ontimeout = function () { reject(new Error('Request timed out (slow network). Please try again.')); };
+        xhr.send(bodyStr);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function tryJsonpGas_(bodyStr) {
+    return new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined' || !document.createElement) {
+        reject(new Error('JSONP unavailable'));
+        return;
+      }
+      var encoded = encodeWebSafeB64_(bodyStr);
+      if (encoded.length > 5500) {
+        reject(new Error('Payload too large for fallback transport'));
+        return;
+      }
+      var cbName = '__vindhyJsonp_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+      var timer = null;
+      var script = null;
+      var cleanup = function () {
+        if (timer) { clearTimeout(timer); timer = null; }
+        try { if (window && window[cbName]) delete window[cbName]; } catch (e) { if (window) window[cbName] = undefined; }
+        if (script && script.parentNode) {
+          try { script.parentNode.removeChild(script); } catch (e2) {}
+        }
+      };
+      if (window) {
+        window[cbName] = function (data) {
+          cleanup();
+          resolve(data);
+        };
+      }
+      try {
+        script = document.createElement('script');
+        script.async = true;
+        script.src = GAS_WEBAPP_URL + '?rpc=1&callback=' + encodeURIComponent(cbName) + '&p=' + encodeURIComponent(encoded);
+        script.onerror = function () {
+          cleanup();
+          reject(new Error('Connection blocked by browser or offline. Please check internet and try again.'));
+        };
+        timer = setTimeout(function () {
+          cleanup();
+          reject(new Error('Request timed out (slow network). Please try again.'));
+        }, 30000);
+        var host = document.head || document.body || document.documentElement;
+        if (host && host.appendChild) host.appendChild(script);
+        else { cleanup(); reject(new Error('Document unavailable for JSONP')); }
+      } catch (e) {
+        cleanup();
+        reject(e);
+      }
+    });
+  }
+
+  function friendlyNetworkError_(err) {
+    var msg = (err && err.message) ? String(err.message) : '';
+    if (!msg || /load failed|failed to fetch|networkerror|xhr network/i.test(msg)) {
+      return new Error('Cannot reach Clinic Server right now. Please check internet and tap Unlock again (or refresh page).');
+    }
+    return err instanceof Error ? err : new Error(msg);
+  }
+
   function callRawGas(fnName) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
@@ -8265,40 +8359,53 @@ var App = (function () {
         runner[fnName].apply(runner, args);
         return;
       }
-      if (typeof fetch === 'function' && GAS_WEBAPP_URL) {
+      if (GAS_WEBAPP_URL) {
         setLoading(true);
-        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 45000) : null;
-        fetch(GAS_WEBAPP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ fn: fnName, args: args }),
-          cache: 'no-store',
-          redirect: 'follow',
-          signal: ctrl ? ctrl.signal : undefined
-        })
-          .then(function (resp) {
+        var bodyStr = JSON.stringify({ fn: fnName, args: args });
+        var fetchPromise;
+        if (typeof fetch === 'function') {
+          var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 45000) : null;
+          fetchPromise = fetch(GAS_WEBAPP_URL, {
+            method: 'POST',
+            mode: 'cors',
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: bodyStr,
+            cache: 'no-store',
+            redirect: 'follow',
+            signal: ctrl ? ctrl.signal : undefined
+          }).then(function (resp) {
             if (timer) clearTimeout(timer);
             if (!resp.ok) throw new Error('Server error (' + resp.status + ')');
             return resp.text();
-          })
-          .then(function (txt) {
-            setLoading(false);
-            try {
-              resolve(JSON.parse(txt));
-            } catch (parseErr) {
-              reject(new Error('Unexpected backend response. Please refresh and try again.'));
-            }
-          })
-          .catch(function (err) {
+          }).then(function (txt) {
+            return JSON.parse(txt);
+          }).catch(function (err) {
             if (timer) clearTimeout(timer);
-            setLoading(false);
             if (err && err.name === 'AbortError') {
-              reject(new Error('Request timed out (slow network). Please try again.'));
-              return;
+              throw new Error('Request timed out (slow network). Please try again.');
             }
-            reject(err);
+            // Safari / WebKit frequently throws TypeError: Load failed on cross-origin 302 redirects:
+            // fallback cleanly to XHR (withCredentials=false) and then <script> JSONP.
+            return tryXhrGas_(bodyStr).catch(function () {
+              return tryJsonpGas_(bodyStr);
+            });
           });
+        } else {
+          fetchPromise = tryXhrGas_(bodyStr).catch(function () {
+            return tryJsonpGas_(bodyStr);
+          });
+        }
+
+        fetchPromise.then(function (parsed) {
+          setLoading(false);
+          resolve(parsed);
+        }, function (err) {
+          setLoading(false);
+          reject(friendlyNetworkError_(err));
+        });
         return;
       }
       reject(new Error('Unable to reach clinic backend.'));
@@ -16613,7 +16720,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxjxqfl6","builtAt":"2026-12-12T04:49:05.130Z","parentCommit":"6659cd4009a9913d70ca082db726e6e3be06d112","parentShort":"6659cd4"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxk0xz94","builtAt":"2026-12-12T06:18:56.056Z","parentCommit":"fb1973b7c8e18b5664c5dc4faf69a0f9d5063e9f","parentShort":"fb1973b"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
