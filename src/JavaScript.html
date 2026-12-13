@@ -68,6 +68,23 @@ var App = (function () {
   var _viewCache = {};
   var TOKEN_STORAGE_KEY = 'vindhy_session_token';
   var CACHE_STORAGE_KEY = 'vindhy_cached_bootstrap_v1';
+  var PORTAL_PAGE_KEY = 'vindhy_active_page_v1';
+
+  function saveActivePortalPage_(pageKey) {
+    try {
+      var p = String(pageKey || '').trim();
+      if (!p || p === 'profile') return;
+      localStorage.setItem(PORTAL_PAGE_KEY, p);
+    } catch (e) {}
+  }
+
+  function loadSavedPortalPage_() {
+    try {
+      return String(localStorage.getItem(PORTAL_PAGE_KEY) || '');
+    } catch (e) {
+      return '';
+    }
+  }
 
   try {
     _authToken = localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
@@ -597,14 +614,18 @@ var App = (function () {
       return;
     }
     if (_navHistoryStack.length > 1) {
+      var curInHv = isHvPage(state.page);
       _navHistoryStack.pop();
-      var prev = _navHistoryStack[_navHistoryStack.length - 1] || { page: 'dashboard', selectedPatientId: '', profileTab: 'overview' };
+      var prev = _navHistoryStack[_navHistoryStack.length - 1] || { page: curInHv ? 'hv-dashboard' : 'dashboard', selectedPatientId: '', profileTab: 'overview' };
       _isRestoringHistory = true;
       try {
-        if (prev.page === 'profile' && prev.selectedPatientId) {
+        if (curInHv && !isHvPage(prev.page)) {
+          _navHistoryStack = [{ page: 'hv-dashboard', selectedPatientId: '', profileTab: 'overview' }];
+          navigate('hv-dashboard');
+        } else if (prev.page === 'profile' && prev.selectedPatientId) {
           openProfile(prev.selectedPatientId, prev.profileTab);
         } else {
-          navigate(prev.page || 'dashboard');
+          navigate(prev.page || (curInHv ? 'hv-dashboard' : 'dashboard'));
         }
       } finally {
         _isRestoringHistory = false;
@@ -612,12 +633,14 @@ var App = (function () {
       return;
     }
     if (isHvPage(state.page)) {
-      _isRestoringHistory = true;
-      try {
-        _navHistoryStack = [{ page: 'dashboard', selectedPatientId: '', profileTab: 'overview' }];
-        navigate('dashboard');
-      } finally {
-        _isRestoringHistory = false;
+      if (state.page !== 'hv-dashboard') {
+        _isRestoringHistory = true;
+        try {
+          _navHistoryStack = [{ page: 'hv-dashboard', selectedPatientId: '', profileTab: 'overview' }];
+          navigate('hv-dashboard');
+        } finally {
+          _isRestoringHistory = false;
+        }
       }
     }
   }
@@ -1022,6 +1045,21 @@ var App = (function () {
       '</div>';
   }
 
+  function getHvPageTitle_(pageKey) {
+    var map = {
+      homevisit: 'Home Visit Dashboard',
+      'hv-dashboard': 'Home Visit Dashboard',
+      'hv-attendance': 'Attendance',
+      'hv-patients': 'Patients Directory',
+      'hv-register': 'Register Patient',
+      'hv-payments': 'Payments & Plans',
+      'hv-eod': 'End of Day Summary',
+      'hv-reports': 'Reports',
+      'hv-ai': 'AI Assistant'
+    };
+    return map[pageKey] || 'Home Visit Dashboard';
+  }
+
   function applyBootstrapData(data, fromLocalCache) {
     if (!data || typeof data !== 'object') throw new Error('Invalid bootstrap payload');
     _isUnlocked = true;
@@ -1054,8 +1092,18 @@ var App = (function () {
     document.getElementById('topbarUserEmail').textContent = (state.user && state.user.email) || 'Clinic User';
     document.getElementById('topbarUserRole').textContent = (state.user && state.user.role) || 'Staff';
 
+    var savedPortalPage = loadSavedPortalPage_();
+    if (!isHvPage(state.page) && isHvPage(savedPortalPage)) {
+      state.page = savedPortalPage;
+    }
+
     if (!state.configured || !state.dbStatus || !state.dbStatus.valid) {
       renderSetupRequired(data.dbStatus);
+    } else if (isHvPage(state.page)) {
+      var hvP = state.page === 'homevisit' ? 'hv-dashboard' : state.page;
+      state.page = hvP;
+      updateChrome(hvP, getHvPageTitle_(hvP));
+      loadHomeVisitPortal();
     } else if (data.dashboard) {
       _viewCache['dashboard_' + data.dashboard.date] = data.dashboard;
       renderDashboardFromData(data.dashboard);
@@ -1236,6 +1284,7 @@ var App = (function () {
   function navigate(page, param) {
     var normPage = page === 'homevisit' ? 'hv-dashboard' : page;
     state.page = normPage;
+    saveActivePortalPage_(normPage);
     var mc = document.getElementById('mainContent');
     if (mc) mc.scrollTop = 0;
     if (!state.configured && normPage !== 'settings') {

@@ -2675,3 +2675,69 @@ test('59) Register Patient removes DOB column, defaults Gender to Male, and incl
   assert.equal(r.data.packageCreated.pkg.Total_Sessions, 30);
   assert.equal(r.data.packageCreated.pkg.Amount_Paid, 0);
 });
+
+test('60) Home Visit portal persists across page reloads, background bootstrap sync & Back button until Clinic button is clicked', async () => {
+  const vm = require('vm');
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  const storageMap = {
+    vindhy_session_token: 'tok-hv-60',
+    vindhy_active_page_v1: 'hv-attendance',
+    vindhy_cached_bootstrap_v1: JSON.stringify({
+      savedAt: Date.now(), configured: true, dbStatus: { valid: true },
+      today: '2026-12-13', currentMonth: '2026-12',
+      user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true },
+      settings: { clinic_name: 'Vindhy', clinic_tagline: 'MOVE BETTER' }, enums: {}, snapshot: snap
+    })
+  };
+
+  function bootSession() {
+    const elems = {};
+    const mkCl = () => {
+      const s = new Set();
+      return { add: (c) => s.add(c), remove: (c) => s.delete(c), toggle: (c, f) => (f === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (f ? s.add(c) : s.delete(c))), contains: (c) => s.has(c) };
+    };
+    const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+    let popFn = null;
+    const ctx = {
+      window: null, history: { pushState(){}, replaceState(){} },
+      document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+      addEventListener: (ev, fn) => { if (ev === 'popstate') popFn = fn; }, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+      navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+      localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
+      location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+      fetch: () => Promise.resolve({
+        ok: true,
+        text: () => Promise.resolve(JSON.stringify({ ok: true, data: { locked: false, bootstrapData: { configured: true, dbStatus: { valid: true }, today: '2026-12-13', currentMonth: '2026-12', user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: {}, enums: {}, snapshot: snap, dashboard: env.apiGetDashboard('2026-12-13').data } } }))
+      }),
+      console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+      btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+    };
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+    vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+    vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+    return { ctx, elems, getPop: () => popFn };
+  }
+
+  // 1. Simulate reload while in Home Visit: both cached boot & async background apiCheckLockStatus keep Home Visit active
+  const s1 = bootSession();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(s1.elems.body.classList.contains('hv-mode-active'), true, 'Refresh must restore Home Visit mode, not Clinic');
+  assert.equal(s1.elems.topbarTitle.textContent, 'Attendance');
+
+  // 2. Pressing Back in Home Visit stays in Home Visit (hv-dashboard) and never exits back to Clinic
+  s1.getPop()();
+  assert.equal(s1.elems.body.classList.contains('hv-mode-active'), true, 'Back button inside Home Visit must stay in Home Visit');
+  assert.equal(s1.elems.topbarTitle.textContent, 'Home Visit Dashboard');
+
+  // 3. Only explicit Clinic button (navigate('dashboard')) exits back to Clinic & clears Home Visit reload lock
+  s1.ctx.App.navigate('dashboard');
+  assert.equal(s1.elems.body.classList.contains('hv-mode-active'), false);
+  assert.equal(storageMap.vindhy_active_page_v1, 'dashboard');
+});
