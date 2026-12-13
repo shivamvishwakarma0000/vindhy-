@@ -10183,7 +10183,11 @@ var App = (function () {
       renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
       renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
       '<div class="kpi-grid">' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + d.presentToday + '</div><div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div></div>' +
+        '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.openPresentPatientsModal(\'' + UI.esc(d.date) + '\')" title="Tap to view all Present patients on ' + UI.esc(dispDate) + '">' +
+          '<div class="kpi-label"><span>Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</span><span style="font-size:11px;font-weight:600;color:var(--success);">Tap View →</span></div>' +
+          '<div class="kpi-value">' + d.presentToday + '</div>' +
+          '<div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div>' +
+        '</div>' +
         '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Received today &amp; total value of all Present patients today (Paid + Due + Package daily rate)"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">All Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + '): <strong class="mono" style="color:var(--navy);">' + UI.money(d.todayPresentTotalValue || 0) + '</strong></div></div>' +
         '<div class="kpi-card ' + (Number(d.todayNewDues || 0) > 0 ? 'accent-warning' : 'accent-teal') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')" title="Tap to view dues generated on ' + UI.esc(dispDate) + '">' +
           '<div class="kpi-label"><span>' + (isToday ? 'Today Due' : UI.esc(dispDate) + ' Due') + '</span><span style="font-size:11px;font-weight:600;color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--text-muted)') + ';">Tap View →</span></div>' +
@@ -13174,6 +13178,71 @@ var App = (function () {
       '</div>' +
       filterBar +
       '<div style="max-height:58vh;overflow-y:auto;padding-right:2px;">' + listHtml + '</div>';
+  }
+
+  function renderPresentPatientsModalContent(board) {
+    var s = (board && board.summary) || { present: 0, newPatientsPresent: 0, existingPatientsPresent: 0, extraSameDayCount: 0 };
+    var presentRows = ((board && board.rows) || []).filter(function (r) {
+      return r && r.Attendance_Status === 'Present';
+    });
+    var totalPaidToday = presentRows.reduce(function (sum, r) {
+      return sum + Number(r.Today_Paid_Amount || 0);
+    }, 0);
+
+    var listHtml = presentRows.length === 0
+      ? '<div class="empty-state" style="padding:20px 12px;">No patients marked Present on ' + UI.esc(UI.date((board && board.date) || state.today)) + '.</div>'
+      : presentRows.map(function (r, idx) {
+          var telHref = UI.phoneHref(r.Phone_Number);
+          var waHref = UI.whatsappHref(r.Phone_Number, 'Hello ' + (r.Patient_Name || '') + ', thank you for visiting ' + (state.settings.clinic_name || 'Vindhy Physiotherapy and Rehab Center') + ' today.');
+          var timeLabel = r.Arrival_Time ? UI.esc(r.Arrival_Time) : 'Time recorded';
+          return '<div style="border:1px solid #BBF7D0;border-left:4px solid var(--success);background:#F7FEF9;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
+            '<div style="flex:1 1 240px;min-width:0;">' +
+              '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+                '<span class="badge badge-neutral" style="font-weight:700;">#' + (idx + 1) + '</span>' +
+                '<a href="javascript:void(0)" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')" style="font-weight:700;font-size:15px;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
+                '<span class="badge badge-neutral">' + UI.esc(r.Patient_ID) + '</span>' +
+                UI.statusBadge(r.Visit_Type || 'Existing') +
+                (r.Is_Extra_Same_Day ? ' <span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">2nd Visit Today</span>' : '') +
+              '</div>' +
+              '<div style="margin-top:4px;font-size:12.5px;color:var(--navy);font-weight:600;">' +
+                'Time: <span class="mono">' + timeLabel + '</span>' +
+                (r.Session_Number ? ' &nbsp;•&nbsp; Session #' + UI.esc(r.Session_Number) : '') +
+                (r.Phone_Number ? ' &nbsp;•&nbsp; ' + UI.esc(r.Phone_Number) : '') +
+              '</div>' +
+              '<div style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                UI.statusBadge(r.Payment_Badge || 'Clear') +
+                (r.Today_Paid_Amount > 0 ? '<span class="mono" style="color:var(--success);font-weight:700;font-size:12.5px;">Paid: ' + UI.money(r.Today_Paid_Amount) + '</span>' : '') +
+                (r.Outstanding_Dues > 0 ? '<span class="mono" style="color:var(--danger);font-weight:700;font-size:12.5px;">Due: ' + UI.money(r.Outstanding_Dues) + '</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
+              (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+              (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Message on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+              (r.Attendance_ID ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.closeModal(); App.openCorrectAttendanceModal(\'' + UI.esc(r.Attendance_ID) + '\', \'' + UI.esc(r.Attendance_Status) + '\', \'' + UI.esc(r.Patient_ID) + '\')">Correct</button>' : '') +
+              '<button type="button" class="btn btn-soft-navy btn-sm" onclick="App.closeModal(); App.openProfile(\'' + UI.esc(r.Patient_ID) + '\')">Profile</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+    return '<div class="stat-row-box" style="margin-bottom:12px;">' +
+        '<div class="stat-mini status-box-present"><div class="lbl">Total Present</div><div class="val" style="color:var(--success);">' + presentRows.length + '</div></div>' +
+        '<div class="stat-mini"><div class="lbl">New</div><div class="val">' + (s.newPatientsPresent || 0) + '</div></div>' +
+        '<div class="stat-mini"><div class="lbl">Existing</div><div class="val">' + (s.existingPatientsPresent || 0) + '</div></div>' +
+        '<div class="stat-mini status-box-teal"><div class="lbl">Paid on Date</div><div class="val mono">' + UI.money(totalPaidToday) + '</div></div>' +
+      '</div>' +
+      '<div style="max-height:58vh;overflow-y:auto;padding-right:2px;">' + listHtml + '</div>';
+  }
+
+  function openPresentPatientsModal(dateStr) {
+    var targetDate = dateStr || state.dashboardDate || state.today;
+    var pPromise = Store.hasSnapshot()
+      ? Promise.resolve(Store.getDailyAttendanceBoard(targetDate))
+      : callApi('apiGetDailyAttendance', targetDate);
+    pPromise.then(function (board) {
+      var footer = '<button type="button" class="btn btn-secondary" onclick="App.closeModal()">Close</button>' +
+        '<button type="button" class="btn btn-teal" onclick="App.closeModal(); App.openAttendanceForDate(\'' + UI.esc(targetDate) + '\'); App.setAttendanceFilter(\'Present\');">Open Attendance Board →</button>';
+      openModal('Present Patients — ' + UI.date(targetDate), renderPresentPatientsModalContent(board), footer, true);
+    });
   }
 
   function openPendingDuesModal(dateStr, filterScope) {
@@ -16858,6 +16927,7 @@ var App = (function () {
     shareFilteredPaymentsReport: shareFilteredPaymentsReport,
     shareMonthlySummaryReport: shareMonthlySummaryReport,
     setQuickDate: setQuickDate,
+    openPresentPatientsModal: openPresentPatientsModal,
     openPendingDuesModal: openPendingDuesModal,
     filterPendingDuesModal: filterPendingDuesModal,
     openRecordPaymentModal: openRecordPaymentModal,
@@ -16955,7 +17025,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxljatck","builtAt":"2026-12-13T07:40:34.196Z","parentCommit":"7d70a4781dff93009996b91534ee8d76967255c7","parentShort":"7d70a47"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxlk43lw","builtAt":"2026-12-13T08:03:20.516Z","parentCommit":"8666cd8ac04ea995dc4b74db2c09916a9c29f1af","parentShort":"8666cd8"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

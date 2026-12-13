@@ -2790,3 +2790,61 @@ test('61) Today Due modal includes unpaid Postpaid Package per-day share (exact 
   assert.ok(tabNames.includes('Patients') && tabNames.includes('Attendance') && tabNames.includes('Payments') && tabNames.includes('Charges'));
   assert.ok(!tabNames.includes('Audit_Logs'), 'Essential backup must strip non-essential Audit_Logs tab');
 });
+
+test('62) Dashboard Present (Today) KPI box opens modal listing all Present patients with counts & actions', async () => {
+  const vm = require('vm');
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  const p1 = env.apiRegisterPatient({ patientName: 'Present One', phoneNumber: '9811111111', age: 29, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const p2 = env.apiRegisterPatient({ patientName: 'Present Two', phoneNumber: '9822222222', age: 35, primaryReason: 'Knee pain', feeType: 'Per-session', agreedFee: 250 }).data.patient.Patient_ID;
+  env.apiRegisterPatient({ patientName: 'Absent Three', phoneNumber: '9833333333', age: 40, primaryReason: 'Neck', feeType: 'Per-session', agreedFee: 200 });
+
+  env.apiMarkAttendance({ patientId: p1, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V62_1' });
+  env.apiMarkAttendance({ patientId: p2, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  assert.match(jsHtml, /onclick="App\.openPresentPatientsModal\(/);
+
+  const elems = {};
+  const mkCl = () => {
+    const s = new Set();
+    return { add: (c) => s.add(c), remove: (c) => s.delete(c), toggle: (c, f) => (f === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (f ? s.add(c) : s.delete(c))), contains: (c) => s.has(c) };
+  };
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const storageMap = {
+    vindhy_session_token: 'tok-62',
+    vindhy_cached_bootstrap_v1: JSON.stringify({
+      savedAt: Date.now(), configured: true, dbStatus: { valid: true },
+      today: '2026-12-13', currentMonth: '2026-12',
+      user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: {}, enums: {}, snapshot: snap
+    })
+  };
+  const ctx = {
+    window: null, history: { pushState(){}, replaceState(){} },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"locked":true}}') }),
+    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+
+  ctx.App.openPresentPatientsModal('2026-12-13');
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(elems.modalBackdrop.classList.contains('open'), true);
+  assert.match(elems.modalTitle.textContent, /Present Patients — 13\/12\/2026/);
+  assert.match(elems.modalBody.innerHTML, /Present One/);
+  assert.match(elems.modalBody.innerHTML, /Present Two/);
+  assert.doesNotMatch(elems.modalBody.innerHTML, /Absent Three/);
+});
