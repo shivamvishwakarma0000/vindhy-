@@ -2847,4 +2847,7 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
   assert.match(elems.modalBody.innerHTML, /Present One/);
   assert.match(elems.modalBody.innerHTML, /Present Two/);
   assert.doesNotMatch(elems.modalBody.innerHTML, /Absent Three/);
+  const stylesSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  assert.match(stylesSrc, /\.modal \.badge[\s\S]{0,120}white-space:\s*normal/);
+  assert.doesNotMatch(elems.modalBody.innerHTML, /max-height:58vh/);
 });
