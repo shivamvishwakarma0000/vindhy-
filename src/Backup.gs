@@ -132,8 +132,24 @@ var BackupService = (function () {
 
   function ensureNightlyEssentialBackupTrigger() {
     try {
-      var enabled = SettingsService.getCachedSetting('scheduled_backup_enabled', 'true') !== 'false';
-      if (!enabled) return false;
+      var props = (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties)
+        ? PropertiesService.getScriptProperties()
+        : null;
+      var migrated = props ? props.getProperty('NIGHTLY_2350_MIGRATED') === '1' : true;
+      var existingSetting = SettingsService.getCachedSetting('scheduled_backup_enabled', 'true');
+      if (!migrated) {
+        SettingsService.updateSystemSettingInternal('scheduled_backup_enabled', 'true');
+        if (props) props.setProperty('NIGHTLY_2350_MIGRATED', '1');
+        existingSetting = 'true';
+        // Replace any old 10 PM trigger with the 11:50 PM IST essential backup trigger
+        var oldTrigs = ScriptApp.getProjectTriggers();
+        for (var oi = 0; oi < oldTrigs.length; oi++) {
+          if (oldTrigs[oi].getHandlerFunction() === 'runScheduledBackup') {
+            ScriptApp.deleteTrigger(oldTrigs[oi]);
+          }
+        }
+      }
+      if (existingSetting === 'false') return false;
       var triggers = ScriptApp.getProjectTriggers();
       for (var i = 0; i < triggers.length; i++) {
         if (triggers[i].getHandlerFunction() === 'runScheduledBackup') return true;

@@ -2863,3 +2863,40 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
   assert.match(stylesSrc, /\.modal \.badge[\s\S]{0,120}white-space:\s*normal/);
   assert.doesNotMatch(elems.modalBody.innerHTML, /max-height:58vh/);
 });
+
+test('63) Existing sheets with legacy 10 PM or disabled backup auto-migrate to 11:50 PM IST essential Drive backup non-destructively', () => {
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  const p = env.apiRegisterPatient({ patientName: 'Backup Patient Safe', phoneNumber: '9899990001', age: 38, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+
+  // Simulate legacy spreadsheet state: old 'false' setting, old 22:00 trigger, and un-migrated script property
+  env.SettingsService.updateSystemSettingInternal('scheduled_backup_enabled', 'false');
+  env.PropertiesService.getScriptProperties().setProperty('NIGHTLY_2350_MIGRATED', '0');
+  const existing = env.ScriptApp.getProjectTriggers();
+  for (const t of existing) {
+    if (t.getHandlerFunction() === 'runScheduledBackup') env.ScriptApp.deleteTrigger(t);
+  }
+  env.ScriptApp.newTrigger('runScheduledBackup').timeBased().everyDays(1).atHour(22).create();
+
+  assert.equal(env.BackupService.ensureNightlyEssentialBackupTrigger(), true);
+  const trigs = env.ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'runScheduledBackup');
+  assert.equal(trigs.length, 1);
+  assert.equal(trigs[0].atHour, 23);
+  assert.equal(trigs[0].nearMinute, 50);
+
+  // Scheduled run backs up essential data & patient record without altering live patient rows or Audit_Logs on primary
+  const res = env.runScheduledBackup();
+  assert.equal(res.ok, true);
+  assert.equal(res.essentialOnly, true);
+  const primaryTabs = env.__getSpreadsheet().getSheets().map((s) => s.getName());
+  assert.ok(primaryTabs.includes('Audit_Logs'), 'Primary spreadsheet must remain untouched');
+  assert.equal(env.apiGetPatientProfile(p).data.patient.Patient_Name, 'Backup Patient Safe');
+
+  const backupSs = env.SpreadsheetApp.openById(res.backupFileId);
+  const backupTabs = backupSs.getSheets().map((s) => s.getName());
+  assert.ok(backupTabs.includes('Patients') && backupTabs.includes('Attendance') && backupTabs.includes('Payments'));
+  assert.ok(!backupTabs.includes('Audit_Logs'), 'Backup spreadsheet keeps only essential patient & clinic data');
+
+  // If admin explicitly disables afterwards, manual disable is respected
+  env.apiConfigureScheduledBackup(false, 1);
+  assert.equal(env.BackupService.ensureNightlyEssentialBackupTrigger(), false);
+});
