@@ -785,6 +785,83 @@ var Store = (function () {
     return true;
   }
 
+  function applyOptimisticCorrectAttendance(attendanceId, patientId, newStatus, reason, extras) {
+    if (!_snap || !attendanceId) return false;
+    var ex = extras || {};
+    var att = null;
+    for (var i = 0; i < _snap.attendance.length; i++) {
+      if (_snap.attendance[i].Attendance_ID === attendanceId) {
+        att = _snap.attendance[i];
+        break;
+      }
+    }
+    if (!att) return false;
+    var pid = patientId || att.Patient_ID;
+    var prevStatus = att.Attendance_Status;
+    att.Attendance_Status = newStatus;
+    att.Correction_Reason = reason || att.Correction_Reason || '';
+    if (ex.sessionNotes !== undefined) att.Session_Notes = ex.sessionNotes;
+    if (ex.followupDate !== undefined) att.Followup_Date = ex.followupDate;
+
+    if (att.Appointment_ID) {
+      for (var ap = 0; ap < _snap.appointments.length; ap++) {
+        if (_snap.appointments[ap].Appointment_ID === att.Appointment_ID) {
+          _snap.appointments[ap].Appointment_Status = newStatus === 'Pending' ? 'Scheduled' : newStatus;
+          break;
+        }
+      }
+    }
+    if (ex.followupDate && _byPt && _byPt.ptMap[pid]) {
+      _byPt.ptMap[pid].Next_Followup_Date = ex.followupDate;
+    }
+
+    if (prevStatus === 'Present' && newStatus !== 'Present') {
+      var ptChgs = _byPt.charges[pid] || [];
+      for (var c = 0; c < ptChgs.length; c++) {
+        if (ptChgs[c].Related_Attendance_ID === attendanceId && ptChgs[c].Charge_Status !== 'Cancelled') {
+          if (toPaise(ptChgs[c].Amount_Paid || 0) === 0) {
+            ptChgs[c].Charge_Status = 'Cancelled';
+            ptChgs[c].Remaining_Due = 0;
+          }
+        }
+      }
+    }
+
+    if (ex.paymentMode && newStatus === 'Present') {
+      var attChgIds = {};
+      var chList = _byPt.charges[pid] || [];
+      for (var mc = 0; mc < chList.length; mc++) {
+        if (chList[mc].Related_Attendance_ID === attendanceId && chList[mc].Charge_Status !== 'Cancelled') {
+          attChgIds[chList[mc].Charge_ID] = true;
+        }
+      }
+      var ptPays = _byPt.payments[pid] || [];
+      var targetPays = [];
+      if (ex.paymentId) {
+        targetPays = ptPays.filter(function (py) {
+          return py.Transaction_ID === ex.paymentId && py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment';
+        });
+      }
+      if (targetPays.length === 0) {
+        targetPays = ptPays.filter(function (py) {
+          return py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Related_Charge_ID && attChgIds[py.Related_Charge_ID];
+        });
+      }
+      if (targetPays.length === 0 && att.Visit_Date) {
+        var sameDayPays = ptPays.filter(function (py) {
+          return py.Correction_Status !== 'Voided' && py.Transaction_Type === 'Payment' && py.Transaction_Date === att.Visit_Date;
+        });
+        if (sameDayPays.length > 0) targetPays = [sameDayPays[sameDayPays.length - 1]];
+      }
+      for (var mp = 0; mp < targetPays.length; mp++) {
+        targetPays[mp].Payment_Mode = ex.paymentMode;
+      }
+    }
+
+    setSnapshot(_snap);
+    return true;
+  }
+
   function applyOptimisticPatientPatch(patientId, patch) {
     if (!_snap || !patientId || !patch) return null;
     var pt = (_byPt && _byPt.ptMap[patientId]) || null;
@@ -2468,6 +2545,7 @@ var Store = (function () {
     getDuplicatePackageAlerts: getDuplicatePackageAlerts,
     getPackageBillingInfo: getPackageBillingInfo,
     applyOptimisticPresent: applyOptimisticPresent,
+    applyOptimisticCorrectAttendance: applyOptimisticCorrectAttendance,
     applyOptimisticPatientPatch: applyOptimisticPatientPatch,
     applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,
     applyOptimisticPayment: applyOptimisticPayment,

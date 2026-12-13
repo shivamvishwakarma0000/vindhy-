@@ -4022,14 +4022,30 @@ var App = (function () {
     }
     if (state.activeModalSubmitLock) return;
     state.activeModalSubmitLock = true;
-    var btn = document.getElementById('corrSaveBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     var extraFields = {
       sessionNotes: document.getElementById('corrNotes').value.trim(),
       followupDate: document.getElementById('corrFollowup').value.trim(),
       paymentMode: payModeEl ? payModeEl.value : '',
       paymentId: origPayIdEl ? origPayIdEl.value : ''
     };
+    if (Store.hasSnapshot() && Store.applyOptimisticCorrectAttendance && String(attendanceId || '').indexOf('ATT_TMP_') === -1) {
+      Store.applyOptimisticCorrectAttendance(attendanceId, patientId, newStatus, reason, extraFields);
+      invalidateViewCache();
+      state.lastUpdatedPatientId = patientId;
+      closeModal();
+      toast('✓ Saved! Attendance & payment method updated.', 'success');
+      if (state.page === 'profile') openProfile(patientId);
+      else refreshActivePageView();
+      setTimeout(function () { state.lastUpdatedPatientId = ''; }, 900);
+
+      enqueueBackgroundWrite('Save Correction', function () {
+        return callRawGas('apiRpc', _authToken, 'apiCorrectAttendance', [attendanceId, newStatus, reason, extraFields]);
+      });
+      return;
+    }
+
+    var btn = document.getElementById('corrSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
     callApi('apiCorrectAttendance', attendanceId, newStatus, reason, extraFields).then(function () {
       closeModal();
       toast('Attendance & payment method updated.', 'success');

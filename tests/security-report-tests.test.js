@@ -2608,3 +2608,38 @@ test('57) Safari Load failed recovery: doGet JSONP endpoint & client fetch -> XH
   assert.equal(elems.lockErrorMsg.textContent, '', 'Unlock must succeed without showing Load failed');
   assert.equal(elems.lockOverlay.style.display, 'none', 'Lock overlay must hide after JSONP unlock succeeds');
 });
+
+test('58) Save Correction updates Attendance, Cash/UPI payment mode & Cancelled charge instantaneously via Store.applyOptimisticCorrectAttendance', () => {
+  const env = createGasTestEnv({ today: '2026-12-12' });
+  const vm = require('vm');
+  const reg = env.apiRegisterPatient({ patientName: 'Instant Correct Pt', phoneNumber: '9600000001', age: 33, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const mark = env.apiMarkAttendance({ patientId: reg, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V58_1' }).data;
+  const attId = mark.attendance.Attendance_ID;
+
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const sandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), sandbox);
+  sandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+
+  // Instant optimistic payment method correction Cash -> UPI + notes + followupDate
+  const ok = sandbox.Store.applyOptimisticCorrectAttendance(attId, reg, 'Present', 'Changed Cash to UPI', {
+    paymentMode: 'UPI',
+    sessionNotes: 'Morning session updated',
+    followupDate: '2026-12-13'
+  });
+  assert.equal(ok, true);
+  const dashAfterMode = sandbox.Store.getDashboardSummary('2026-12-12');
+  assert.equal(dashAfterMode.paymentModesBreakdown.Cash, 0);
+  assert.equal(dashAfterMode.paymentModesBreakdown.UPI, 200);
+  const boardAfterMode = sandbox.Store.getDailyAttendanceBoard('2026-12-12');
+  assert.equal(boardAfterMode.rows.find((r) => r.Patient_ID === reg).Payment_Badge, 'Paid (UPI)');
+
+  // Instant optimistic Present -> Absent reversal on unpaid session clears charge
+  const reg2 = env.apiRegisterPatient({ patientName: 'Revert Absent Pt', phoneNumber: '9600000002', age: 30, primaryReason: 'Knee', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const mark2 = env.apiMarkAttendance({ patientId: reg2, visitDate: '2026-12-12', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' }).data;
+  sandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+  assert.equal(sandbox.Store.applyOptimisticCorrectAttendance(mark2.attendance.Attendance_ID, reg2, 'Absent', 'Marked by mistake', {}), true);
+  assert.equal(sandbox.Store.getDailyAttendanceBoard('2026-12-12').rows.find((r) => r.Patient_ID === reg2).Attendance_Status, 'Absent');
+  assert.equal(sandbox.Store.getPatientProfile(reg2).financialSummary.outstandingDues, 0);
+});
