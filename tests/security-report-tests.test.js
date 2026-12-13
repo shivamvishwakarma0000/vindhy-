@@ -2796,10 +2796,19 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
   const env = createGasTestEnv({ today: '2026-12-13' });
   const p1 = env.apiRegisterPatient({ patientName: 'Present One', phoneNumber: '9811111111', age: 29, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
   const p2 = env.apiRegisterPatient({ patientName: 'Present Two', phoneNumber: '9822222222', age: 35, primaryReason: 'Knee pain', feeType: 'Per-session', agreedFee: 250 }).data.patient.Patient_ID;
+  const pPkg = env.apiRegisterPatient({ patientName: 'Ashish Pkg Modal', phoneNumber: '8318884841', age: 36, primaryReason: 'Spine', feeType: 'Advance/Package', agreedFee: 5000, registrationDate: '2026-12-08' }).data.patient.Patient_ID;
+  env.apiCreateSessionPackage({ patientId: pPkg, packageName: '30-Day Monthly Physiotherapy Package', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', startDate: '2026-12-08' });
   env.apiRegisterPatient({ patientName: 'Absent Three', phoneNumber: '9833333333', age: 40, primaryReason: 'Neck', feeType: 'Per-session', agreedFee: 200 });
 
+  for (const dt of ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-13']) {
+    env.apiMarkAttendance({ patientId: pPkg, visitDate: dt, status: 'Present', isWalkIn: true });
+  }
   env.apiMarkAttendance({ patientId: p1, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'V62_1' });
   env.apiMarkAttendance({ patientId: p2, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+
+  const srvPkgInfo = env.PackagesService.getPackageBillingInfo(env.apiGetPatientProfile(pPkg).data.packages[0], env.apiGetPatientProfile(pPkg).data.charges);
+  assert.equal(srvPkgInfo.sessionsUsed, 5);
+  assert.equal(srvPkgInfo.remainingSessions, 25);
 
   const snap = env.apiGetClinicSnapshot(true).data;
   const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
@@ -2846,6 +2855,9 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
   assert.match(elems.modalTitle.textContent, /Present Patients — 13\/12\/2026/);
   assert.match(elems.modalBody.innerHTML, /Present One/);
   assert.match(elems.modalBody.innerHTML, /Present Two/);
+  assert.match(elems.modalBody.innerHTML, /Ashish Pkg Modal/);
+  assert.match(elems.modalBody.innerHTML, /5 done • 25\/30 left/);
+  assert.doesNotMatch(elems.modalBody.innerHTML, /0\/30 left/);
   assert.doesNotMatch(elems.modalBody.innerHTML, /Absent Three/);
   const stylesSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
   assert.match(stylesSrc, /\.modal \.badge[\s\S]{0,120}white-space:\s*normal/);

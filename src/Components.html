@@ -469,9 +469,11 @@ var Store = (function () {
     var notesLower = String(pkg.Notes || '').toLowerCase();
     var isPostpaid = notesLower.indexOf('postpaid') !== -1 || (paidP === 0 && balP > 0);
     var billingMode = isPostpaid ? 'Postpaid' : 'Prepaid';
-    var rem = Number(pkg.Sessions_Remaining || 0);
     var tot = Number(pkg.Total_Sessions || 0);
     var used = Math.max(0, Number(pkg.Sessions_Used || 0));
+    var rem = (pkg.Sessions_Remaining !== undefined && pkg.Sessions_Remaining !== '')
+      ? Math.max(0, Number(pkg.Sessions_Remaining || 0))
+      : Math.max(0, tot - used);
     var isCompleted = pkg.Package_Status === 'Completed' || (tot > 0 && used >= tot);
     var perDayRateP = tot > 0 ? Math.round(amtP / tot) : amtP;
     var accruedGrossP = (tot > 0 && !isCompleted) ? Math.min(amtP, Math.round((amtP * used) / tot)) : amtP;
@@ -499,6 +501,7 @@ var Store = (function () {
       accruedGross: fromPaise(accruedGrossP),
       accruedDue: fromPaise(accruedDueP),
       sessionsUsed: used,
+      remainingSessions: rem,
       totalSessions: tot,
       startDate: pkg.Start_Date || '',
       expiryDate: pkg.Expiry_Date || '',

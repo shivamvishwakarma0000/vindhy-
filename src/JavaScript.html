@@ -5146,9 +5146,18 @@ var App = (function () {
           var waHref = UI.whatsappHref(r.Phone_Number, 'Hello ' + (r.Patient_Name || '') + ', thank you for visiting ' + (state.settings.clinic_name || 'Vindhy Physiotherapy and Rehab Center') + ' today.');
           var timeLabel = r.Arrival_Time ? UI.esc(r.Arrival_Time) : 'Time recorded';
           var pkgMeta = r.Package_Info || null;
+          var pkgRemSess = pkgMeta
+            ? (pkgMeta.remainingSessions !== undefined
+                ? Number(pkgMeta.remainingSessions || 0)
+                : (r.Active_Package && r.Active_Package.Sessions_Remaining !== undefined
+                    ? Number(r.Active_Package.Sessions_Remaining || 0)
+                    : Math.max(0, Number(pkgMeta.totalSessions || 30) - Number(pkgMeta.sessionsUsed || 0))))
+            : 0;
+          var pkgTotSess = pkgMeta ? Number(pkgMeta.totalSessions || (r.Active_Package && r.Active_Package.Total_Sessions) || 30) : 0;
+          var pkgUsedSess = pkgMeta ? Number(pkgMeta.sessionsUsed || (r.Active_Package && r.Active_Package.Sessions_Used) || 0) : 0;
           var payBadgeHtml = pkgMeta
             ? '<span class="badge ' + (pkgMeta.isPostpaid ? 'badge-warning' : 'badge-success') + '">' + (pkgMeta.isPostpaid ? 'Package Postpaid' : 'Package Prepaid') + '</span>' +
-              '<span class="help-text" style="font-size:11.5px;overflow-wrap:anywhere;">' + UI.money(pkgMeta.packageAmount || 0) + ' • ' + UI.esc(String(pkgMeta.remainingSessions || 0)) + '/' + UI.esc(String(pkgMeta.totalSessions || 30)) + ' left' + (pkgMeta.accruedDue > 0 ? (' • Accrued Due ' + UI.money(pkgMeta.accruedDue)) : '') + '</span>'
+              '<span class="help-text" style="font-size:11.5px;overflow-wrap:anywhere;">' + UI.money(pkgMeta.packageAmount || 0) + ' • ' + UI.esc(String(pkgUsedSess)) + ' done • ' + UI.esc(String(pkgRemSess)) + '/' + UI.esc(String(pkgTotSess)) + ' left' + (pkgMeta.accruedDue > 0 ? (' • Accrued Due ' + UI.money(pkgMeta.accruedDue)) : '') + '</span>'
             : UI.statusBadge(r.Payment_Badge || 'Clear');
           return '<div style="width:100%;max-width:100%;box-sizing:border-box;overflow:hidden;border:1px solid #BBF7D0;border-left:4px solid var(--success);background:#F7FEF9;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px;">' +
             '<div style="min-width:0;width:100%;">' +
