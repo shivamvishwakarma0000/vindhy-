@@ -10364,9 +10364,8 @@ var App = (function () {
               '<div class="form-group"><label>Patient Name <span class="req">*</span></label><input id="regName" class="input" required placeholder="Full name" onblur="App.checkRegisterDuplicate()"></div>' +
               '<div class="form-group"><label>Mobile Number</label><input id="regPhone" class="input" placeholder="10-digit mobile (optional if unavailable)" onblur="App.checkRegisterDuplicate()"></div>' +
               '<div class="form-group"><label>Alternate Phone</label><input id="regAltPhone" class="input" placeholder="Optional alternate contact" onblur="App.checkRegisterDuplicate()"></div>' +
-              '<div class="form-group"><label>Age <span class="req">*</span></label><input id="regAge" type="number" min="0" max="130" class="input" placeholder="Years (or enter DOB below)"></div>' +
-              '<div class="form-group"><label>Date of Birth</label><input id="regDob" type="date" class="input"></div>' +
-              '<div class="form-group"><label>Gender</label><select id="regGender" class="select"><option value="">Select (optional)</option><option>Male</option><option>Female</option><option>Other</option></select></div>' +
+              '<div class="form-group"><label>Age <span class="req">*</span></label><input id="regAge" type="number" min="0" max="130" class="input" required placeholder="Years"></div>' +
+              '<div class="form-group"><label>Gender</label><select id="regGender" class="select"><option value="Male" selected>Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="">Prefer not to say</option></select></div>' +
               '<div class="form-group full"><label>Address</label><input id="regAddress" class="input" placeholder="Area / City (optional)"></div>' +
 
               '<div class="form-group full"><label>Reason for Visit / Chief Complaint <span class="req">*</span></label><input id="regReason" class="input" required placeholder="e.g., Lower back pain, Post-ACL rehab, Cervical spondylosis"></div>' +
@@ -10375,7 +10374,13 @@ var App = (function () {
               '<div class="form-group full"><label>Treatment Plan (optional)</label><textarea id="regPlan" class="textarea" placeholder="Initial physiotherapy plan / modalities / exercise goals"></textarea></div>' +
 
               '<div class="form-group"><label>Fee Arrangement <span class="req">*</span></label><select id="regFeeType" class="select" onchange="App.onRegFeeTypeChange()">' +
-                '<option value="Per-session">Per-session</option><option value="Monthly">Monthly / 30-Day Package</option><option value="Advance/Package">Advance / Session Package</option>' +
+                '<option value="Per-session">Per-session</option>' +
+                '<option value="30d-Prepaid">30-Day Prepaid</option>' +
+                '<option value="30d-Postpaid">30-Day Postpaid</option>' +
+                '<option value="15d-Prepaid">15-Day Prepaid</option>' +
+                '<option value="15d-Postpaid">15-Day Postpaid</option>' +
+                '<option value="Monthly">Monthly / Custom Package</option>' +
+                '<option value="Advance/Package">Advance / Session Package</option>' +
               '</select></div>' +
               '<div class="form-group"><label id="regAgreedFeeLbl">Agreed Fee (₹) <span class="req">*</span></label><input id="regAgreedFee" type="number" min="0" step="0.01" class="input" value="' + UI.esc(defaultFee) + '" oninput="App.syncRegPkgSummary()" required></div>' +
               '<div class="form-group full" id="regMonthlyPkgBox" style="display:none;background:#F5FBFA;border:1.5px solid #99E2DC;border-radius:12px;padding:14px;">' +
@@ -10464,10 +10469,14 @@ var App = (function () {
     var feeEl = document.getElementById('regAgreedFee');
     if (!ftEl || !box) return;
     var val = ftEl.value;
-    var isPlan = val === 'Monthly' || val === 'Advance/Package';
+    var isPlan = val === 'Monthly' || val === 'Advance/Package' || val === '30d-Prepaid' || val === '30d-Postpaid' || val === '15d-Prepaid' || val === '15d-Postpaid';
     box.style.display = isPlan ? 'block' : 'none';
     if (lbl) lbl.innerHTML = (isPlan ? 'Package / Monthly Amount (₹)' : 'Agreed Fee (₹)') + ' <span class="req">*</span>';
-    if (isPlan && feeEl && Number(feeEl.value || 0) <= 500) {
+    if (val === '30d-Prepaid' || val === '30d-Postpaid' || val === '15d-Prepaid' || val === '15d-Postpaid') {
+      var days = val.indexOf('15d') === 0 ? 15 : 30;
+      var timing = val.indexOf('Postpaid') !== -1 ? 'Postpaid' : 'Prepaid';
+      applyRegPlanPreset(days, timing);
+    } else if (isPlan && feeEl && Number(feeEl.value || 0) <= 500) {
       var paidEl = document.getElementById('regPaidNow');
       if (paidEl && !paidEl.value) paidEl.value = feeEl.value;
     }
@@ -10556,26 +10565,28 @@ var App = (function () {
     if (!form.reportValidity()) return;
 
     var ageVal = document.getElementById('regAge').value.trim();
-    var dobVal = document.getElementById('regDob').value.trim();
-    if (!ageVal && !dobVal) {
-      toast('Please provide either Age or Date of Birth.', 'warning');
+    if (!ageVal) {
+      toast('Please provide Patient Age.', 'warning');
       return;
     }
 
     var allowDupEl = document.getElementById('allowDuplicatePhoneChk');
+    var rawFeeType = document.getElementById('regFeeType').value;
+    var isPresetPlan = rawFeeType === '30d-Prepaid' || rawFeeType === '30d-Postpaid' || rawFeeType === '15d-Prepaid' || rawFeeType === '15d-Postpaid';
+    var normalizedFeeType = isPresetPlan ? 'Advance/Package' : rawFeeType;
     var payload = {
       patientName: document.getElementById('regName').value.trim(),
       phoneNumber: document.getElementById('regPhone').value.trim(),
       alternatePhone: document.getElementById('regAltPhone').value.trim(),
       age: ageVal,
-      dateOfBirth: dobVal,
+      dateOfBirth: '',
       gender: document.getElementById('regGender').value,
       address: document.getElementById('regAddress').value.trim(),
       primaryReason: document.getElementById('regReason').value.trim(),
       diagnosis: document.getElementById('regDiagnosis').value.trim(),
       preferredFrequency: document.getElementById('regFrequency').value,
       treatmentPlan: document.getElementById('regPlan').value.trim(),
-      feeType: document.getElementById('regFeeType').value,
+      feeType: normalizedFeeType,
       agreedFee: document.getElementById('regAgreedFee').value,
       totalPlannedSessions: document.getElementById('regPlannedSessions').value.trim(),
       registrationDate: document.getElementById('regRegDate').value.trim(),
@@ -10584,7 +10595,7 @@ var App = (function () {
       allowDuplicatePhone: allowDupEl ? allowDupEl.checked : false
     };
 
-    if (payload.feeType === 'Monthly' || payload.feeType === 'Advance/Package') {
+    if (normalizedFeeType === 'Monthly' || normalizedFeeType === 'Advance/Package') {
       var timingChecked = document.querySelector('input[name="regPayTiming"]:checked');
       var timing = timingChecked ? timingChecked.value : 'Prepaid';
       var preset = (document.getElementById('regPkgPreset') || {}).value || '30d';
@@ -16814,7 +16825,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxl5ityo","builtAt":"2026-12-13T01:14:53.616Z","parentCommit":"67af5a8cea37046ae7a79b02b5a08caa6f3ced7d","parentShort":"67af5a8"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxl6mgl1","builtAt":"2026-12-13T01:45:42.517Z","parentCommit":"5525c6ae8d83d300ac9fc3a6c8dc342fc312d9a3","parentShort":"5525c6a"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

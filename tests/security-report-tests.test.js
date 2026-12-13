@@ -2643,3 +2643,35 @@ test('58) Save Correction updates Attendance, Cash/UPI payment mode & Cancelled 
   assert.equal(sandbox.Store.getDailyAttendanceBoard('2026-12-12').rows.find((r) => r.Patient_ID === reg2).Attendance_Status, 'Absent');
   assert.equal(sandbox.Store.getPatientProfile(reg2).financialSummary.outstandingDues, 0);
 });
+
+test('59) Register Patient removes DOB column, defaults Gender to Male, and includes 30-Day Prepaid/Postpaid in Fee Arrangement', () => {
+  const jsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  assert.doesNotMatch(jsSrc, /id="regDob"/);
+  assert.match(jsSrc, /<option value="Male" selected>Male<\/option>/);
+  assert.match(jsSrc, /<option value="Female">Female<\/option>/);
+  assert.match(jsSrc, /<option value="30d-Prepaid">30-Day Prepaid<\/option>/);
+  assert.match(jsSrc, /<option value="30d-Postpaid">30-Day Postpaid<\/option>/);
+
+  // Verify backend accepts normalized Advance/Package + 30-Day Postpaid creation seamlessly
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  const r = env.apiRegisterPatient({
+    patientName: 'Sita Postpaid',
+    phoneNumber: '9700000011',
+    age: 41,
+    gender: 'Female',
+    primaryReason: 'Slip disc rehab',
+    feeType: 'Advance/Package',
+    agreedFee: 5000,
+    createPackageOnRegister: true,
+    packageDays: 30,
+    packageSessions: 30,
+    packageStartDate: '2026-12-13',
+    packageAmount: 5000,
+    packageBillingMode: 'Postpaid',
+    amountPaidNow: 0
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.data.patient.Gender, 'Female');
+  assert.equal(r.data.packageCreated.pkg.Total_Sessions, 30);
+  assert.equal(r.data.packageCreated.pkg.Amount_Paid, 0);
+});
