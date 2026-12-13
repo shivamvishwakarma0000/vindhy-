@@ -103,6 +103,11 @@ class MockSpreadsheet {
     this._sheets.set(name, s);
     return s;
   }
+  deleteSheet(sheetObj) {
+    if (!sheetObj) return;
+    const nm = typeof sheetObj.getName === 'function' ? sheetObj.getName() : String(sheetObj);
+    this._sheets.delete(nm);
+  }
 }
 
 function formatDateInTZ(dateObj, tz, pattern) {
@@ -158,6 +163,17 @@ function createGasTestEnv(options = {}) {
         getDateCreated: () => fileObj._created,
         setTrashed: (t) => { fileObj._trashed = !!t; }
       };
+      const origSs = spreadsheets.get(this.id || testSheetId);
+      if (origSs) {
+        const clonedSs = new MockSpreadsheet(copyId, newName);
+        clonedSs._sheets.clear();
+        for (const sh of origSs.getSheets()) {
+          const cs = new MockSheet(sh.getName());
+          cs._data = sh._data.map(r => r.slice());
+          clonedSs._sheets.set(sh.getName(), cs);
+        }
+        spreadsheets.set(copyId, clonedSs);
+      }
       driveFiles.set(copyId, fileObj);
       return fileObj;
     }
@@ -253,12 +269,16 @@ function createGasTestEnv(options = {}) {
       },
       newTrigger: (fn) => ({
         timeBased: () => ({
-          everyDays: () => ({
-            atHour: () => ({
-              create: () => {
-                triggers.push({ getHandlerFunction: () => fn });
-              }
-            })
+          everyDays: (days) => ({
+            atHour: (hr) => {
+              const chain = {
+                nearMinute: (min) => ({
+                  create: () => { triggers.push({ getHandlerFunction: () => fn, everyDays: days, atHour: hr, nearMinute: min }); }
+                }),
+                create: () => { triggers.push({ getHandlerFunction: () => fn, everyDays: days, atHour: hr }); }
+              };
+              return chain;
+            }
           })
         })
       })

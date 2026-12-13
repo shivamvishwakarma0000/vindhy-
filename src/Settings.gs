@@ -34,7 +34,7 @@ var SettingsService = (function () {
     { key: 'clinic_access_password', value: 'vindhy', group: 'Security', desc: 'Clinic Web App access passcode (default: vindhy)' },
     { key: 'gemini_api_key', value: '', group: 'AI', desc: 'Optional Google Gemini API key (free from Google AI Studio) for conversational Clinic AI answers' },
     { key: 'backup_retention_count', value: '10', group: 'Backup', desc: 'Maximum number of automated/manual backup spreadsheets retained in Drive' },
-    { key: 'scheduled_backup_enabled', value: 'false', group: 'Backup', desc: 'Whether automatic scheduled backup trigger is active' },
+    { key: 'scheduled_backup_enabled', value: 'true', group: 'Backup', desc: 'Whether automatic daily 11:50 PM IST essential backup trigger is active' },
     { key: 'scheduled_backup_frequency_days', value: '1', group: 'Backup', desc: 'How often scheduled backups run (1 = daily, 7 = weekly)' },
     { key: 'last_backup_at', value: '', group: 'Backup', desc: 'Timestamp of the most recent successful backup' },
     { key: 'last_backup_status', value: 'Not run yet', group: 'Backup', desc: 'Status of the most recent backup' }

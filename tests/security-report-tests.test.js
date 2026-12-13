@@ -2741,3 +2741,52 @@ test('60) Home Visit portal persists across page reloads, background bootstrap s
   assert.equal(s1.elems.body.classList.contains('hv-mode-active'), false);
   assert.equal(storageMap.vindhy_active_page_v1, 'dashboard');
 });
+
+test('61) Today Due modal includes unpaid Postpaid Package per-day share (exact ₹466.67 match) & 11:50 PM essential-only backup', () => {
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  const vm = require('vm');
+
+  // Replicate exact screenshot scenario: Payal (₹200 due) + Bhargav (₹100 due) + Ashish ₹5000 Postpaid 30-Day Pkg (₹166.67 today) = ₹466.67!
+  const pPayal = env.apiRegisterPatient({ patientName: 'Payal Pandey', phoneNumber: '8546087921', age: 30, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const pBhargav = env.apiRegisterPatient({ patientName: 'Bhargav Prasad', phoneNumber: '9793544730', age: 42, primaryReason: 'Knee pain', feeType: 'Per-session', agreedFee: 100 }).data.patient.Patient_ID;
+  const pAshish = env.apiRegisterPatient({ patientName: 'Ashish', phoneNumber: '8318884841', age: 36, primaryReason: 'Spine', feeType: 'Advance/Package', agreedFee: 5000, registrationDate: '2026-12-08' }).data.patient.Patient_ID;
+  env.apiCreateSessionPackage({ patientId: pAshish, packageName: '30-Day Monthly Physiotherapy Package', durationDays: 30, totalSessions: 30, packageAmount: 5000, packageBillingMode: 'Postpaid', startDate: '2026-12-08' });
+
+  env.apiMarkAttendance({ patientId: pPayal, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+  env.apiMarkAttendance({ patientId: pBhargav, visitDate: '2026-12-13', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Payment not done (Due)' });
+  env.apiMarkAttendance({ patientId: pAshish, visitDate: '2026-12-13', status: 'Present', isWalkIn: true });
+
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const compSandbox = { window: {}, document: {}, navigator: {}, console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise };
+  vm.createContext(compSandbox);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), compSandbox);
+  compSandbox.Store.setSnapshot(env.apiGetClinicSnapshot(true).data);
+
+  const dash = compSandbox.Store.getDashboardSummary('2026-12-13');
+  assert.equal(dash.todayNewDues, 466.67);
+
+  const dues = compSandbox.Store.getPendingDuesDetails('2026-12-13');
+  assert.equal(dues.selectedDateDues, 466.67);
+  assert.equal(dues.selectedDateItems.length, 3);
+  assert.equal(dues.selectedDatePatientCount, 3);
+  const ashishRow = dues.selectedDateItems.find((x) => x.Patient_ID === pAshish);
+  assert.ok(ashishRow, 'Ashish Postpaid Package per-day unpaid share must appear in On 13/12/2026 list');
+  assert.equal(ashishRow.Remaining_Due, 166.67);
+  assert.equal(ashishRow.Is_Package_Day_Share, true);
+
+  // Nightly 11:50 PM IST essential backup trigger + Audit_Logs stripped while keeping Patients/Charges/Packages
+  const triggers = env.ScriptApp.getProjectTriggers();
+  const schedTrig = triggers.find((t) => t.getHandlerFunction() === 'runScheduledBackup');
+  assert.ok(schedTrig, 'Nightly backup trigger must be registered automatically');
+  assert.equal(schedTrig.atHour, 23);
+  assert.equal(schedTrig.nearMinute, 50);
+
+  const bRes = env.runScheduledBackup();
+  assert.equal(bRes.ok, true);
+  assert.equal(bRes.essentialOnly, true);
+  assert.match(bRes.backupName, /^Vindhy_Essential_Backup_/);
+  const bSs = env.SpreadsheetApp.openById(bRes.backupFileId);
+  const tabNames = bSs.getSheets().map((s) => s.getName());
+  assert.ok(tabNames.includes('Patients') && tabNames.includes('Attendance') && tabNames.includes('Payments') && tabNames.includes('Charges'));
+  assert.ok(!tabNames.includes('Audit_Logs'), 'Essential backup must strip non-essential Audit_Logs tab');
+});

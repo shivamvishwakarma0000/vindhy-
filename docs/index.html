@@ -6083,10 +6083,20 @@ var Store = (function () {
       if (a.Attendance_ID) attMap[a.Attendance_ID] = a;
     }
     var items = [];
-    var totalDuesP = 0, selectedDateDuesP = 0, ptSet = {};
+    var selectedDateItems = [];
+    var totalDuesP = 0, selectedDateDuesP = 0, ptSet = {}, selPtSet = {};
+    var chargeByAttP = {}, pkgChargeByPkgId = {}, pkgChargeByPtId = {};
     for (var ci = 0; ci < _snap.charges.length; ci++) {
       var ch = _snap.charges[ci];
       if (ch.Charge_Status === 'Cancelled') continue;
+      if (ch.Related_Attendance_ID) {
+        chargeByAttP[ch.Related_Attendance_ID] = (chargeByAttP[ch.Related_Attendance_ID] || 0) + toPaise(ch.Net_Amount);
+      }
+      if (ch.Charge_Type === 'Package') {
+        var pkTag = String(ch.Description || '').match(/\[(PKG\d+|PK\d+|PKG_TMP_[^\]]+)\]/);
+        if (pkTag) pkgChargeByPkgId[pkTag[1]] = ch;
+        pkgChargeByPtId[ch.Patient_ID] = ch;
+      }
       var effP = getChargeAccruedBreakdown(ch);
       var remP = effP.effectiveDuePaise;
       if (remP <= 0) continue;
@@ -6095,11 +6105,10 @@ var Store = (function () {
       var chTime = (relAtt && relAtt.Arrival_Time) ||
         String((relAtt && relAtt.Created_At) || '').split(' ')[1] ||
         String(ch.Created_At || '').split(' ')[1] || '';
-      var isSel = Boolean(refDate && ch.Charge_Date === refDate);
+      var isSel = Boolean(refDate && ch.Charge_Date === refDate && ch.Charge_Type !== 'Package');
       totalDuesP += remP;
-      if (isSel) selectedDateDuesP += remP;
       ptSet[ch.Patient_ID] = true;
-      items.push({
+      var rowObj = {
         Charge_ID: ch.Charge_ID,
         Patient_ID: ch.Patient_ID,
         Patient_Name: pt.Patient_Name || ch.Patient_ID,
@@ -6120,21 +6129,88 @@ var Store = (function () {
         Accrued_Total_Sessions: effP.totalSessions,
         Charge_Status: ch.Charge_Status || 'Pending',
         isSelectedDate: isSel
-      });
+      };
+      items.push(rowObj);
+      if (isSel) {
+        selectedDateDuesP += remP;
+        selPtSet[ch.Patient_ID] = true;
+        selectedDateItems.push(rowObj);
+      }
     }
-    items.sort(function (a, b) {
+
+    // Match Today Due / Daily Report exact paise: include Present patients covered by an unpaid/Postpaid package on refDate
+    if (refDate) {
+      for (var ati = 0; ati < _snap.attendance.length; ati++) {
+        var attR = _snap.attendance[ati];
+        if (!attR || attR.Visit_Date !== refDate || attR.Attendance_Status !== 'Present') continue;
+        if (chargeByAttP[attR.Attendance_ID] > 0) continue;
+        var ptPks = ((_byPt && _byPt.packages && _byPt.packages[attR.Patient_ID]) || []).filter(function (pk) {
+          if (!pk || pk.Package_Status === 'Cancelled') return false;
+          if (Number(pk.Total_Sessions || 0) <= 0 || toPaise(pk.Package_Amount || 0) <= 0) return false;
+          if (pk.Start_Date && pk.Start_Date > refDate) return false;
+          if (pk.Package_Status === 'Active') return true;
+          return pk.Package_Status === 'Completed' && (!pk.End_Date || pk.End_Date >= refDate);
+        }).sort(function (a, b) {
+          if ((a.Package_Status === 'Active') !== (b.Package_Status === 'Active')) return a.Package_Status === 'Active' ? -1 : 1;
+          return String(b.Package_ID) > String(a.Package_ID) ? 1 : -1;
+        });
+        if (ptPks.length > 0) {
+          var pkDash = ptPks[0];
+          var pkDashDayP = Math.round(toPaise(pkDash.Package_Amount || 0) / Number(pkDash.Total_Sessions || 1));
+          var pkDashInfo = getPackageBillingInfo(pkDash, _byPt.charges[attR.Patient_ID] || []);
+          var pkDashBalP = pkDashInfo ? toPaise(pkDashInfo.balanceDue || 0) : toPaise(pkDash.Balance_Amount || 0);
+          var todayShareP = pkDashBalP > 0 ? Math.min(pkDashBalP, pkDashDayP) : 0;
+          if (todayShareP > 0) {
+            var ptP = _byPt.ptMap[attR.Patient_ID] || {};
+            var linkedChg = pkgChargeByPkgId[pkDash.Package_ID] || pkgChargeByPtId[attR.Patient_ID] || null;
+            selectedDateDuesP += todayShareP;
+            selPtSet[attR.Patient_ID] = true;
+            selectedDateItems.push({
+              Charge_ID: linkedChg ? linkedChg.Charge_ID : '',
+              Patient_ID: attR.Patient_ID,
+              Patient_Name: ptP.Patient_Name || attR.Patient_ID,
+              Phone_Number: ptP.Phone_Number || '',
+              Fee_Type: ptP.Fee_Type || 'Advance/Package',
+              Charge_Date: refDate,
+              Charge_Time: attR.Arrival_Time || String(attR.Created_At || '').split(' ')[1] || '',
+              Created_At: attR.Created_At || '',
+              Charge_Type: 'Package (Per-Day)',
+              Description: (pkDash.Package_Name || 'Physiotherapy Package') + ' [' + pkDash.Package_ID + '] (Per-Day Unpaid Share)',
+              Net_Amount: roundMoney(pkDash.Package_Amount || 0),
+              Amount_Paid: pkDashInfo ? roundMoney(pkDashInfo.amountPaid || 0) : roundMoney(pkDash.Amount_Paid || 0),
+              Remaining_Due: fromPaise(todayShareP),
+              Full_Remaining_Due: pkDashInfo ? roundMoney(pkDashInfo.accruedDue || fromPaise(pkDashBalP)) : fromPaise(pkDashBalP),
+              Is_Package_Day_Share: true,
+              Is_Accrued_Package: true,
+              Per_Day_Rate: fromPaise(pkDashDayP),
+              Accrued_Sessions_Used: pkDashInfo ? pkDashInfo.usedSessions : 0,
+              Accrued_Total_Sessions: pkDashInfo ? pkDashInfo.totalSessions : Number(pkDash.Total_Sessions || 0),
+              Charge_Status: 'Postpaid Package',
+              isSelectedDate: true
+            });
+          }
+        }
+      }
+    }
+
+    var sortFn = function (a, b) {
       if (a.Charge_Date !== b.Charge_Date) return a.Charge_Date > b.Charge_Date ? -1 : 1;
       if (a.Charge_Time !== b.Charge_Time) return a.Charge_Time > b.Charge_Time ? -1 : 1;
       return String(a.Charge_ID) > String(b.Charge_ID) ? -1 : 1;
-    });
+    };
+    items.sort(sortFn);
+    selectedDateItems.sort(sortFn);
+
     return {
       selectedDate: refDate,
       totalOutstandingDues: fromPaise(totalDuesP),
       selectedDateDues: fromPaise(selectedDateDuesP),
       earlierDues: fromPaise(Math.max(0, totalDuesP - selectedDateDuesP)),
       patientCount: Object.keys(ptSet).length,
+      selectedDatePatientCount: Object.keys(selPtSet).length,
       chargeCount: items.length,
-      items: items
+      items: items,
+      selectedDateItems: selectedDateItems
     };
   }
 
@@ -13026,15 +13102,18 @@ var App = (function () {
 
   function renderPendingDuesModalContent(details, scope) {
     var allItems = (details && details.items) || [];
+    var selItems = (details && details.selectedDateItems) ? details.selectedDateItems : null;
     var selDate = (details && details.selectedDate) || '';
     var showScope = scope || 'all';
-    var filtered = allItems.filter(function (it) {
-      if (showScope === 'date' && selDate) return it.Charge_Date === selDate;
-      if (showScope === 'earlier' && selDate) return it.Charge_Date !== selDate;
-      return true;
-    });
-    var dateCount = selDate ? allItems.filter(function (it) { return it.Charge_Date === selDate; }).length : 0;
-    var earlierCount = selDate ? (allItems.length - dateCount) : 0;
+    var filtered = (showScope === 'date' && selDate && selItems)
+      ? selItems
+      : allItems.filter(function (it) {
+          if (showScope === 'date' && selDate) return it.Charge_Date === selDate;
+          if (showScope === 'earlier' && selDate) return it.Charge_Date !== selDate;
+          return true;
+        });
+    var dateCount = selDate ? (selItems ? selItems.length : allItems.filter(function (it) { return it.Charge_Date === selDate; }).length) : 0;
+    var earlierCount = selDate ? allItems.filter(function (it) { return it.Charge_Date !== selDate; }).length : 0;
 
     var filterBar = selDate
       ? '<div class="tabs" style="margin-bottom:12px;">' +
@@ -13067,9 +13146,11 @@ var App = (function () {
               '</div>' +
               '<div class="help-text" style="margin-top:3px;">' +
                 UI.esc(UI.dateText(it.Description || it.Charge_Type || 'Session Fee')) +
-                (it.Is_Accrued_Package
-                  ? ' • Accrued: <strong>' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days × ' + UI.money(it.Per_Day_Rate) + '/day</strong> • Pkg Total: ' + UI.money(it.Net_Amount)
-                  : ' • Fee: ' + UI.money(it.Net_Amount)) +
+                (it.Is_Package_Day_Share
+                  ? ' • Today Per-Day Due: <strong>' + UI.money(it.Remaining_Due) + '</strong> • Package Accrued Balance: ' + UI.money(it.Full_Remaining_Due) + ' (' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days)'
+                  : (it.Is_Accrued_Package
+                    ? ' • Accrued: <strong>' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days × ' + UI.money(it.Per_Day_Rate) + '/day</strong> • Pkg Total: ' + UI.money(it.Net_Amount)
+                    : ' • Fee: ' + UI.money(it.Net_Amount))) +
                 ' • Paid: ' + UI.money(it.Amount_Paid) +
               '</div>' +
             '</div>' +
@@ -14191,7 +14272,7 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" onclick="App.downloadAllCsvs()"><i data-lucide="file-spreadsheet"></i> Export All Sheets to CSV</button>' +
             '</div>' +
             (isAdmin ? '<div class="form-grid" style="margin-top:10px;padding-top:12px;border-top:1px solid var(--border);">' +
-              '<div class="form-group"><label>Scheduled Auto-Backup</label><select id="setSchedEnabled" class="select"><option value="false"' + (map.scheduled_backup_enabled !== 'true' ? ' selected' : '') + '>Disabled</option><option value="true"' + (map.scheduled_backup_enabled === 'true' ? ' selected' : '') + '>Enabled (10 PM IST)</option></select></div>' +
+              '<div class="form-group"><label>Scheduled Auto-Backup</label><select id="setSchedEnabled" class="select"><option value="false"' + (map.scheduled_backup_enabled !== 'true' ? ' selected' : '') + '>Disabled</option><option value="true"' + (map.scheduled_backup_enabled === 'true' ? ' selected' : '') + '>Enabled (11:50 PM IST • Essential Data &amp; Patient Records)</option></select></div>' +
               '<div class="form-group"><label>Frequency (Days)</label><input id="setSchedDays" type="number" min="1" max="30" class="input" value="' + UI.esc(map.scheduled_backup_frequency_days || '1') + '"></div>' +
               '<div class="form-group full"><button class="btn btn-secondary btn-sm" onclick="App.saveBackupSchedule()">Update Backup Schedule</button></div>' +
             '</div>' : '') +
@@ -16874,7 +16955,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxl9oenk","builtAt":"2026-12-13T03:11:12.176Z","parentCommit":"a76a0b92da8448e0bf66d261fd3e488bb00bfb62","parentShort":"a76a0b9"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxljatck","builtAt":"2026-12-13T07:40:34.196Z","parentCommit":"7d70a4781dff93009996b91534ee8d76967255c7","parentShort":"7d70a47"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

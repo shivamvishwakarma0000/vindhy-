@@ -5052,15 +5052,18 @@ var App = (function () {
 
   function renderPendingDuesModalContent(details, scope) {
     var allItems = (details && details.items) || [];
+    var selItems = (details && details.selectedDateItems) ? details.selectedDateItems : null;
     var selDate = (details && details.selectedDate) || '';
     var showScope = scope || 'all';
-    var filtered = allItems.filter(function (it) {
-      if (showScope === 'date' && selDate) return it.Charge_Date === selDate;
-      if (showScope === 'earlier' && selDate) return it.Charge_Date !== selDate;
-      return true;
-    });
-    var dateCount = selDate ? allItems.filter(function (it) { return it.Charge_Date === selDate; }).length : 0;
-    var earlierCount = selDate ? (allItems.length - dateCount) : 0;
+    var filtered = (showScope === 'date' && selDate && selItems)
+      ? selItems
+      : allItems.filter(function (it) {
+          if (showScope === 'date' && selDate) return it.Charge_Date === selDate;
+          if (showScope === 'earlier' && selDate) return it.Charge_Date !== selDate;
+          return true;
+        });
+    var dateCount = selDate ? (selItems ? selItems.length : allItems.filter(function (it) { return it.Charge_Date === selDate; }).length) : 0;
+    var earlierCount = selDate ? allItems.filter(function (it) { return it.Charge_Date !== selDate; }).length : 0;
 
     var filterBar = selDate
       ? '<div class="tabs" style="margin-bottom:12px;">' +
@@ -5093,9 +5096,11 @@ var App = (function () {
               '</div>' +
               '<div class="help-text" style="margin-top:3px;">' +
                 UI.esc(UI.dateText(it.Description || it.Charge_Type || 'Session Fee')) +
-                (it.Is_Accrued_Package
-                  ? ' • Accrued: <strong>' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days × ' + UI.money(it.Per_Day_Rate) + '/day</strong> • Pkg Total: ' + UI.money(it.Net_Amount)
-                  : ' • Fee: ' + UI.money(it.Net_Amount)) +
+                (it.Is_Package_Day_Share
+                  ? ' • Today Per-Day Due: <strong>' + UI.money(it.Remaining_Due) + '</strong> • Package Accrued Balance: ' + UI.money(it.Full_Remaining_Due) + ' (' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days)'
+                  : (it.Is_Accrued_Package
+                    ? ' • Accrued: <strong>' + it.Accrued_Sessions_Used + '/' + it.Accrued_Total_Sessions + ' days × ' + UI.money(it.Per_Day_Rate) + '/day</strong> • Pkg Total: ' + UI.money(it.Net_Amount)
+                    : ' • Fee: ' + UI.money(it.Net_Amount))) +
                 ' • Paid: ' + UI.money(it.Amount_Paid) +
               '</div>' +
             '</div>' +
@@ -6217,7 +6222,7 @@ var App = (function () {
               '<button class="btn btn-secondary btn-sm" onclick="App.downloadAllCsvs()"><i data-lucide="file-spreadsheet"></i> Export All Sheets to CSV</button>' +
             '</div>' +
             (isAdmin ? '<div class="form-grid" style="margin-top:10px;padding-top:12px;border-top:1px solid var(--border);">' +
-              '<div class="form-group"><label>Scheduled Auto-Backup</label><select id="setSchedEnabled" class="select"><option value="false"' + (map.scheduled_backup_enabled !== 'true' ? ' selected' : '') + '>Disabled</option><option value="true"' + (map.scheduled_backup_enabled === 'true' ? ' selected' : '') + '>Enabled (10 PM IST)</option></select></div>' +
+              '<div class="form-group"><label>Scheduled Auto-Backup</label><select id="setSchedEnabled" class="select"><option value="false"' + (map.scheduled_backup_enabled !== 'true' ? ' selected' : '') + '>Disabled</option><option value="true"' + (map.scheduled_backup_enabled === 'true' ? ' selected' : '') + '>Enabled (11:50 PM IST • Essential Data &amp; Patient Records)</option></select></div>' +
               '<div class="form-group"><label>Frequency (Days)</label><input id="setSchedDays" type="number" min="1" max="30" class="input" value="' + UI.esc(map.scheduled_backup_frequency_days || '1') + '"></div>' +
               '<div class="form-group full"><button class="btn btn-secondary btn-sm" onclick="App.saveBackupSchedule()">Update Backup Schedule</button></div>' +
             '</div>' : '') +

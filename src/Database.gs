@@ -338,6 +338,10 @@ var Database = (function () {
       var settingsResult = createDefaultSettings();
       var validation = validateDatabase(true);
 
+      if (typeof BackupService !== 'undefined' && BackupService.ensureNightlyEssentialBackupTrigger) {
+        BackupService.ensureNightlyEssentialBackupTrigger();
+      }
+
       if (typeof Security !== 'undefined') {
         Security.logAudit('Database', perm.spreadsheetId, 'SETUP_DATABASE', 'Database setup verified safely.', null, {
           createdTabs: sheetsResult.created.concat(hvResult.created || []),

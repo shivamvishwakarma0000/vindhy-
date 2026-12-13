@@ -19,7 +19,8 @@ var BackupService = (function () {
     var iter = folder.getFiles();
     while (iter.hasNext()) {
       var f = iter.next();
-      if (f.getName().indexOf('Vindhy_Clinic_Backup_') === 0) {
+      var nm = f.getName();
+      if (nm.indexOf('Vindhy_Clinic_Backup_') === 0 || nm.indexOf('Vindhy_Essential_Backup_') === 0) {
         files.push({ file: f, created: f.getDateCreated().getTime() });
       }
     }
@@ -30,19 +31,43 @@ var BackupService = (function () {
     }
   }
 
-  function createManualBackup(isScheduled) {
+  function trimNonEssentialBackupTabs_(backupSpreadsheetId) {
+    try {
+      var ss = SpreadsheetApp.openById(backupSpreadsheetId);
+      var essentialNames = {};
+      var keys = [
+        CONFIG.SHEETS.PATIENTS, CONFIG.SHEETS.APPOINTMENTS, CONFIG.SHEETS.ATTENDANCE,
+        CONFIG.SHEETS.CHARGES, CONFIG.SHEETS.PAYMENTS, CONFIG.SHEETS.ALLOCATIONS,
+        CONFIG.SHEETS.PACKAGES, CONFIG.SHEETS.TREATMENT_RECORDS, CONFIG.SHEETS.SETTINGS,
+        CONFIG.SHEETS.HV_PATIENTS, CONFIG.SHEETS.HV_LOGS, CONFIG.SHEETS.HV_PAYMENTS
+      ];
+      for (var k = 0; k < keys.length; k++) essentialNames[keys[k]] = true;
+      var sheets = ss.getSheets();
+      for (var s = sheets.length - 1; s >= 0; s--) {
+        if (!essentialNames[sheets[s].getName()] && ss.getSheets().length > 1) {
+          ss.deleteSheet(sheets[s]);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function createManualBackup(isScheduled, options) {
     return Database.withLock(function () {
       if (!isScheduled) {
         Security.requirePermission('backup.run');
       }
+      var essentialOnly = Boolean((options && options.essentialOnly) || isScheduled);
       var primarySs = Database.getSpreadsheet();
       var primaryId = primarySs.getId();
       var timestamp = Utilities.formatDate(new Date(), Validation.getTimeZone(), 'yyyy-MM-dd_HH-mm-ss');
-      var backupName = 'Vindhy_Clinic_Backup_' + timestamp;
+      var backupName = (essentialOnly ? 'Vindhy_Essential_Backup_' : 'Vindhy_Clinic_Backup_') + timestamp;
 
       var folder = getOrCreateBackupFolder_();
       var primaryFile = DriveApp.getFileById(primaryId);
       var backupFile = primaryFile.makeCopy(backupName, folder);
+      if (essentialOnly) {
+        trimNonEssentialBackupTabs_(backupFile.getId());
+      }
 
       var retention = parseInt(SettingsService.getCachedSetting('backup_retention_count', '10'), 10) || 10;
       enforceRetention_(folder, retention);
@@ -51,15 +76,17 @@ var BackupService = (function () {
       SettingsService.updateSystemSettingInternal('last_backup_at', nowDisplay);
       SettingsService.updateSystemSettingInternal('last_backup_status', 'Success (' + backupName + ')');
 
-      Security.logAudit('Backup', backupFile.getId(), isScheduled ? 'SCHEDULED_BACKUP' : 'MANUAL_BACKUP',
+      Security.logAudit('Backup', backupFile.getId(), isScheduled ? 'SCHEDULED_ESSENTIAL_BACKUP' : 'MANUAL_BACKUP',
         'Created backup ' + backupName + ' in Drive folder ' + folder.getName(), null, {
           backupUrl: backupFile.getUrl(),
+          essentialOnly: essentialOnly,
           retentionLimit: retention
         });
 
       return {
         ok: true,
         backupName: backupName,
+        essentialOnly: essentialOnly,
         backupFileId: backupFile.getId(),
         backupUrl: backupFile.getUrl(),
         folderName: folder.getName(),
@@ -85,7 +112,8 @@ var BackupService = (function () {
       ScriptApp.newTrigger('runScheduledBackup')
         .timeBased()
         .everyDays(days)
-        .atHour(22)
+        .atHour(23)
+        .nearMinute(50)
         .create();
     }
 
@@ -93,12 +121,34 @@ var BackupService = (function () {
     SettingsService.updateSystemSettingInternal('scheduled_backup_frequency_days', String(days));
 
     Security.logAudit('Backup', 'SCHEDULE', 'CONFIGURE_SCHEDULED_BACKUP',
-      enabled ? ('Enabled every ' + days + ' day(s)') : 'Disabled scheduled backups', null, {
+      enabled ? ('Enabled daily 11:50 PM essential backup every ' + days + ' day(s)') : 'Disabled scheduled backups', null, {
         enabled: !!enabled,
-        frequencyDays: days
+        frequencyDays: days,
+        scheduledTimeIST: '23:50'
       });
 
-    return { enabled: !!enabled, frequencyDays: days };
+    return { enabled: !!enabled, frequencyDays: days, scheduledTimeIST: '23:50' };
+  }
+
+  function ensureNightlyEssentialBackupTrigger() {
+    try {
+      var enabled = SettingsService.getCachedSetting('scheduled_backup_enabled', 'true') !== 'false';
+      if (!enabled) return false;
+      var triggers = ScriptApp.getProjectTriggers();
+      for (var i = 0; i < triggers.length; i++) {
+        if (triggers[i].getHandlerFunction() === 'runScheduledBackup') return true;
+      }
+      var days = parseInt(SettingsService.getCachedSetting('scheduled_backup_frequency_days', '1'), 10) || 1;
+      ScriptApp.newTrigger('runScheduledBackup')
+        .timeBased()
+        .everyDays(days)
+        .atHour(23)
+        .nearMinute(50)
+        .create();
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   /**
@@ -148,10 +198,11 @@ var BackupService = (function () {
   return {
     createManualBackup: createManualBackup,
     configureScheduledBackup: configureScheduledBackup,
+    ensureNightlyEssentialBackupTrigger: ensureNightlyEssentialBackupTrigger,
     exportAllSheetsCsv: exportAllSheetsCsv
   };
 })();
 
 function runScheduledBackup() {
-  return BackupService.createManualBackup(true);
+  return BackupService.createManualBackup(true, { essentialOnly: true });
 }

@@ -242,6 +242,13 @@ function buildClinicSnapshot_(forceFresh) {
   }
 
   var settingsMap = SettingsService.getAllSettingsMapSafe();
+  try {
+    if (!cache.get('NIGHTLY_BACKUP_TRIG_OK')) {
+      if (BackupService.ensureNightlyEssentialBackupTrigger()) {
+        cache.put('NIGHTLY_BACKUP_TRIG_OK', '1', 21600);
+      }
+    }
+  } catch (e) {}
   PackagesService.reconcileAllActivePackageOverlaps(
     batchData[CONFIG.SHEETS.PACKAGES] || [],
     batchData[CONFIG.SHEETS.CHARGES] || [],
