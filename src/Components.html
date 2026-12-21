@@ -958,18 +958,23 @@ var Store = (function () {
     if (txAmt <= 0) return false;
     var txType = payload.transactionType || 'Payment';
     var tDate = payload.transactionDate || _snap.today;
-    _snap.payments.push({
-      Transaction_ID: 'PAY_TMP_' + Date.now(),
+    var nowTimeStr = new Date().toTimeString ? new Date().toTimeString().slice(0, 8) : '';
+    var tmpTxId = 'PAY_TMP_' + Date.now();
+    var newTxObj = {
+      Transaction_ID: tmpTxId,
       Patient_ID: payload.patientId,
       Transaction_Date: tDate,
       Transaction_Type: txType,
       Amount: txAmt,
       Payment_Mode: payload.paymentMode || 'Cash',
       Related_Charge_ID: payload.relatedChargeId || '',
+      Created_At: tDate + (nowTimeStr ? ' ' + nowTimeStr : ' 12:00:00'),
       Correction_Status: '',
       Notes: payload.notes || ''
-    });
+    };
+    _snap.payments.push(newTxObj);
 
+    var allocDueDates = [];
     if (txType === 'Payment') {
       var remP = toPaise(txAmt);
       var ptChgs = (_byPt && _byPt.charges[payload.patientId]) ? _byPt.charges[payload.patientId].slice() : [];
@@ -987,6 +992,21 @@ var Store = (function () {
         var dueP = toPaise(ch.Remaining_Due);
         if (dueP <= 0) continue;
         var allocP = Math.min(remP, dueP);
+        if (_snap.allocations) {
+          _snap.allocations.push({
+            Allocation_ID: 'ALC_TMP_' + Date.now() + '_' + c,
+            Patient_ID: payload.patientId,
+            Transaction_ID: tmpTxId,
+            Charge_ID: ch.Charge_ID,
+            Source_Type: 'Direct Payment',
+            Amount: fromPaise(allocP),
+            Created_At: tDate + (nowTimeStr ? ' ' + nowTimeStr : ' 12:00:00'),
+            Notes: payload.notes || 'Due settlement'
+          });
+        }
+        var chD = ch.Charge_Date ? String(ch.Charge_Date).slice(0, 10) : tDate;
+        var fmtD = /^\d{4}-\d{2}-\d{2}$/.test(chD) ? (chD.slice(8, 10) + '/' + chD.slice(5, 7) + '/' + chD.slice(0, 4)) : chD;
+        if (allocDueDates.indexOf(fmtD) === -1) allocDueDates.push(fmtD);
         ch.Amount_Paid = fromPaise(toPaise(ch.Amount_Paid) + allocP);
         ch.Remaining_Due = fromPaise(dueP - allocP);
         ch.Charge_Status = toPaise(ch.Remaining_Due) === 0 ? 'Paid' : 'Partially Paid';
@@ -1001,6 +1021,11 @@ var Store = (function () {
           }
         }
         remP -= allocP;
+      }
+      var isInstantAtt = String(payload.idempotencyKey || '').indexOf('ATT_') === 0 &&
+        String(payload.notes || '').indexOf('Paid on visit') === 0;
+      if (!isInstantAtt && allocDueDates.length > 0 && String(newTxObj.Notes || '').indexOf('[Due Paid:') === -1) {
+        newTxObj.Notes = ('[Due Paid: ' + allocDueDates.join(', ') + ']' + (newTxObj.Notes ? ' ' + newTxObj.Notes : '')).slice(0, 250);
       }
     }
     setSnapshot(_snap);
@@ -1260,6 +1285,15 @@ var Store = (function () {
     var payments = (_byPt.payments[patientId] || []).slice().sort(function (a, b) {
       if (a.Transaction_Date !== b.Transaction_Date) return a.Transaction_Date > b.Transaction_Date ? -1 : 1;
       return String(b.Transaction_ID) > String(a.Transaction_ID) ? 1 : -1;
+    }).map(function (tx) {
+      var drP = classifyDueRecoveryTx(tx, null, _byPt.chMap);
+      var outTx = {};
+      for (var kt in tx) if (tx.hasOwnProperty(kt)) outTx[kt] = tx[kt];
+      outTx.Is_Due_Recovery = drP.isDueRecovery;
+      outTx.Due_Recovery_Amount = drP.dueRecoveryAmount;
+      outTx.Settled_Due_Dates = drP.settledDueDates;
+      outTx.Settled_Due_Label = drP.settledDueLabel;
+      return outTx;
     });
     var packages = _byPt.packages[patientId] || [];
     var fin = computeFinancialSummary(patientId);
@@ -1648,6 +1682,171 @@ var Store = (function () {
     return true;
   }
 
+  function parseTsSecStore(ts) {
+    var m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    return Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) / 1000);
+  }
+
+  function fmtShortDateStore(isoDate) {
+    var s = String(isoDate || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4);
+    }
+    return s;
+  }
+
+  function getAllocsByTxMapStore(allocationsList) {
+    var map = {};
+    var arr = allocationsList || (_snap && _snap.allocations) || [];
+    for (var i = 0; i < arr.length; i++) {
+      var al = arr[i];
+      if (!al || !al.Transaction_ID || toPaise(al.Amount) <= 0) continue;
+      if (!map[al.Transaction_ID]) map[al.Transaction_ID] = [];
+      map[al.Transaction_ID].push(al);
+    }
+    return map;
+  }
+
+  function classifyDueRecoveryTx(tx, allocsByTx, chMap) {
+    var empty = {
+      isDueRecovery: false,
+      dueRecoveryAmount: 0,
+      settledDueDates: [],
+      settledDueLabel: '',
+      settledCharges: []
+    };
+    if (!tx || tx.Correction_Status === 'Voided' || tx.Transaction_Type !== 'Payment') {
+      return empty;
+    }
+    var aMap = allocsByTx || getAllocsByTxMapStore();
+    var cMap = chMap || (_byPt && _byPt.chMap) || {};
+    var txAllocs = aMap[tx.Transaction_ID] || [];
+    var directAllocs = txAllocs.filter(function (a) {
+      return a && a.Charge_ID && toPaise(a.Amount) > 0 && (!a.Source_Type || a.Source_Type === 'Direct Payment');
+    });
+    if (directAllocs.length === 0 && tx.Related_Charge_ID && cMap[tx.Related_Charge_ID]) {
+      directAllocs = [{ Charge_ID: tx.Related_Charge_ID, Amount: tx.Amount, Source_Type: 'Direct Payment' }];
+    }
+
+    var notesStr = String(tx.Notes || '');
+    var hasDueTagInNotes = notesStr.indexOf('[Due Paid:') !== -1 || notesStr.indexOf('[Due Recovery') !== -1;
+    var isVisitCheckinNote = notesStr.indexOf('Paid on visit') === 0 || notesStr.indexOf('Paid with attendance') === 0;
+    var isInstantAttKey = String(tx.Idempotency_Key || '').indexOf('ATT_') === 0;
+    var txSec = parseTsSecStore(tx.Created_At);
+
+    var dueRecoveredPaise = 0;
+    var settledDates = [];
+    var settledCharges = [];
+
+    for (var i = 0; i < directAllocs.length; i++) {
+      var al = directAllocs[i];
+      var ch = cMap[al.Charge_ID];
+      if (!ch || ch.Charge_Status === 'Cancelled') continue;
+      var allocP = toPaise(al.Amount);
+      if (allocP <= 0) continue;
+
+      var chDate = String(ch.Charge_Date || '').slice(0, 10);
+      var txDate = String(tx.Transaction_Date || '').slice(0, 10);
+      var isPriorDay = !!(chDate && txDate && chDate < txDate);
+      var isSameDayLaterSettlement = false;
+      if (!isPriorDay && chDate && txDate && chDate === txDate) {
+        if (hasDueTagInNotes) {
+          isSameDayLaterSettlement = true;
+        } else if (!isInstantAttKey && !isVisitCheckinNote &&
+                   notesStr.indexOf('Initial package') === -1 &&
+                   notesStr.indexOf('Package advance') === -1) {
+          var chSec = parseTsSecStore(ch.Created_At);
+          if (txSec !== null && chSec !== null && (txSec - chSec) >= 60) {
+            isSameDayLaterSettlement = true;
+          }
+        }
+      }
+
+      if (isPriorDay || isSameDayLaterSettlement) {
+        dueRecoveredPaise += allocP;
+        if (chDate && settledDates.indexOf(chDate) === -1) settledDates.push(chDate);
+        settledCharges.push({
+          chargeId: ch.Charge_ID,
+          chargeDate: chDate,
+          chargeType: ch.Charge_Type || '',
+          description: ch.Description || ch.Charge_Type || 'Due',
+          amount: fromPaise(allocP),
+          isPriorDay: isPriorDay
+        });
+      }
+    }
+
+    if (dueRecoveredPaise === 0 && hasDueTagInNotes) {
+      dueRecoveredPaise = toPaise(tx.Amount);
+    }
+    if (dueRecoveredPaise <= 0) return empty;
+
+    settledDates.sort();
+    var dispDates = settledDates.map(fmtShortDateStore);
+    var label = dispDates.length > 0
+      ? ('Due Paid (from ' + dispDates.join(', ') + ')')
+      : 'Due Paid (Pending Due)';
+
+    return {
+      isDueRecovery: true,
+      dueRecoveryAmount: fromPaise(dueRecoveredPaise),
+      settledDueDates: settledDates,
+      settledDueLabel: label,
+      settledCharges: settledCharges
+    };
+  }
+
+  function summarizeDueRecoveriesForDate(dateStr, paymentsList, allocationsList, chargesList, ptMapObj) {
+    var targetDate = String(dateStr || '').slice(0, 10);
+    var pList = paymentsList || (_snap && _snap.payments) || [];
+    var cMap = {};
+    if (chargesList) {
+      for (var c = 0; c < chargesList.length; c++) cMap[chargesList[c].Charge_ID] = chargesList[c];
+    } else if (_byPt && _byPt.chMap) {
+      cMap = _byPt.chMap;
+    }
+    var aMap = allocationsList ? getAllocsByTxMapStore(allocationsList) : getAllocsByTxMapStore();
+    var pMap = ptMapObj || (_byPt && _byPt.ptMap) || {};
+
+    var totalPaise = 0;
+    var list = [];
+    for (var p = 0; p < pList.length; p++) {
+      var tx = pList[p];
+      if (!tx || tx.Correction_Status === 'Voided' || tx.Transaction_Date !== targetDate) continue;
+      if (pMap && !pMap[tx.Patient_ID]) continue;
+      if (tx.Related_Charge_ID && cMap[tx.Related_Charge_ID]) {
+        var rc = cMap[tx.Related_Charge_ID];
+        if (rc.Charge_Status === 'Cancelled' && toPaise(rc.Amount_Paid) === 0) continue;
+      }
+      var res = classifyDueRecoveryTx(tx, aMap, cMap);
+      if (!res.isDueRecovery) continue;
+      var pt = pMap[tx.Patient_ID] || {};
+      totalPaise += toPaise(res.dueRecoveryAmount);
+      list.push({
+        Transaction_ID: tx.Transaction_ID,
+        Patient_ID: tx.Patient_ID,
+        Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Phone_Number: pt.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date,
+        Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Payment_Mode: tx.Payment_Mode || 'Cash',
+        Amount: res.dueRecoveryAmount,
+        Total_Tx_Amount: roundMoney(tx.Amount),
+        Settled_Due_Dates: res.settledDueDates,
+        Settled_Due_Label: res.settledDueLabel,
+        Settled_Charges: res.settledCharges,
+        Notes: tx.Notes || ''
+      });
+    }
+    list.sort(function (x, y) { return (y.Transaction_Time || '') > (x.Transaction_Time || '') ? 1 : -1; });
+    return {
+      todayDueRecoveryTotal: fromPaise(totalPaise),
+      todayDueRecoveryCount: list.length,
+      todayDueRecoveryList: list
+    };
+  }
+
   function computeEarningBreakdown(payments, charges, matchDateFn) {
     var directP = 0, advP = 0, refP = 0, adjP = 0, txCount = 0;
     var modeP = {}, modeCnt = {};
@@ -1752,36 +1951,50 @@ var Store = (function () {
     periodSummary.endDate = endDate;
     periodSummary.days = Math.max(1, Math.round((new Date(endDate + 'T00:00:00Z') - new Date(startDate + 'T00:00:00Z')) / 86400000) + 1);
 
+    var allocMapOv = getAllocsByTxMapStore();
     var recentTx = _snap.payments.slice().reverse().slice(0, 100).map(function (tx) {
       var pt = _byPt.ptMap[tx.Patient_ID] || {};
+      var drOv = classifyDueRecoveryTx(tx, allocMapOv, _byPt.chMap);
       return {
         Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
         Phone_Number: pt.Phone_Number || '',
         Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
         Created_At: tx.Created_At || '',
         Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
-        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
+        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes,
+        Is_Due_Recovery: drOv.isDueRecovery, Due_Recovery_Amount: drOv.dueRecoveryAmount,
+        Settled_Due_Dates: drOv.settledDueDates, Settled_Due_Label: drOv.settledDueLabel,
+        Correction_Status: tx.Correction_Status
       };
     });
     var filteredTx = _snap.payments.slice().reverse().filter(function (tx) {
       return tx.Transaction_Date >= startDate && tx.Transaction_Date <= endDate;
     }).slice(0, 200).map(function (tx) {
       var pt = _byPt.ptMap[tx.Patient_ID] || {};
+      var drF = classifyDueRecoveryTx(tx, allocMapOv, _byPt.chMap);
       return {
         Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID, Patient_Name: pt.Patient_Name || tx.Patient_ID,
         Phone_Number: pt.Phone_Number || '',
         Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
         Created_At: tx.Created_At || '',
         Transaction_Type: tx.Transaction_Type, Amount: roundMoney(tx.Amount),
-        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes, Correction_Status: tx.Correction_Status
+        Payment_Mode: tx.Payment_Mode, Notes: tx.Notes,
+        Is_Due_Recovery: drF.isDueRecovery, Due_Recovery_Amount: drF.dueRecoveryAmount,
+        Settled_Due_Dates: drF.settledDueDates, Settled_Due_Label: drF.settledDueLabel,
+        Correction_Status: tx.Correction_Status
       };
     });
+    var todayDueRecOv = summarizeDueRecoveriesForDate(_snap.today);
     return {
       totals: {
         totalOutstandingDues: fromPaise(totalDuesP), totalAvailableAdvances: fromPaise(totalAdvP),
-        todayCollected: fromPaise(todayCollectedP), patientsWithDuesCount: duesList.length,
+        todayCollected: fromPaise(todayCollectedP),
+        todayDueRecoveryTotal: todayDueRecOv.todayDueRecoveryTotal,
+        todayDueRecoveryCount: todayDueRecOv.todayDueRecoveryCount,
+        patientsWithDuesCount: duesList.length,
         monthCollected: monthSummary.totalEarning, monthNet: monthSummary.netEarning, monthTxCount: monthSummary.txCount
       },
+      todayDueRecoveryList: todayDueRecOv.todayDueRecoveryList,
       monthSummary: monthSummary,
       periodSummary: periodSummary,
       duesList: duesList, advancesList: advancesList, recentTransactions: recentTx, filteredTransactions: filteredTx
@@ -1934,6 +2147,8 @@ var Store = (function () {
       return out;
     }
 
+    var dashDueRec = summarizeDueRecoveriesForDate(date);
+
     return {
       date: date, monthKey: monthKey, totalRegisteredPatients: _snap.patients.length, activePatients: activePatients,
       newPatientsToday: board.summary.newPatientsPresent, existingPatientsToday: board.summary.existingPatientsPresent,
@@ -1943,6 +2158,9 @@ var Store = (function () {
       absentToday: board.summary.absent, pendingAttendance: board.summary.pending, walkInsToday: board.summary.walkIns,
       todayPaymentCollection: fromPaise(Math.max(0, directP + advP - refP)), todayPresentTotalValue: fromPaise(todayPresentValP), todayDirectPayments: fromPaise(directP),
       todayAdvanceDeposits: fromPaise(advP), todayRefunds: fromPaise(refP),
+      todayDueRecoveryTotal: dashDueRec.todayDueRecoveryTotal,
+      todayDueRecoveryCount: dashDueRec.todayDueRecoveryCount,
+      todayDueRecoveryList: dashDueRec.todayDueRecoveryList,
       monthCollection: fromPaise(Math.max(0, mColP - mRefP)), monthDirectPayments: fromPaise(mDirP),
       monthAdvanceDeposits: fromPaise(mAdvP), monthRefunds: fromPaise(mRefP),
       monthNetCollection: fromPaise(mColP - mRefP), monthBilledBudget: fromPaise(mBilledP),
@@ -2068,6 +2286,7 @@ var Store = (function () {
     for (var pi = 0; pi < _snap.patients.length; pi++) {
       if (_snap.patients[pi].Patient_Status === 'Active') activePts++;
     }
+    var allocsDailyStore = getAllocsByTxMapStore();
     for (var p = 0; p < _snap.payments.length; p++) {
       var tx = _snap.payments[p];
       if (tx.Transaction_Date !== date || !isValidActivePaymentTx(tx)) continue;
@@ -2085,12 +2304,15 @@ var Store = (function () {
       } else if (tx.Transaction_Type === 'Refund') {
         refP += amtP;
       }
+      var drDay = classifyDueRecoveryTx(tx, allocsDailyStore, _byPt.chMap);
       dayTx.push({
         Transaction_ID: tx.Transaction_ID, Patient_ID: tx.Patient_ID,
         Patient_Name: ptT.Patient_Name || tx.Patient_ID, Phone_Number: ptT.Phone_Number || '',
         Transaction_Date: tx.Transaction_Date, Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
         Created_At: tx.Created_At || '', Transaction_Type: tx.Transaction_Type,
-        Payment_Mode: modeKey, Amount: roundMoney(tx.Amount), Notes: tx.Notes || ''
+        Payment_Mode: modeKey, Amount: roundMoney(tx.Amount), Notes: tx.Notes || '',
+        Is_Due_Recovery: drDay.isDueRecovery, Due_Recovery_Amount: drDay.dueRecoveryAmount,
+        Settled_Due_Dates: drDay.settledDueDates, Settled_Due_Label: drDay.settledDueLabel
       });
     }
     dayTx.sort(function (a, b) { return (a.Transaction_Time || '') < (b.Transaction_Time || '') ? -1 : 1; });
@@ -2100,6 +2322,7 @@ var Store = (function () {
       modes[PAYMENT_MODES[m]] = fromPaise(modeP[PAYMENT_MODES[m]] || 0);
       modeCounts[PAYMENT_MODES[m]] = modeCnt[PAYMENT_MODES[m]] || 0;
     }
+    var dailyDueRecStore = summarizeDueRecoveriesForDate(date);
     return {
       date: date,
       counts: {
@@ -2113,6 +2336,8 @@ var Store = (function () {
       financials: {
         totalCollected: fromPaise(directP + advP), todayPresentTotalValue: fromPaise(todayPresentValDailyP), directPaymentsCollected: fromPaise(directP), advanceDepositsCollected: fromPaise(advP),
         refundsIssued: fromPaise(refP), totalChargesGenerated: fromPaise(chgP), newDues: fromPaise(newDuesP),
+        todayDueRecoveryTotal: dailyDueRecStore.todayDueRecoveryTotal,
+        todayDueRecoveryCount: dailyDueRecStore.todayDueRecoveryCount,
         totalClinicOutstandingDues: fromPaise(totalClinicDuesP),
         avgPerVisit: board.summary.present > 0 ? roundMoney(fromPaise(directP + advP) / board.summary.present) : 0,
         paymentModesBreakdown: modes, modeCounts: modeCounts
@@ -2122,6 +2347,11 @@ var Store = (function () {
       pendingPatients: board.rows.filter(function (r) { return r.Attendance_Status === 'Pending'; }),
       attendanceLog: board.rows.slice(),
       transactions: dayTx,
+      dueRecoveries: {
+        total: dailyDueRecStore.todayDueRecoveryTotal,
+        count: dailyDueRecStore.todayDueRecoveryCount,
+        list: dailyDueRecStore.todayDueRecoveryList
+      },
       charges: dayCharges,
       duesCharges: duesCharges,
       duplicatePresentAlerts: board.duplicatePresentAlerts || []
@@ -2639,7 +2869,9 @@ var Store = (function () {
     getDailyReport: getDailyReport,
     getMonthlyReport: getMonthlyReport,
     getEndOfDaySummary: getEndOfDaySummary,
-    getPendingDuesDetails: getPendingDuesDetails
+    getPendingDuesDetails: getPendingDuesDetails,
+    classifyDueRecoveryTx: classifyDueRecoveryTx,
+    summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
   };
 })();
 
@@ -4215,6 +4447,27 @@ var PDFReport = (function () {
     ], modeRows, { rowH: 17 });
 
     var isCompact = !!(model && model.compactDaily);
+    var dueRecPdf = model && model.dueRecoveries;
+    if (isCompact && dueRecPdf && Number(dueRecPdf.total || 0) > 0 && Array.isArray(dueRecPdf.list) && dueRecPdf.list.length > 0) {
+      doc.sectionTitle('Pending Dues Settled / Recovered (' + dueRecPdf.list.length + ')', 'Extra amount included in Total Collected Today from clearing unpaid dues: ' + rsMoney(dueRecPdf.total));
+      doc.drawTable([
+        { label: '#', key: 'idx', w: 22 },
+        { label: 'Time', key: 'time', w: 48 },
+        { label: 'Patient Name (ID)', key: 'patient', w: 165, bold: true },
+        { label: 'Due Settled', key: 'dueInfo', w: 120 },
+        { label: 'Mode', key: 'mode', w: 56 },
+        { label: 'Amount', key: 'amount', w: CW - 411, align: 'right', bold: true, colorFn: function () { return [0.086, 0.525, 0.357]; } }
+      ], dueRecPdf.list.map(function (dr, idx) {
+        return {
+          idx: String(idx + 1),
+          time: String(dr.Transaction_Time || '-').slice(0, 8),
+          patient: (dr.Patient_Name || dr.Patient_ID || '') + ' (' + (dr.Patient_ID || '') + ')',
+          dueInfo: dr.Settled_Due_Label || 'Due Paid',
+          mode: dr.Payment_Mode || 'Cash',
+          amount: rsMoney(dr.Amount || 0)
+        };
+      }), { rowH: 16 });
+    }
     // Key Summary Points & Top Dues Preview on Page 1 (skip for compactDaily so Page 1 stays clean and short)
     var highlights = model.highlights || [];
     if (!isCompact && highlights.length > 0) {
@@ -4346,14 +4599,17 @@ var PDFReport = (function () {
     ], txs.map(function (t, idx) {
       var tm = t.Transaction_Time || (String(t.Created_At || '').split(' ')[1] || '');
       var dtTm = ddmmyyyy(t.Transaction_Date || model.defaultDate || '') + (tm ? ' ' + tm.slice(0, 8) : '');
+      var typeLbl = t.Transaction_Type === 'Advance Deposit' ? 'Advance' : (t.Transaction_Type || 'Payment');
+      if (t.Is_Due_Recovery) typeLbl = 'Due Paid';
+      var noteTxt = (t.Transaction_ID ? t.Transaction_ID + ' ' : '') + (t.Settled_Due_Label && String(t.Notes || '').indexOf('[Due Paid:') === -1 ? '[' + t.Settled_Due_Label + '] ' : '') + (t.Notes || '');
       return {
         idx: String(idx + 1),
         dtTime: dtTm,
         patient: (t.Patient_Name || t.Patient_ID || '') + ' (' + (t.Patient_ID || '') + ')',
-        type: t.Transaction_Type === 'Advance Deposit' ? 'Advance' : (t.Transaction_Type || 'Payment'),
+        type: typeLbl,
         mode: t.Payment_Mode || 'Cash',
         amount: rsMoney(t.Amount || 0),
-        notes: (t.Transaction_ID ? t.Transaction_ID + ' ' : '') + (t.Notes || '')
+        notes: noteTxt
       };
     }), { rowH: 17, emptyText: 'No financial transactions recorded in this period.' });
 

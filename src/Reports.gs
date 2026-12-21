@@ -201,6 +201,9 @@ var ReportsService = (function () {
       return m;
     }
 
+    var allocationsDash = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+    var todayDueRecovery = PaymentsService.summarizeDueRecoveriesForDate(date, payments, allocationsDash, charges, ptDashMap);
+
     return {
       date: date,
       monthKey: monthKey,
@@ -220,6 +223,9 @@ var ReportsService = (function () {
       todayDirectPayments: Validation.fromPaise(directCollectedPaise),
       todayAdvanceDeposits: Validation.fromPaise(advanceCollectedPaise),
       todayRefunds: Validation.fromPaise(refundsPaise),
+      todayDueRecoveryTotal: todayDueRecovery.todayDueRecoveryTotal,
+      todayDueRecoveryCount: todayDueRecovery.todayDueRecoveryCount,
+      todayDueRecoveryList: todayDueRecovery.todayDueRecoveryList,
       monthCollection: Validation.fromPaise(Math.max(0, monthCollectedPaise - monthRefundsPaise)),
       monthDirectPayments: Validation.fromPaise(monthDirectPaise),
       monthAdvanceDeposits: Validation.fromPaise(monthAdvancePaise),
@@ -352,6 +358,19 @@ var ReportsService = (function () {
 
     var tomorrowStr = Validation.addDaysIST(date, 1);
     var appointments = Database.readSheetObjects(CONFIG.SHEETS.APPOINTMENTS);
+    var allocationsDaily = Database.readSheetObjects(CONFIG.SHEETS.ALLOCATIONS);
+    var chMapDaily = {};
+    for (var cdI = 0; cdI < charges.length; cdI++) {
+      chMapDaily[charges[cdI].Charge_ID] = charges[cdI];
+    }
+    var allocsByTxDaily = {};
+    for (var adI = 0; adI < allocationsDaily.length; adI++) {
+      var adRow = allocationsDaily[adI];
+      if (!adRow || !adRow.Transaction_ID || Validation.toPaise(adRow.Amount) <= 0) continue;
+      if (!allocsByTxDaily[adRow.Transaction_ID]) allocsByTxDaily[adRow.Transaction_ID] = [];
+      allocsByTxDaily[adRow.Transaction_ID].push(adRow);
+    }
+    var dailyDueRecovery = PaymentsService.summarizeDueRecoveriesForDate(date, payments, allocationsDaily, charges, patientsMap);
     var tomorrowFollowupsCount = 0;
     for (var ap = 0; ap < appointments.length; ap++) {
       if (appointments[ap].Appointment_Date === tomorrowStr && appointments[ap].Appointment_Status === 'Scheduled') {
@@ -386,6 +405,7 @@ var ReportsService = (function () {
         refundsPaise += amtP;
       }
       var txTime = String(tx.Created_At || '').split(' ')[1] || '';
+      var drTx = PaymentsService.classifyDueRecoveryTx(tx, allocsByTxDaily, chMapDaily);
       dayTransactions.push({
         Transaction_ID: tx.Transaction_ID,
         Patient_ID: tx.Patient_ID,
@@ -397,7 +417,11 @@ var ReportsService = (function () {
         Transaction_Type: tx.Transaction_Type,
         Amount: Validation.roundMoney(tx.Amount),
         Payment_Mode: tx.Payment_Mode,
-        Notes: tx.Notes || ''
+        Notes: tx.Notes || '',
+        Is_Due_Recovery: drTx.isDueRecovery,
+        Due_Recovery_Amount: drTx.dueRecoveryAmount,
+        Settled_Due_Dates: drTx.settledDueDates,
+        Settled_Due_Label: drTx.settledDueLabel
       });
     }
 
@@ -433,6 +457,8 @@ var ReportsService = (function () {
         directPaymentsCollected: Validation.fromPaise(directCollectedPaise),
         advanceDepositsCollected: Validation.fromPaise(advanceDepositsPaise),
         refundsIssued: Validation.fromPaise(refundsPaise),
+        todayDueRecoveryTotal: dailyDueRecovery.todayDueRecoveryTotal,
+        todayDueRecoveryCount: dailyDueRecovery.todayDueRecoveryCount,
         totalChargesGenerated: Validation.fromPaise(chargesGeneratedPaise),
         newDues: Validation.fromPaise(newDuesPaise),
         totalClinicOutstandingDues: Validation.fromPaise(totalClinicDuesPaise),
@@ -444,6 +470,11 @@ var ReportsService = (function () {
       pendingPatients: pendingPatients,
       duplicatePresentAlerts: board.duplicatePresentAlerts || [],
       transactions: dayTransactions,
+      dueRecoveries: {
+        total: dailyDueRecovery.todayDueRecoveryTotal,
+        count: dailyDueRecovery.todayDueRecoveryCount,
+        list: dailyDueRecovery.todayDueRecoveryList
+      },
       charges: dayCharges,
       duesCharges: duesDetailsList
     };

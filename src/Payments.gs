@@ -333,16 +333,17 @@ var PaymentsService = (function () {
     var remainingToAllocatePaise = amountPaise;
 
     if (txType === 'Payment' || txType === 'Adjustment') {
+      var allChargesCache = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
+      var chargeLookup = {};
+      for (var clIdx = 0; clIdx < allChargesCache.length; clIdx++) {
+        chargeLookup[allChargesCache[clIdx].Charge_ID] = allChargesCache[clIdx];
+      }
+
       // 1. Allocate to specific charge first if provided
       if (relatedChargeId) {
-        var allCharges = Database.readSheetObjects(CONFIG.SHEETS.CHARGES);
-        var specCharge = null;
-        for (var i = 0; i < allCharges.length; i++) {
-          if (allCharges[i].Charge_ID === relatedChargeId && allCharges[i].Patient_ID === patientId) {
-            specCharge = allCharges[i];
-            break;
-          }
-        }
+        var specCharge = chargeLookup[relatedChargeId] && chargeLookup[relatedChargeId].Patient_ID === patientId
+          ? chargeLookup[relatedChargeId]
+          : null;
         if (!specCharge) throw new Error('Selected charge "' + relatedChargeId + '" was not found for this patient.');
         if (specCharge.Charge_Status === 'Cancelled') throw new Error('Cannot allocate payment to a cancelled charge.');
 
@@ -361,7 +362,13 @@ var PaymentsService = (function () {
             Notes: notes || (txType + ' allocation')
           });
           ChargesService.recalculateChargeFromAllocations(relatedChargeId);
-          allocatedList.push({ chargeId: relatedChargeId, amount: Validation.fromPaise(allocPaise) });
+          allocatedList.push({
+            chargeId: relatedChargeId,
+            chargeDate: specCharge.Charge_Date || '',
+            chargeType: specCharge.Charge_Type || '',
+            description: specCharge.Description || '',
+            amount: Validation.fromPaise(allocPaise)
+          });
           remainingToAllocatePaise -= allocPaise;
         }
       }
@@ -387,9 +394,29 @@ var PaymentsService = (function () {
               Notes: notes || 'FIFO due settlement'
             });
             ChargesService.recalculateChargeFromAllocations(uc.Charge_ID);
-            allocatedList.push({ chargeId: uc.Charge_ID, amount: Validation.fromPaise(applyP) });
+            allocatedList.push({
+              chargeId: uc.Charge_ID,
+              chargeDate: uc.Charge_Date || '',
+              chargeType: uc.Charge_Type || '',
+              description: uc.Description || '',
+              amount: Validation.fromPaise(applyP)
+            });
             remainingToAllocatePaise -= applyP;
           }
+        }
+      }
+
+      // Tag direct payments that settle pending dues (prior-date dues or post-visit Collect Due / Package due)
+      var dueDatesTagList = [];
+      var hasDueSettlementAlloc = false;
+      var isInstantAttendancePay = (!!payload.fromAttendanceCheckin || String(idempotencyKey || '').indexOf('ATT_') === 0 || String(notes || '').indexOf('Paid on visit ') === 0) &&
+        allocatedList.every(function (a) { return a.chargeDate === txDate; });
+      if (txType === 'Payment' && allocatedList.length > 0 && !isInstantAttendancePay) {
+        for (var adI = 0; adI < allocatedList.length; adI++) {
+          var alItem = allocatedList[adI];
+          hasDueSettlementAlloc = true;
+          var fmtD = alItem.chargeDate ? alItem.chargeDate.split('-').reverse().join('/') : txDate.split('-').reverse().join('/');
+          if (dueDatesTagList.indexOf(fmtD) === -1) dueDatesTagList.push(fmtD);
         }
       }
 
@@ -399,15 +426,23 @@ var PaymentsService = (function () {
           // Adjust original Payment amount to the allocated portion, and log excess as Advance Deposit
           var allocatedTotal = Validation.fromPaise(amountPaise - remainingToAllocatePaise);
           var excessAmount = Validation.fromPaise(remainingToAllocatePaise);
+          var duePrefix = (hasDueSettlementAlloc && dueDatesTagList.length > 0 && String(notes || '').indexOf('[Due Paid:') === -1)
+            ? '[Due Paid: ' + dueDatesTagList.join(', ') + '] '
+            : '';
           if (Validation.toPaise(allocatedTotal) > 0) {
+            var updatedPartialNotes = Validation.cleanText(duePrefix + (notes ? notes + ' | ' : '') + '₹' + excessAmount + ' excess moved to Advance Deposit', 250);
+            txRecord.Amount = allocatedTotal;
+            txRecord.Notes = updatedPartialNotes;
             Database.updateRowById(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', txId, {
               Amount: allocatedTotal,
-              Notes: Validation.cleanText((notes ? notes + ' | ' : '') + '₹' + excessAmount + ' excess moved to Advance Deposit', 250)
+              Notes: updatedPartialNotes
             });
           } else {
+            txRecord.Transaction_Type = 'Advance Deposit';
+            txRecord.Notes = Validation.cleanText((notes ? notes + ' | ' : '') + 'Recorded as Advance Deposit', 250);
             Database.updateRowById(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', txId, {
               Transaction_Type: 'Advance Deposit',
-              Notes: Validation.cleanText((notes ? notes + ' | ' : '') + 'Recorded as Advance Deposit', 250)
+              Notes: txRecord.Notes
             });
             excessAmount = 0; // already converted the row itself
           }
@@ -434,6 +469,11 @@ var PaymentsService = (function () {
             'Use "Advance Deposit" for advance payments or enable excess-to-advance.'
           );
         }
+      } else if (hasDueSettlementAlloc && dueDatesTagList.length > 0 && String(notes || '').indexOf('[Due Paid:') === -1) {
+        var dueTagStr = '[Due Paid: ' + dueDatesTagList.join(', ') + ']';
+        var taggedNotes = Validation.cleanText(dueTagStr + (notes ? ' ' + notes : ''), 250);
+        txRecord.Notes = taggedNotes;
+        Database.updateRowById(CONFIG.SHEETS.PAYMENTS, 'Transaction_ID', txId, { Notes: taggedNotes });
       }
 
       // Update package Amount_Paid if allocated to a Package charge
@@ -586,11 +626,24 @@ var PaymentsService = (function () {
 
     // Recent transactions (newest first)
     var txQuery = filters && filters.date ? String(filters.date) : '';
+    var chMapAll = {};
+    for (var cm = 0; cm < charges.length; cm++) {
+      chMapAll[charges[cm].Charge_ID] = charges[cm];
+    }
+    var allocsByTx = {};
+    for (var alIdx = 0; alIdx < allocations.length; alIdx++) {
+      var alRow = allocations[alIdx];
+      if (!alRow || !alRow.Transaction_ID || Validation.toPaise(alRow.Amount) <= 0) continue;
+      if (!allocsByTx[alRow.Transaction_ID]) allocsByTx[alRow.Transaction_ID] = [];
+      allocsByTx[alRow.Transaction_ID].push(alRow);
+    }
+
     var recentTransactions = payments.slice().reverse().filter(function (tx) {
       if (txQuery && tx.Transaction_Date !== txQuery) return false;
       return true;
     }).slice(0, 100).map(function (tx) {
       var pt = patientMap[tx.Patient_ID] || {};
+      var dr = classifyDueRecoveryTx(tx, allocsByTx, chMapAll);
       return {
         Transaction_ID: tx.Transaction_ID,
         Patient_ID: tx.Patient_ID,
@@ -602,16 +655,16 @@ var PaymentsService = (function () {
         Payment_Mode: tx.Payment_Mode,
         Related_Charge_ID: tx.Related_Charge_ID,
         Notes: tx.Notes,
+        Is_Due_Recovery: dr.isDueRecovery,
+        Due_Recovery_Amount: dr.dueRecoveryAmount,
+        Settled_Due_Dates: dr.settledDueDates,
+        Settled_Due_Label: dr.settledDueLabel,
         Recorded_By: tx.Recorded_By,
         Created_At: tx.Created_At
       };
     });
 
     var today = Validation.todayIST();
-    var chMapAll = {};
-    for (var cm = 0; cm < charges.length; cm++) {
-      chMapAll[charges[cm].Charge_ID] = charges[cm];
-    }
     function isCountableTx_(tx) {
       if (!tx || tx.Correction_Status === 'Voided') return false;
       if (!patientMap[tx.Patient_ID]) return false;
@@ -704,6 +757,7 @@ var PaymentsService = (function () {
       return tx.Transaction_Date >= startDate && tx.Transaction_Date <= endDate;
     }).slice(0, 200).map(function (tx) {
       var pt = patientMap[tx.Patient_ID] || {};
+      var drF = classifyDueRecoveryTx(tx, allocsByTx, chMapAll);
       return {
         Transaction_ID: tx.Transaction_ID,
         Patient_ID: tx.Patient_ID,
@@ -715,22 +769,31 @@ var PaymentsService = (function () {
         Payment_Mode: tx.Payment_Mode,
         Related_Charge_ID: tx.Related_Charge_ID,
         Notes: tx.Notes,
+        Is_Due_Recovery: drF.isDueRecovery,
+        Due_Recovery_Amount: drF.dueRecoveryAmount,
+        Settled_Due_Dates: drF.settledDueDates,
+        Settled_Due_Label: drF.settledDueLabel,
         Correction_Status: tx.Correction_Status,
         Recorded_By: tx.Recorded_By,
         Created_At: tx.Created_At
       };
     });
 
+    var todayDueRec = summarizeDueRecoveriesForDate(today, payments, allocations, charges, patientMap);
+
     return {
       totals: {
         totalOutstandingDues: Validation.fromPaise(totalClinicDuesPaise),
         totalAvailableAdvances: Validation.fromPaise(totalClinicAdvancePaise),
         todayCollected: Validation.fromPaise(Math.max(0, todayCollectedPaise - todayRefundsPaise)),
+        todayDueRecoveryTotal: todayDueRec.todayDueRecoveryTotal,
+        todayDueRecoveryCount: todayDueRec.todayDueRecoveryCount,
         patientsWithDuesCount: duesList.length,
         monthCollected: monthSummary.totalEarning,
         monthNet: monthSummary.netEarning,
         monthTxCount: monthSummary.txCount
       },
+      todayDueRecoveryList: todayDueRec.todayDueRecoveryList,
       monthSummary: monthSummary,
       periodSummary: periodSummary,
       duesList: duesList,
@@ -810,6 +873,169 @@ var PaymentsService = (function () {
     });
   }
 
+  function parseTimestampSec_(ts) {
+    var m = String(ts || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    return Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) / 1000);
+  }
+
+  function formatDisplayDateShort_(isoDate) {
+    var s = String(isoDate || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4);
+    }
+    return s;
+  }
+
+  /**
+   * Classifies whether a direct Payment transaction settled an existing Pending Due
+   * (either from an earlier date or a later settlement on the same date).
+   */
+  function classifyDueRecoveryTx(tx, allocsByTx, chMap) {
+    var empty = {
+      isDueRecovery: false,
+      dueRecoveryAmount: 0,
+      settledDueDates: [],
+      settledDueLabel: '',
+      settledCharges: []
+    };
+    if (!tx || tx.Correction_Status === 'Voided' || tx.Transaction_Type !== 'Payment') {
+      return empty;
+    }
+
+    var txAllocs = (allocsByTx && allocsByTx[tx.Transaction_ID]) || [];
+    var directAllocs = txAllocs.filter(function (a) {
+      return a && a.Charge_ID && Validation.toPaise(a.Amount) > 0 && (!a.Source_Type || a.Source_Type === 'Direct Payment');
+    });
+    if (directAllocs.length === 0 && tx.Related_Charge_ID && chMap && chMap[tx.Related_Charge_ID]) {
+      directAllocs = [{ Charge_ID: tx.Related_Charge_ID, Amount: tx.Amount, Source_Type: 'Direct Payment' }];
+    }
+
+    var notesStr = String(tx.Notes || '');
+    var hasDueTagInNotes = notesStr.indexOf('[Due Paid:') !== -1 || notesStr.indexOf('[Due Recovery') !== -1;
+    var isVisitCheckinNote = notesStr.indexOf('Paid on visit') === 0 || notesStr.indexOf('Paid with attendance') === 0;
+    var isInstantAttKey = String(tx.Idempotency_Key || '').indexOf('ATT_') === 0;
+    var txSec = parseTimestampSec_(tx.Created_At);
+
+    var dueRecoveredPaise = 0;
+    var settledDates = [];
+    var settledCharges = [];
+
+    for (var i = 0; i < directAllocs.length; i++) {
+      var al = directAllocs[i];
+      var ch = chMap ? chMap[al.Charge_ID] : null;
+      if (!ch || ch.Charge_Status === 'Cancelled') continue;
+      var allocP = Validation.toPaise(al.Amount);
+      if (allocP <= 0) continue;
+
+      var chDate = String(ch.Charge_Date || '').slice(0, 10);
+      var txDate = String(tx.Transaction_Date || '').slice(0, 10);
+      var isPriorDay = !!(chDate && txDate && chDate < txDate);
+      var isSameDayLaterSettlement = false;
+      if (!isPriorDay && chDate && txDate && chDate === txDate) {
+        if (hasDueTagInNotes) {
+          isSameDayLaterSettlement = true;
+        } else if (!isInstantAttKey && !isVisitCheckinNote &&
+                   notesStr.indexOf('Initial package') === -1 &&
+                   notesStr.indexOf('Package advance') === -1) {
+          var chSec = parseTimestampSec_(ch.Created_At);
+          if (txSec !== null && chSec !== null && (txSec - chSec) >= 60) {
+            isSameDayLaterSettlement = true;
+          }
+        }
+      }
+
+      if (isPriorDay || isSameDayLaterSettlement) {
+        dueRecoveredPaise += allocP;
+        if (chDate && settledDates.indexOf(chDate) === -1) settledDates.push(chDate);
+        settledCharges.push({
+          chargeId: ch.Charge_ID,
+          chargeDate: chDate,
+          chargeType: ch.Charge_Type || '',
+          description: ch.Description || ch.Charge_Type || 'Due',
+          amount: Validation.fromPaise(allocP),
+          isPriorDay: isPriorDay
+        });
+      }
+    }
+
+    // Fallback when Notes carry explicit [Due Paid: ...] even if charge was deleted/unlinked
+    if (dueRecoveredPaise === 0 && hasDueTagInNotes) {
+      dueRecoveredPaise = Validation.toPaise(tx.Amount);
+    }
+    if (dueRecoveredPaise <= 0) return empty;
+
+    settledDates.sort();
+    var dispDates = settledDates.map(formatDisplayDateShort_);
+    var label = dispDates.length > 0
+      ? ('Due Paid (from ' + dispDates.join(', ') + ')')
+      : 'Due Paid (Pending Due)';
+
+    return {
+      isDueRecovery: true,
+      dueRecoveryAmount: Validation.fromPaise(dueRecoveredPaise),
+      settledDueDates: settledDates,
+      settledDueLabel: label,
+      settledCharges: settledCharges
+    };
+  }
+
+  /**
+   * Summarizes all Due Recovery payments collected on a specific date with patient names & due dates.
+   */
+  function summarizeDueRecoveriesForDate(dateStr, payments, allocations, charges, patientMap) {
+    var targetDate = String(dateStr || '').slice(0, 10);
+    var chMap = {};
+    for (var c = 0; c < (charges || []).length; c++) {
+      chMap[charges[c].Charge_ID] = charges[c];
+    }
+    var allocsByTx = {};
+    for (var a = 0; a < (allocations || []).length; a++) {
+      var al = allocations[a];
+      if (!al || !al.Transaction_ID || Validation.toPaise(al.Amount) <= 0) continue;
+      if (!allocsByTx[al.Transaction_ID]) allocsByTx[al.Transaction_ID] = [];
+      allocsByTx[al.Transaction_ID].push(al);
+    }
+
+    var totalPaise = 0;
+    var list = [];
+    for (var p = 0; p < (payments || []).length; p++) {
+      var tx = payments[p];
+      if (!tx || tx.Correction_Status === 'Voided' || tx.Transaction_Date !== targetDate) continue;
+      if (patientMap && !patientMap[tx.Patient_ID]) continue;
+      if (tx.Related_Charge_ID && chMap[tx.Related_Charge_ID]) {
+        var rc = chMap[tx.Related_Charge_ID];
+        if (rc.Charge_Status === 'Cancelled' && Validation.toPaise(rc.Amount_Paid) === 0) continue;
+      }
+      var res = classifyDueRecoveryTx(tx, allocsByTx, chMap);
+      if (!res.isDueRecovery) continue;
+      var pt = (patientMap && patientMap[tx.Patient_ID]) || {};
+      var recP = Validation.toPaise(res.dueRecoveryAmount);
+      totalPaise += recP;
+      list.push({
+        Transaction_ID: tx.Transaction_ID,
+        Patient_ID: tx.Patient_ID,
+        Patient_Name: pt.Patient_Name || tx.Patient_ID,
+        Phone_Number: pt.Phone_Number || '',
+        Transaction_Date: tx.Transaction_Date,
+        Transaction_Time: String(tx.Created_At || '').split(' ')[1] || '',
+        Payment_Mode: tx.Payment_Mode || 'Cash',
+        Amount: res.dueRecoveryAmount,
+        Total_Tx_Amount: Validation.roundMoney(tx.Amount),
+        Settled_Due_Dates: res.settledDueDates,
+        Settled_Due_Label: res.settledDueLabel,
+        Settled_Charges: res.settledCharges,
+        Notes: tx.Notes || ''
+      });
+    }
+    list.sort(function (x, y) { return (y.Transaction_Time || '') > (x.Transaction_Time || '') ? 1 : -1; });
+    return {
+      todayDueRecoveryTotal: Validation.fromPaise(totalPaise),
+      todayDueRecoveryCount: list.length,
+      todayDueRecoveryList: list
+    };
+  }
+
   return {
     computePatientFinancialSummary: computePatientFinancialSummary,
     getMonthlyBillingStatus: getMonthlyBillingStatus,
@@ -819,6 +1045,8 @@ var PaymentsService = (function () {
     recordPayment: recordPayment,
     voidPaymentTransaction: voidPaymentTransaction,
     createMonthlyChargeAction: createMonthlyChargeAction,
-    getPaymentsAndDuesOverview: getPaymentsAndDuesOverview
+    getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
+    classifyDueRecoveryTx: classifyDueRecoveryTx,
+    summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
   };
 })();

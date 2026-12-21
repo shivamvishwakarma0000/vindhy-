@@ -583,6 +583,28 @@ var PatientsService = (function () {
 
     var packages = PackagesService.getPatientPackages(patientId);
 
+    var chMapProf = {};
+    for (var cpI = 0; cpI < charges.length; cpI++) {
+      chMapProf[charges[cpI].Charge_ID] = charges[cpI];
+    }
+    var allocsByTxProf = {};
+    for (var apI = 0; apI < allocations.length; apI++) {
+      var apRow = allocations[apI];
+      if (!apRow || !apRow.Transaction_ID || Validation.toPaise(apRow.Amount) <= 0) continue;
+      if (!allocsByTxProf[apRow.Transaction_ID]) allocsByTxProf[apRow.Transaction_ID] = [];
+      allocsByTxProf[apRow.Transaction_ID].push(apRow);
+    }
+    payments = payments.map(function (tx) {
+      var drP = PaymentsService.classifyDueRecoveryTx(tx, allocsByTxProf, chMapProf);
+      var outTx = {};
+      for (var k in tx) if (tx.hasOwnProperty(k)) outTx[k] = tx[k];
+      outTx.Is_Due_Recovery = drP.isDueRecovery;
+      outTx.Due_Recovery_Amount = drP.dueRecoveryAmount;
+      outTx.Settled_Due_Dates = drP.settledDueDates;
+      outTx.Settled_Due_Label = drP.settledDueLabel;
+      return outTx;
+    });
+
     var financialSummary = PaymentsService.computePatientFinancialSummary(patientId, {
       charges: charges,
       payments: payments,

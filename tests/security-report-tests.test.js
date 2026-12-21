@@ -2900,3 +2900,179 @@ test('63) Existing sheets with legacy 10 PM or disabled backup auto-migrate to 1
   env.apiConfigureScheduledBackup(false, 1);
   assert.equal(env.BackupService.ensureNightlyEssentialBackupTrigger(), false);
 });
+
+test('64) Settling a pending due attributes extra collected amount and patient name across Server, Optimistic Store, Dashboard, Ledger, Daily Report, and PDF', async () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+  const today = env.Validation.todayIST();
+  const dueDate = env.Validation.addDaysIST(today, -2);
+  const dueDate2 = env.Validation.addDaysIST(today, -3);
+  const fmtDisp = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+  const dueDisp = fmtDisp(dueDate);
+  const dueRe = new RegExp(dueDisp.replace(/\//g, '\\/'));
+  const monthKey = today.slice(0, 7);
+
+  // Patient 1 came today and paid same-day session fee (₹200) -> NOT a due recovery
+  const pToday = env.apiRegisterPatient({ patientName: 'Same Day Payer', phoneNumber: '9000000101', age: 30, primaryReason: 'Neck pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pToday, visitDate: today, status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'T64_SAMEDAY' });
+
+  // Patient 2 came 2 days ago with unpaid due (₹250), and pays that due today via Collect Due / Record Payment
+  const pDue = env.apiRegisterPatient({ patientName: 'Payal Due Payer', phoneNumber: '9000000102', age: 36, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 250 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pDue, visitDate: dueDate, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Will pay later' });
+
+  const payRes = env.apiRecordPayment({
+    patientId: pDue,
+    transactionType: 'Payment',
+    paymentMode: 'UPI',
+    amount: 250,
+    transactionDate: today,
+    notes: '',
+    excessAsAdvance: true,
+    idempotencyKey: 'T64_SETTLE_DUE'
+  });
+  assert.equal(payRes.ok, true);
+  assert.ok(payRes.data.transaction.Notes.indexOf('[Due Paid: ' + dueDisp + ']') !== -1);
+
+  // 1) Server Dashboard, Payments Overview, Patient Profile, Daily Report
+  const dashSrv = env.apiGetDashboard(today).data;
+  assert.equal(dashSrv.todayPaymentCollection, 450);
+  assert.equal(dashSrv.todayDueRecoveryTotal, 250);
+  assert.equal(dashSrv.todayDueRecoveryCount, 1);
+  assert.equal(dashSrv.todayDueRecoveryList[0].Patient_Name, 'Payal Due Payer');
+  assert.match(dashSrv.todayDueRecoveryList[0].Settled_Due_Label, dueRe);
+
+  const ovSrv = env.apiGetPaymentsOverview({ month: monthKey, days: 10, endDate: today }).data;
+  assert.equal(ovSrv.totals.todayCollected, 450);
+  assert.equal(ovSrv.totals.todayDueRecoveryTotal, 250);
+  const dueLedgerTx = ovSrv.filteredTransactions.find((t) => t.Patient_ID === pDue && t.Transaction_Date === today);
+  const sameDayTx = ovSrv.filteredTransactions.find((t) => t.Patient_ID === pToday && t.Transaction_Date === today);
+  assert.equal(dueLedgerTx.Is_Due_Recovery, true);
+  assert.match(dueLedgerTx.Settled_Due_Label, dueRe);
+  assert.equal(sameDayTx.Is_Due_Recovery, false);
+
+  const profSrv = env.apiGetPatientProfile(pDue).data;
+  assert.equal(profSrv.payments[0].Is_Due_Recovery, true);
+
+  const repSrv = env.apiGetDailyReport(today).data;
+  assert.equal(repSrv.financials.totalCollected, 450);
+  assert.equal(repSrv.financials.todayDueRecoveryTotal, 250);
+  assert.equal(repSrv.dueRecoveries.list.length, 1);
+
+  // 2) Client Store & UI rendering + Optimistic due settlement
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+  const snapBefore = env.apiGetClinicSnapshot(true).data;
+
+  // Add a 3rd patient with an unpaid due 3 days ago to test optimistic Store.applyOptimisticPayment
+  const pOpt = env.apiRegisterPatient({ patientName: 'Optimistic Due Patient', phoneNumber: '9000000103', age: 41, primaryReason: 'Knee', feeType: 'Per-session', agreedFee: 300 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pOpt, visitDate: dueDate2, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  const snapWithDue = env.apiGetClinicSnapshot(true).data;
+
+  const elems = {};
+  const mkEl = (id) => {
+    if (!elems[id]) {
+      elems[id] = {
+        id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
+        classList: {
+          _s: new Set(),
+          add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
+          toggle(c, f) { if (f === undefined ? !this._s.has(c) : f) this._s.add(c); else this._s.delete(c); },
+          contains(c) { return this._s.has(c); }
+        },
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
+      };
+    }
+    return elems[id];
+  };
+  const storageMap = {
+    vindhy_clinic_token: 'tok-64',
+    vindhy_clinic_bootstrap_v1: JSON.stringify({
+      user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: snapBefore.settings, enums: {},
+      today: today, currentMonth: monthKey, configured: true, dbStatus: { valid: true }, snapshot: snapBefore
+    })
+  };
+  const ctx = {
+    window: null, history: { pushState(){}, replaceState(){} },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
+    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+
+  // Check UI renders Dashboard due recovery breakdown
+  ctx.Store.setSnapshot(snapBefore);
+  ctx.App.loadDashboard();
+  assert.match(elems.mainContent.innerHTML, /Extra Collected from Pending Dues/);
+  assert.match(elems.mainContent.innerHTML, /Payal Due Payer/);
+  assert.match(elems.mainContent.innerHTML, dueRe);
+
+  // Check PDF includes Pending Dues Settled section cleanly
+  const dailyModelStore = ctx.Store.getDailyReport(today);
+  const pdfOut = ctx.PDFReport.buildClinicReportPdf({
+    clinicName: 'VINDHY PHYSIOTHERAPY AND REHAB CENTER',
+    clinicTagline: 'MOVE BETTER • FEEL BETTER • LIVE BETTER',
+    title: 'DAILY CLINIC REPORT',
+    periodLabel: dueDisp,
+    defaultDate: today,
+    compactDaily: true,
+    totalCollected: dailyModelStore.financials.totalCollected,
+    totalModeTx: dailyModelStore.transactions.length,
+    modes: [{ mode: 'Cash', txCount: 1, amount: 200 }, { mode: 'UPI', txCount: 1, amount: 250 }],
+    kpis: [],
+    duesRows: dailyModelStore.duesCharges || [],
+    dueRecoveries: dailyModelStore.dueRecoveries,
+    visits: dailyModelStore.presentPatients || [],
+    transactions: dailyModelStore.transactions || []
+  });
+  const pdfStr = Buffer.from(pdfOut.bytes).toString('latin1');
+  assert.match(pdfStr, /Pending Dues Settled/);
+  assert.match(pdfStr, /Payal Due Payer/);
+
+  // Check Optimistic Store updates todayDueRecoveryList immediately
+  ctx.Store.setSnapshot(snapWithDue);
+  ctx.Store.applyOptimisticPayment({ patientId: pOpt, transactionType: 'Payment', paymentMode: 'Cash', amount: 300, transactionDate: today, notes: '' });
+  const dashAfterOpt = ctx.Store.getDashboardSummary(today);
+  assert.equal(dashAfterOpt.todayPaymentCollection, 750);
+  assert.equal(dashAfterOpt.todayDueRecoveryTotal, 550);
+  assert.ok(dashAfterOpt.todayDueRecoveryList.some((x) => x.Patient_Name === 'Optimistic Due Patient' && new RegExp(fmtDisp(dueDate2).replace(/\//g, '\\/')).test(x.Settled_Due_Label)));
+});
+
+test('65) apiSyncIfChanged skips heavy snapshot payload on forceFresh when live Sheet hash & syncVer match, and sends updated snapshot when Sheet changes', () => {
+  const env = createGasTestEnv({ today: '2026-12-13' });
+  env.apiRegisterPatient({ patientName: 'Sync Speed Test', phoneNumber: '9000000200', age: 31, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 });
+
+  const first = env.apiSyncIfChanged('', true).data;
+  assert.equal(first.changed, true);
+  assert.ok(first.snapshot);
+  assert.ok(first.syncVer);
+
+  // Fast quiet check matching version -> changed: false immediately
+  const fastQuiet = env.apiSyncIfChanged(first.syncVer, false).data;
+  assert.equal(fastQuiet.changed, false);
+
+  // Manual forceFresh check when Sheet hasn't changed -> checks live Sheet hash, returns changed: false + verifiedLive: true without resending full snapshot
+  const forceSame = env.apiSyncIfChanged(first.syncVer, true).data;
+  assert.equal(forceSame.changed, false);
+  assert.equal(forceSame.verifiedLive, true);
+  assert.equal(forceSame.snapshot, undefined);
+
+  // Now simulate a direct external edit to Google Sheet (without going through apiRpc cache bump)
+  const ptSheet = env.__getSpreadsheet().getSheetByName('Patients');
+  const headers = ptSheet.getRange(1, 1, 1, ptSheet.getLastColumn()).getValues()[0];
+  const nameCol = headers.indexOf('Patient_Name') + 1;
+  ptSheet.getRange(2, nameCol, 1, 1).setValues([['Sync Speed Edited']]);
+  const forceEdited = env.apiSyncIfChanged(first.syncVer, true).data;
+  assert.equal(forceEdited.changed, true);
+  assert.ok(forceEdited.snapshot);
+  assert.equal(forceEdited.snapshot.patients[0].Patient_Name, 'Sync Speed Edited');
+});

@@ -19,7 +19,7 @@ var Database = (function () {
     }
   }
 
-  function invalidateSheetCache(sheetName) {
+  function invalidateSheetCache(sheetName, skipVersionBump) {
     if (sheetName) {
       delete _sheetCache[sheetName];
       delete _headerCache[sheetName];
@@ -28,7 +28,7 @@ var Database = (function () {
       _headerCache = {};
       _sheetHandleMap = null;
     }
-    markSheetMutated_();
+    if (!skipVersionBump) markSheetMutated_();
   }
 
   function getSpreadsheetId() {

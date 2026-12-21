@@ -193,6 +193,9 @@ function getCachedClinicSnapshotOnly_(role) {
 
 function buildClinicSnapshot_(forceFresh) {
   if (!Database.isConfigured()) return null;
+  if (forceFresh && Database.invalidateSheetCache) {
+    Database.invalidateSheetCache(null, true);
+  }
   var ctx = Security.getUserContext();
   var ver = getSnapCacheVer_();
   var cacheKey = 'CLINIC_SNAP_' + ver + '_' + ctx.role;
@@ -283,19 +286,19 @@ function buildClinicSnapshot_(forceFresh) {
   try {
     var newHash = hashSnapshotCore_(snap);
     var hashKey = 'CLINIC_SNAP_HASH_' + ctx.role;
-    if (forceFresh) {
-      var prevHash = cache.get(hashKey);
-      if (prevHash && prevHash !== newHash) {
-        ver = bumpSnapCacheVer_();
-        snap.syncVer = ver;
-        cacheKey = 'CLINIC_SNAP_' + ver + '_' + ctx.role;
-      }
+    var prevHash = cache.get(hashKey);
+    var hashUnchanged = !!(prevHash && prevHash === newHash);
+    if (forceFresh && prevHash && !hashUnchanged) {
+      ver = bumpSnapCacheVer_();
+      snap.syncVer = ver;
+      cacheKey = 'CLINIC_SNAP_' + ver + '_' + ctx.role;
     }
     cache.put(hashKey, newHash, 1800);
     var jsonStr = JSON.stringify(snap);
     if (jsonStr.length < 95000) {
       cache.put(cacheKey, jsonStr, 1800);
     }
+    snap._liveHashUnchanged = hashUnchanged;
   } catch (e) {
     // ignore CacheService 100KB limit
   }
@@ -577,9 +580,20 @@ function apiSyncIfChanged(clientSyncVer, forceFresh) {
     if (!snap) {
       return { changed: false, syncVer: getSnapCacheVer_(), dbInvalid: true };
     }
+    var liveHashUnchanged = !!snap._liveHashUnchanged;
+    delete snap._liveHashUnchanged;
+    var effectiveVer = snap.syncVer || getSnapCacheVer_();
+    if (clientSyncVer && String(clientSyncVer) === String(effectiveVer) && liveHashUnchanged) {
+      return {
+        changed: false,
+        verifiedLive: true,
+        syncVer: effectiveVer,
+        serverTime: Validation.nowTimestampIST()
+      };
+    }
     return {
       changed: true,
-      syncVer: snap.syncVer || getSnapCacheVer_(),
+      syncVer: effectiveVer,
       snapshot: snap,
       serverTime: Validation.nowTimestampIST()
     };

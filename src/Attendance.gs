@@ -704,6 +704,7 @@ var AttendanceService = (function () {
             amount: payload.paymentAmount,
             paymentMode: payload.paymentMode || 'Cash',
             relatedChargeId: payTargetChargeId,
+            fromAttendanceCheckin: true,
             notes: payload.paymentNotes || ('Paid on visit ' + visitDate),
             excessAsAdvance: !!payload.excessAsAdvance,
             idempotencyKey: payload.idempotencyKey || ('ATT_' + attRecord.Attendance_ID + '_PAY')
