@@ -58,50 +58,50 @@
       return 'https://wa.me/' + digits + (prefillText ? '?text=' + encodeURIComponent(prefillText) : '');
     }
 
-  function dueReminderText(patientName, clinicName, dueDateVal, amountVal, reasonVal) {
-    var ptNm = String(patientName || 'Patient').trim();
-    var clNm = String(clinicName || 'Vindhy Physiotherapy & Rehab Center').trim();
-    var dtStr = dueDateVal ? date(dueDateVal) : '';
-    var amtNum = Number(amountVal || 0);
-    var amtStr = '₹' + amtNum.toLocaleString('en-IN', { minimumFractionDigits: amtNum % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
-    var note = reasonVal ? dateText(String(reasonVal).trim()) : '';
-    return 'Namaste *' + ptNm + '* ji,\n' +
-      'Gentle payment reminder from *' + clNm + '*.\n\n' +
-      (dtStr ? ('Date: ' + dtStr + (note ? ' (' + note + ')' : '') + '\n') : (note ? ('Details: ' + note + '\n') : '')) +
-      '*Amount Due: ' + amtStr + '*\n\n' +
-      'Kindly clear it at your convenience. Thank you!';
-  }
+    function dueReminderText(patientName, clinicName, dueDateVal, amountVal, reasonVal) {
+      var ptNm = String(patientName || 'Patient').trim();
+      var clNm = String(clinicName || 'Vindhy Physiotherapy & Rehab Center').trim();
+      var dtStr = dueDateVal ? date(dueDateVal) : '';
+      var amtNum = Number(amountVal || 0);
+      var amtStr = '₹' + amtNum.toLocaleString('en-IN', { minimumFractionDigits: amtNum % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+      var note = reasonVal ? dateText(String(reasonVal).trim()) : '';
+      return 'Namaste *' + ptNm + '* ji,\n' +
+        'Gentle payment reminder from *' + clNm + '*.\n\n' +
+        (dtStr ? ('Date: ' + dtStr + (note ? ' (' + note + ')' : '') + '\n') : (note ? ('Details: ' + note + '\n') : '')) +
+        '*Amount Due: ' + amtStr + '*\n\n' +
+        'Kindly clear it at your convenience. Thank you!';
+    }
 
-  function multiDueReminderText(patientName, clinicName, dueItems, totalAmountVal) {
-    var ptNm = String(patientName || 'Patient').trim();
-    var clNm = String(clinicName || 'Vindhy Physiotherapy & Rehab Center').trim();
-    var list = Array.isArray(dueItems) ? dueItems.slice() : [];
-    list.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
-    var fmtAmt = function (v) {
-      var n = Number(v || 0);
-      return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
-    };
-    var totNum = totalAmountVal !== undefined && totalAmountVal !== null
-      ? Number(totalAmountVal)
-      : list.reduce(function (s, d) { return s + Number(d.amount || 0); }, 0);
-    var totStr = fmtAmt(totNum);
-    var parts = [];
-    for (var i = 0; i < list.length; i++) {
-      var d = list[i];
-      var dtStr = d.date ? date(d.date) : '';
-      if (!dtStr) continue;
-      parts.push(list.length > 1 ? ('• ' + dtStr + ' — ' + fmtAmt(d.amount)) : ('• ' + dtStr + ' — ' + totStr));
+    function multiDueReminderText(patientName, clinicName, dueItems, totalAmountVal) {
+      var ptNm = String(patientName || 'Patient').trim();
+      var clNm = String(clinicName || 'Vindhy Physiotherapy & Rehab Center').trim();
+      var list = Array.isArray(dueItems) ? dueItems.slice() : [];
+      list.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+      var fmtAmt = function (v) {
+        var n = Number(v || 0);
+        return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+      };
+      var totNum = totalAmountVal !== undefined && totalAmountVal !== null
+        ? Number(totalAmountVal)
+        : list.reduce(function (s, d) { return s + Number(d.amount || 0); }, 0);
+      var totStr = fmtAmt(totNum);
+      var parts = [];
+      for (var i = 0; i < list.length; i++) {
+        var d = list[i];
+        var dtStr = d.date ? date(d.date) : '';
+        if (!dtStr) continue;
+        parts.push(list.length > 1 ? ('• ' + dtStr + ' — ' + fmtAmt(d.amount)) : ('• ' + dtStr + ' — ' + totStr));
+      }
+      if (parts.length === 0) {
+        return 'Namaste *' + ptNm + '* ji,\nGentle payment reminder from *' + clNm + '*.\n\n*Total Due: ' + totStr + '*\n\nKindly clear it at your convenience. Thank you!';
+      }
+      return 'Namaste *' + ptNm + '* ji,\n' +
+        'Gentle payment reminder from *' + clNm + '*.\n\n' +
+        (parts.length > 1 ? 'Pending Visits:\n' : 'Pending Visit:\n') +
+        parts.join('\n') + '\n\n' +
+        '*Total Due: ' + totStr + '*\n\n' +
+        'Kindly clear it at your convenience. Thank you!';
     }
-    if (parts.length === 0) {
-      return 'Namaste *' + ptNm + '* ji,\nGentle payment reminder from *' + clNm + '*.\n\n*Total Due: ' + totStr + '*\n\nKindly clear it at your convenience. Thank you!';
-    }
-    return 'Namaste *' + ptNm + '* ji,\n' +
-      'Gentle payment reminder from *' + clNm + '*.\n\n' +
-      (parts.length > 1 ? 'Pending Visits:\n' : 'Pending Visit:\n') +
-      parts.join('\n') + '\n\n' +
-      '*Total Due: ' + totStr + '*\n\n' +
-      'Kindly clear it at your convenience. Thank you!';
-  }
 
     function phoneLink(val) {
       var href = phoneHref(val);
@@ -779,15 +779,24 @@
           if (activePkgObj.Sessions_Remaining === 0) activePkgObj.Package_Status = 'Completed';
         }
         var hasPkg = !!activePkgObj;
+        var createdChgObj = null;
         if (!hasPkg && (pt.Fee_Type === 'Per-session' || (payload.forceNewSession && payload.usePackage === false))) {
           var clinicDefFee = Number((_snap.settings && _snap.settings.default_session_fee) || 200);
           var fee = (payload.chargeAmount !== undefined && payload.chargeAmount !== '')
             ? Number(payload.chargeAmount)
             : (pt.Fee_Type === 'Per-session' ? Number(pt.Agreed_Fee || clinicDefFee) : clinicDefFee);
-          var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
-          var remDue = roundMoney(Math.max(0, fee - paidAmt));
+          var autoAdvEnabled = !(_snap.settings && _snap.settings.allow_advance_auto_deduct === 'false');
+          var shouldAutoAdv = payload.applyAdvance !== undefined ? !!payload.applyAdvance : autoAdvEnabled;
+          var availAdvP = shouldAutoAdv ? toPaise(computeFinancialSummary(payload.patientId).availableAdvance) : 0;
+          var feeP = toPaise(fee);
+          var advUsedP = Math.min(availAdvP, feeP);
+          var dueAfterAdvP = Math.max(0, feeP - advUsedP);
+          var payRawP = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? toPaise(payload.paymentAmount) : 0;
+          var cashAppliedToChgP = Math.min(dueAfterAdvP, payRawP);
+          var totalChgPaidAmt = fromPaise(advUsedP + cashAppliedToChgP);
+          var remDue = fromPaise(Math.max(0, feeP - advUsedP - cashAppliedToChgP));
           if (fee > 0) {
-            _snap.charges.push({
+            createdChgObj = {
               Charge_ID: 'CHG_TMP_' + Date.now(),
               Patient_ID: payload.patientId,
               Charge_Date: vDate,
@@ -797,24 +806,67 @@
               Gross_Amount: fee,
               Discount: 0,
               Net_Amount: fee,
-              Amount_Paid: paidAmt,
+              Amount_Paid: totalChgPaidAmt,
               Remaining_Due: remDue,
-              Charge_Status: remDue === 0 ? 'Paid' : (paidAmt > 0 ? 'Partially Paid' : 'Unpaid')
-            });
+              Charge_Status: toPaise(remDue) === 0 ? 'Paid' : (toPaise(totalChgPaidAmt) > 0 ? 'Partially Paid' : 'Unpaid')
+            };
+            _snap.charges.push(createdChgObj);
+            if (advUsedP > 0 && _snap.allocations) {
+              _snap.allocations.push({
+                Allocation_ID: 'ALC_TMP_ADV_' + Date.now(),
+                Patient_ID: payload.patientId,
+                Transaction_ID: 'ADVANCE_WALLET',
+                Charge_ID: createdChgObj.Charge_ID,
+                Source_Type: 'Advance Credit',
+                Amount: fromPaise(advUsedP),
+                Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+                Notes: 'Auto-applied advance credit on attendance'
+              });
+            }
           }
         }
         if (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) {
-          _snap.payments.push({
-            Transaction_ID: 'PAY_TMP_' + Date.now(),
-            Patient_ID: payload.patientId,
-            Transaction_Date: vDate,
-            Created_At: vDate + ' ' + (arrTime || '09:00:00'),
-            Transaction_Type: 'Payment',
-            Amount: Number(payload.paymentAmount),
-            Payment_Mode: payload.paymentMode || 'Cash',
-            Correction_Status: '',
-            Notes: 'Paid on visit ' + vDate
-          });
+          var payTotalP = toPaise(payload.paymentAmount);
+          var chgAllocatedP = createdChgObj ? Math.min(payTotalP, toPaise(createdChgObj.Net_Amount) - (createdChgObj ? toPaise(createdChgObj.Remaining_Due) : 0)) : payTotalP;
+          // Compute actual cash applied to today's charge vs excess when excessAsAdvance is enabled
+          var remDueBeforeCashP = createdChgObj
+            ? Math.max(0, toPaise(createdChgObj.Amount_Paid) - (
+                (_snap.allocations || []).reduce(function (s, al) {
+                  return al.Charge_ID === createdChgObj.Charge_ID && al.Source_Type === 'Advance Credit' ? s + toPaise(al.Amount) : s;
+                }, 0)
+              ))
+            : payTotalP;
+          var excessP = (createdChgObj && payload.excessAsAdvance) ? Math.max(0, payTotalP - remDueBeforeCashP) : 0;
+          var cashPayP = createdChgObj ? Math.max(0, payTotalP - excessP) : payTotalP;
+          var basePayId = 'PAY_TMP_' + Date.now();
+          if (cashPayP > 0) {
+            _snap.payments.push({
+              Transaction_ID: basePayId,
+              Patient_ID: payload.patientId,
+              Transaction_Date: vDate,
+              Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+              Transaction_Type: 'Payment',
+              Amount: fromPaise(cashPayP),
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: createdChgObj ? createdChgObj.Charge_ID : '',
+              Correction_Status: '',
+              Notes: (excessP > 0 ? ('Paid on visit ' + vDate + ' | ₹' + fromPaise(excessP) + ' excess moved to Advance Deposit') : ('Paid on visit ' + vDate))
+            });
+          }
+          if (excessP > 0) {
+            _snap.payments.push({
+              Transaction_ID: 'PAY_TMP_ADV_' + (Date.now() + 2),
+              Patient_ID: payload.patientId,
+              Transaction_Date: vDate,
+              Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+              Transaction_Type: 'Advance Deposit',
+              Amount: fromPaise(excessP),
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: '',
+              Correction_Status: '',
+              Notes: cashPayP > 0 ? ('Excess payment converted to Advance Deposit (from ' + basePayId + ')') : ('Recorded as Advance Deposit on visit ' + vDate)
+            });
+          }
         }
       }
       setSnapshot(_snap);
@@ -1060,6 +1112,29 @@
         if (!isInstantAtt && allocDueDates.length > 0 && String(newTxObj.Notes || '').indexOf('[Due Paid:') === -1) {
           newTxObj.Notes = ('[Due Paid: ' + allocDueDates.join(', ') + ']' + (newTxObj.Notes ? ' ' + newTxObj.Notes : '')).slice(0, 250);
         }
+        if (remP > 0 && payload.excessAsAdvance) {
+          var allocTotP = toPaise(txAmt) - remP;
+          var excessAmtVal = fromPaise(remP);
+          if (allocTotP > 0) {
+            newTxObj.Amount = fromPaise(allocTotP);
+            newTxObj.Notes = ((newTxObj.Notes ? newTxObj.Notes + ' | ' : '') + '₹' + excessAmtVal + ' excess moved to Advance Deposit').slice(0, 250);
+            _snap.payments.push({
+              Transaction_ID: 'PAY_TMP_ADV_' + (Date.now() + 3),
+              Patient_ID: payload.patientId,
+              Transaction_Date: tDate,
+              Transaction_Type: 'Advance Deposit',
+              Amount: excessAmtVal,
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: '',
+              Created_At: tDate + (nowTimeStr ? ' ' + nowTimeStr : ' 12:00:00'),
+              Correction_Status: '',
+              Notes: 'Excess payment converted to Advance Deposit (from ' + tmpTxId + ')'
+            });
+          } else {
+            newTxObj.Transaction_Type = 'Advance Deposit';
+            newTxObj.Notes = ((newTxObj.Notes ? newTxObj.Notes + ' | ' : '') + 'Recorded as Advance Deposit').slice(0, 250);
+          }
+        }
       }
       setSnapshot(_snap);
       return true;
@@ -1296,6 +1371,60 @@
       return { hasDuplicates: matches.length > 0, matches: matches };
     }
 
+    function buildAdvanceHistory(payments, allocations, charges) {
+      var chMap = {};
+      for (var i = 0; i < (charges || []).length; i++) chMap[charges[i].Charge_ID] = charges[i];
+      var deposits = [], refunds = [];
+      for (var p = 0; p < (payments || []).length; p++) {
+        var tx = payments[p];
+        if (!tx || tx.Correction_Status === 'Voided') continue;
+        if (tx.Transaction_Type === 'Advance Deposit') {
+          var isExcess = String(tx.Notes || '').toLowerCase().indexOf('excess') !== -1;
+          deposits.push({
+            Transaction_ID: tx.Transaction_ID,
+            Date: tx.Transaction_Date,
+            Time: String(tx.Created_At || '').split(' ')[1] || '',
+            Amount: roundMoney(tx.Amount),
+            Payment_Mode: tx.Payment_Mode || 'Cash',
+            Source_Label: isExcess ? 'Excess → Advance' : 'Direct Advance Deposit',
+            Notes: tx.Notes || ''
+          });
+        } else if (tx.Transaction_Type === 'Refund' && (tx.Related_Charge_ID === 'ADVANCE' || String(tx.Notes || '').indexOf('[Advance Refund]') !== -1)) {
+          refunds.push({
+            Transaction_ID: tx.Transaction_ID,
+            Date: tx.Transaction_Date,
+            Amount: roundMoney(tx.Amount),
+            Payment_Mode: tx.Payment_Mode || 'Cash',
+            Notes: tx.Notes || ''
+          });
+        }
+      }
+      deposits.sort(function (a, b) {
+        if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+        return String(b.Transaction_ID) > String(a.Transaction_ID) ? 1 : -1;
+      });
+      var usages = [];
+      for (var a = 0; a < (allocations || []).length; a++) {
+        var al = allocations[a];
+        if (!al || al.Source_Type !== 'Advance Credit' || toPaise(al.Amount) <= 0) continue;
+        var ch = chMap[al.Charge_ID] || {};
+        usages.push({
+          Allocation_ID: al.Allocation_ID,
+          Charge_ID: al.Charge_ID,
+          Date: ch.Charge_Date || String(al.Created_At || '').slice(0, 10),
+          Time: String(al.Created_At || '').split(' ')[1] || '',
+          Description: ch.Description || ch.Charge_Type || 'Visit Fee',
+          Amount: roundMoney(al.Amount),
+          Notes: al.Notes || 'Auto-deducted from Advance'
+        });
+      }
+      usages.sort(function (a, b) {
+        if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+        return String(b.Allocation_ID) > String(a.Allocation_ID) ? 1 : -1;
+      });
+      return { deposits: deposits, usages: usages, refunds: refunds };
+    }
+
     function getPatientProfile(patientId) {
       if (!_snap || !_byPt.ptMap[patientId]) return null;
       var pt = _byPt.ptMap[patientId];
@@ -1329,6 +1458,7 @@
         return outTx;
       });
       var packages = _byPt.packages[patientId] || [];
+      var allocations = _byPt.allocations[patientId] || [];
       var fin = computeFinancialSummary(patientId);
       var completed = attendance.filter(function (a) { return a.Attendance_Status === 'Present'; }).length;
       var absentCount = attendance.filter(function (a) { return a.Attendance_Status === 'Absent'; }).length;
@@ -1349,6 +1479,8 @@
         packages: packages,
         charges: charges,
         payments: payments,
+        allocations: allocations,
+        advanceHistory: buildAdvanceHistory(payments, allocations, charges),
         attendanceHistory: attendance,
         appointments: appointments,
         treatmentRecords: treatmentRecords
@@ -2204,79 +2336,79 @@
         todayNewDues: fromPaise(todayDuesP),
         outstandingPatientDues: fromPaise(duesP), upcomingFollowups: upcoming, overdueFollowups: overdue,
         paymentModesBreakdown: buildModes(modeP),
-      monthModesBreakdown: buildModes(mModeP),
-      allTimeModesBreakdown: buildModes(aModeP),
-      todayScheduleRows: board.rows.slice(0, 30),
-      duplicatePresentAlerts: board.duplicatePresentAlerts || [],
-      duplicateActivePackageAlerts: getDuplicatePackageAlerts()
-    };
-  }
+        monthModesBreakdown: buildModes(mModeP),
+        allTimeModesBreakdown: buildModes(aModeP),
+        todayScheduleRows: board.rows.slice(0, 30),
+        duplicatePresentAlerts: board.duplicatePresentAlerts || [],
+        duplicateActivePackageAlerts: getDuplicatePackageAlerts()
+      };
+    }
 
-  function getCalendarMonthSummary(yearMonth) {
-    if (!_snap) return null;
-    var ym = (yearMonth && /^\d{4}-\d{2}$/.test(yearMonth)) ? yearMonth : _snap.currentMonth;
-    var parts = ym.split('-').map(Number);
-    var year = parts[0];
-    var monthNum = parts[1];
-    var daysInMonth = new Date(Date.UTC(year, monthNum, 0, 12, 0, 0)).getUTCDate();
-    var firstWeekday = new Date(Date.UTC(year, monthNum - 1, 1, 12, 0, 0)).getUTCDay();
-    var allowMult = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
+    function getCalendarMonthSummary(yearMonth) {
+      if (!_snap) return null;
+      var ym = (yearMonth && /^\d{4}-\d{2}$/.test(yearMonth)) ? yearMonth : _snap.currentMonth;
+      var parts = ym.split('-').map(Number);
+      var year = parts[0];
+      var monthNum = parts[1];
+      var daysInMonth = new Date(Date.UTC(year, monthNum, 0, 12, 0, 0)).getUTCDate();
+      var firstWeekday = new Date(Date.UTC(year, monthNum - 1, 1, 12, 0, 0)).getUTCDay();
+      var allowMult = _snap.settings && _snap.settings.allow_multiple_sessions_per_day === 'true';
 
-    var countByDate = {};
-    var seenByDatePt = {};
-    var attList = _snap.attendance || [];
-    for (var i = 0; i < attList.length; i++) {
-      var a = attList[i];
-      if (!a || a.Attendance_Status !== 'Present') continue;
-      var vd = String(a.Visit_Date || '').slice(0, 10);
-      if (vd.slice(0, 7) !== ym) continue;
-      if (!allowMult) {
-        var key = vd + '|' + a.Patient_ID;
-        if (seenByDatePt[key]) continue;
-        seenByDatePt[key] = true;
+      var countByDate = {};
+      var seenByDatePt = {};
+      var attList = _snap.attendance || [];
+      for (var i = 0; i < attList.length; i++) {
+        var a = attList[i];
+        if (!a || a.Attendance_Status !== 'Present') continue;
+        var vd = String(a.Visit_Date || '').slice(0, 10);
+        if (vd.slice(0, 7) !== ym) continue;
+        if (!allowMult) {
+          var key = vd + '|' + a.Patient_ID;
+          if (seenByDatePt[key]) continue;
+          seenByDatePt[key] = true;
+        }
+        countByDate[vd] = (countByDate[vd] || 0) + 1;
       }
-      countByDate[vd] = (countByDate[vd] || 0) + 1;
+
+      var days = [];
+      var totalPresent = 0;
+      var activeDays = 0;
+      for (var d = 1; d <= daysInMonth; d++) {
+        var iso = ym + '-' + String(d).padStart(2, '0');
+        var cnt = countByDate[iso] || 0;
+        totalPresent += cnt;
+        if (cnt > 0) activeDays++;
+        days.push({
+          date: iso,
+          day: d,
+          presentCount: cnt
+        });
+      }
+
+      return {
+        yearMonth: ym,
+        year: year,
+        monthIndex: monthNum - 1,
+        daysInMonth: daysInMonth,
+        firstWeekday: firstWeekday,
+        totalPresent: totalPresent,
+        activeDays: activeDays,
+        today: _snap.today || '',
+        days: days
+      };
     }
 
-    var days = [];
-    var totalPresent = 0;
-    var activeDays = 0;
-    for (var d = 1; d <= daysInMonth; d++) {
-      var iso = ym + '-' + String(d).padStart(2, '0');
-      var cnt = countByDate[iso] || 0;
-      totalPresent += cnt;
-      if (cnt > 0) activeDays++;
-      days.push({
-        date: iso,
-        day: d,
-        presentCount: cnt
-      });
-    }
-
-    return {
-      yearMonth: ym,
-      year: year,
-      monthIndex: monthNum - 1,
-      daysInMonth: daysInMonth,
-      firstWeekday: firstWeekday,
-      totalPresent: totalPresent,
-      activeDays: activeDays,
-      today: _snap.today || '',
-      days: days
-    };
-  }
-
-  function getDailyReport(dateStr) {
-    if (!_snap) return null;
-    var date = dateStr || _snap.today;
-    var board = getDailyAttendanceBoard(date);
-    var chgP = 0, newDuesP = 0, totalClinicDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
-    var dayCharges = [], duesCharges = [], dayTx = [];
-    var attMap = {};
-    for (var ai = 0; ai < _snap.attendance.length; ai++) {
-      var attRow = _snap.attendance[ai];
-      if (attRow.Attendance_ID) attMap[attRow.Attendance_ID] = attRow;
-    }
+    function getDailyReport(dateStr) {
+      if (!_snap) return null;
+      var date = dateStr || _snap.today;
+      var board = getDailyAttendanceBoard(date);
+      var chgP = 0, newDuesP = 0, totalClinicDuesP = 0, directP = 0, advP = 0, refP = 0, modeP = {}, modeCnt = {};
+      var dayCharges = [], duesCharges = [], dayTx = [];
+      var attMap = {};
+      for (var ai = 0; ai < _snap.attendance.length; ai++) {
+        var attRow = _snap.attendance[ai];
+        if (attRow.Attendance_ID) attMap[attRow.Attendance_ID] = attRow;
+      }
       var chargeByAttDMap = {}, monthlyChgDMap = {};
       for (var c = 0; c < _snap.charges.length; c++) {
         var ch = _snap.charges[c];
@@ -2961,7 +3093,7 @@
       classifyDueRecoveryTx: classifyDueRecoveryTx,
       summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
     };
-  }) ();
+  })();
 
   /**
    * ClinicAI: Zero-latency local intelligent assistant powered by live clinic snapshot.

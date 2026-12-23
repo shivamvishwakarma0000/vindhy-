@@ -3176,3 +3176,110 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   assert.match(decodedMsg, /• 22\/12\/2026 — ₹200/);
   assert.ok(decodedMsg.length < 300, 'Reminder message must stay polite and concise: ' + decodedMsg);
 });
+
+test('67) Excess payment converted to Advance Deposit auto-applies on future Present visits and displays deposit + usage dates in Patient History', () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+
+  // 1) Patient pays ₹500 when session is ₹200 on 2026-12-20 with excessAsAdvance = true -> ₹300 Advance Deposit
+  const pId = env.apiRegisterPatient({ patientName: 'Advance History Patient', phoneNumber: '9888800001', age: 35, primaryReason: 'Shoulder', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({
+    patientId: pId,
+    visitDate: '2026-12-20',
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'paid',
+    paymentAmount: 500,
+    paymentMode: 'UPI',
+    excessAsAdvance: true,
+    idempotencyKey: 'T67_EXCESS_1'
+  });
+
+  // 2) Patient returns on 2026-12-21 and is marked Present -> ₹200 auto-deducted from Advance (leaving ₹100)
+  const att2 = env.apiMarkAttendance({
+    patientId: pId,
+    visitDate: '2026-12-21',
+    status: 'Present',
+    isWalkIn: true,
+    paymentAction: 'unpaid',
+    idempotencyKey: 'T67_USE_1'
+  });
+  assert.equal(att2.ok, true);
+  assert.equal(att2.data.advanceApplied, 200);
+
+  // Server profile verifies advanceHistory deposits & usages
+  const profSrv = env.apiGetPatientProfile(pId).data;
+  assert.equal(profSrv.financialSummary.totalAdvanceDeposits, 300);
+  assert.equal(profSrv.financialSummary.totalAdvanceUsed, 200);
+  assert.equal(profSrv.financialSummary.availableAdvance, 100);
+  assert.equal(profSrv.advanceHistory.deposits.length, 1);
+  assert.equal(profSrv.advanceHistory.deposits[0].Date, '2026-12-20');
+  assert.equal(profSrv.advanceHistory.deposits[0].Amount, 300);
+  assert.equal(profSrv.advanceHistory.usages.length, 1);
+  assert.equal(profSrv.advanceHistory.usages[0].Date, '2026-12-21');
+  assert.equal(profSrv.advanceHistory.usages[0].Amount, 200);
+
+  // 3) Client UI renders Extra / Advance Money & Auto-Usage History card in Patient History (Overview + Payments tabs)
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  const elems = {};
+  const mkEl = (id) => {
+    if (!elems[id]) {
+      elems[id] = {
+        id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
+        classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f===undefined?!this._s.has(c):f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
+      };
+    }
+    return elems[id];
+  };
+  const storageMap = {
+    vindhy_clinic_token: 'tok-67',
+    vindhy_clinic_bootstrap_v1: JSON.stringify({
+      user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: snap.settings, enums: {},
+      today: '2026-12-23', currentMonth: '2026-12', configured: true, dbStatus: { valid: true }, snapshot: snap
+    })
+  };
+  const ctx = {
+    window: null, history: { pushState(){}, replaceState(){} },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
+    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+
+  ctx.Store.setSnapshot(snap);
+  ctx.App.openProfile(pId, 'overview');
+  assert.match(elems.mainContent.innerHTML, /Extra \/ Advance Wallet Balance: ₹100/);
+  assert.match(elems.mainContent.innerHTML, /20\/12\/2026 \(₹300\)/);
+
+  ctx.App.openProfile(pId, 'payments');
+  const payHtml = elems.mainContent.innerHTML;
+  assert.match(payHtml, /Extra \/ Advance Money &amp; Auto-Usage History/);
+  assert.match(payHtml, /20\/12\/2026/);
+  assert.match(payHtml, /\+₹300/);
+  assert.match(payHtml, /Excess → Advance/);
+  assert.match(payHtml, /21\/12\/2026/);
+  assert.match(payHtml, /-₹200/);
+
+  // 4) Optimistic Store.applyOptimisticPayment excess-to-advance + Store.applyOptimisticPresent auto-advance credit
+  ctx.Store.applyOptimisticPayment({ patientId: pId, transactionType: 'Payment', paymentMode: 'Cash', amount: 250, transactionDate: '2026-12-22', excessAsAdvance: true, notes: '' });
+  let profOpt = ctx.Store.getPatientProfile(pId);
+  assert.equal(profOpt.financialSummary.availableAdvance, 350);
+  ctx.Store.applyOptimisticPresent({ patientId: pId, visitDate: '2026-12-23', status: 'Present', isWalkIn: true, paymentAction: 'unpaid' });
+  profOpt = ctx.Store.getPatientProfile(pId);
+  assert.equal(profOpt.financialSummary.availableAdvance, 150);
+  assert.equal(profOpt.advanceHistory.usages[0].Date, '2026-12-23');
+});

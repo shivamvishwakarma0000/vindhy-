@@ -1036,6 +1036,70 @@ var PaymentsService = (function () {
     };
   }
 
+  function buildAdvanceHistory(payments, allocations, charges) {
+    var chMap = {};
+    for (var i = 0; i < (charges || []).length; i++) {
+      chMap[charges[i].Charge_ID] = charges[i];
+    }
+    var deposits = [];
+    var refunds = [];
+    for (var p = 0; p < (payments || []).length; p++) {
+      var tx = payments[p];
+      if (!tx || tx.Correction_Status === 'Voided') continue;
+      if (tx.Transaction_Type === 'Advance Deposit') {
+        var isExcess = String(tx.Notes || '').toLowerCase().indexOf('excess') !== -1;
+        deposits.push({
+          Transaction_ID: tx.Transaction_ID,
+          Date: tx.Transaction_Date,
+          Time: String(tx.Created_At || '').split(' ')[1] || '',
+          Amount: Validation.roundMoney(tx.Amount),
+          Payment_Mode: tx.Payment_Mode || 'Cash',
+          Source_Label: isExcess ? 'Excess → Advance' : 'Direct Advance Deposit',
+          Notes: tx.Notes || ''
+        });
+      } else if (tx.Transaction_Type === 'Refund' && (tx.Related_Charge_ID === 'ADVANCE' || String(tx.Notes || '').indexOf('[Advance Refund]') !== -1)) {
+        refunds.push({
+          Transaction_ID: tx.Transaction_ID,
+          Date: tx.Transaction_Date,
+          Amount: Validation.roundMoney(tx.Amount),
+          Payment_Mode: tx.Payment_Mode || 'Cash',
+          Notes: tx.Notes || ''
+        });
+      }
+    }
+    deposits.sort(function (a, b) {
+      if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+      return String(b.Transaction_ID) > String(a.Transaction_ID) ? 1 : -1;
+    });
+
+    var usages = [];
+    for (var a = 0; a < (allocations || []).length; a++) {
+      var al = allocations[a];
+      if (!al || al.Source_Type !== 'Advance Credit' || Validation.toPaise(al.Amount) <= 0) continue;
+      var ch = chMap[al.Charge_ID] || {};
+      var uDate = ch.Charge_Date || String(al.Created_At || '').slice(0, 10);
+      usages.push({
+        Allocation_ID: al.Allocation_ID,
+        Charge_ID: al.Charge_ID,
+        Date: uDate,
+        Time: String(al.Created_At || '').split(' ')[1] || '',
+        Description: ch.Description || ch.Charge_Type || 'Visit Fee',
+        Amount: Validation.roundMoney(al.Amount),
+        Notes: al.Notes || 'Auto-deducted from Advance'
+      });
+    }
+    usages.sort(function (a, b) {
+      if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+      return String(b.Allocation_ID) > String(a.Allocation_ID) ? 1 : -1;
+    });
+
+    return {
+      deposits: deposits,
+      usages: usages,
+      refunds: refunds
+    };
+  }
+
   return {
     computePatientFinancialSummary: computePatientFinancialSummary,
     getMonthlyBillingStatus: getMonthlyBillingStatus,
@@ -1047,6 +1111,7 @@ var PaymentsService = (function () {
     createMonthlyChargeAction: createMonthlyChargeAction,
     getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
     classifyDueRecoveryTx: classifyDueRecoveryTx,
-    summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
+    summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate,
+    buildAdvanceHistory: buildAdvanceHistory
   };
 })();

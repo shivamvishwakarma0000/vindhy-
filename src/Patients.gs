@@ -651,6 +651,8 @@ var PatientsService = (function () {
       packages: packages,
       charges: charges,
       payments: payments,
+      allocations: allocations,
+      advanceHistory: PaymentsService.buildAdvanceHistory(payments, allocations, charges),
       attendanceHistory: safeAttendance,
       appointments: appointments,
       treatmentRecords: treatmentRecords

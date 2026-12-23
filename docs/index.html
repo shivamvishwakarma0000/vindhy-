@@ -4368,14 +4368,18 @@
       font-size: 10.5px;
     }
   }
-  .cal-weekdays, .cal-grid {
+
+  .cal-weekdays,
+  .cal-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 8px;
   }
+
   .cal-weekdays {
     margin-bottom: 8px;
   }
+
   .cal-weekday {
     text-align: center;
     font-size: 12px;
@@ -4385,6 +4389,7 @@
     text-transform: uppercase;
     letter-spacing: 0.4px;
   }
+
   .cal-cell {
     min-height: 82px;
     border: 1px solid var(--border);
@@ -4397,27 +4402,33 @@
     align-items: center;
     transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
   }
+
   .cal-cell-empty {
     background: #F8FAFC;
     border-style: dashed;
     opacity: 0.45;
   }
+
   .cal-cell-clickable {
     cursor: pointer;
   }
+
   .cal-cell-clickable:hover {
     border-color: var(--teal);
     box-shadow: 0 4px 12px rgba(22, 140, 138, 0.12);
     transform: translateY(-1px);
   }
+
   .cal-cell-has-present {
     background: #F0FDF9;
     border-color: #99F6E4;
   }
+
   .cal-cell-today {
     border: 2px solid var(--navy);
     box-shadow: 0 0 0 2px rgba(16, 43, 76, 0.08);
   }
+
   .cal-day-num {
     width: 100%;
     text-align: left;
@@ -4426,6 +4437,7 @@
     color: var(--navy);
     line-height: 1.1;
   }
+
   .cal-present-pill {
     display: inline-flex;
     align-items: center;
@@ -4439,11 +4451,13 @@
     border: 1px solid #86EFAC;
     white-space: nowrap;
   }
+
   .cal-zero-pill {
     font-size: 12px;
     font-weight: 600;
     color: #94A3B8;
   }
+
   .table-wrap td.mono, .table-wrap th.mono-col {
     white-space: nowrap;
   }
@@ -4459,12 +4473,36 @@
     display: block;
   }
   @media (max-width: 600px) {
-    .cal-weekdays, .cal-grid { gap: 4px; }
-    .cal-weekday { font-size: 10.5px; padding: 4px 0; }
-    .cal-cell { min-height: 64px; padding: 6px 3px; border-radius: 8px; }
-    .cal-day-num { font-size: 11.5px; text-align: center; }
-    .cal-present-pill { font-size: 10.5px; padding: 2px 5px; }
-    .cal-present-word { display: none; }
+
+    .cal-weekdays,
+    .cal-grid {
+      gap: 4px;
+    }
+
+    .cal-weekday {
+      font-size: 10.5px;
+      padding: 4px 0;
+    }
+
+    .cal-cell {
+      min-height: 64px;
+      padding: 6px 3px;
+      border-radius: 8px;
+    }
+
+    .cal-day-num {
+      font-size: 11.5px;
+      text-align: center;
+    }
+
+    .cal-present-pill {
+      font-size: 10.5px;
+      padding: 2px 5px;
+    }
+
+    .cal-present-word {
+      display: none;
+    }
   }
 </style>
 </head>
@@ -5219,26 +5257,26 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
       }
     }
 
-  return {
-    esc: esc,
-    money: money,
-    date: date,
-    month: month,
-    dateText: dateText,
-    phoneHref: phoneHref,
-    whatsappHref: whatsappHref,
-    dueReminderText: dueReminderText,
-    multiDueReminderText: multiDueReminderText,
-    phoneLink: phoneLink,
-    packageMeta: packageMeta,
-    statusBadge: statusBadge,
-    emptyState: emptyState,
-    downloadBlob: downloadBlob,
-    downloadTextFile: downloadTextFile,
-    generateIdempotencyKey: generateIdempotencyKey,
-    refreshIcons: refreshIcons
-  };
-})();
+    return {
+      esc: esc,
+      money: money,
+      date: date,
+      month: month,
+      dateText: dateText,
+      phoneHref: phoneHref,
+      whatsappHref: whatsappHref,
+      dueReminderText: dueReminderText,
+      multiDueReminderText: multiDueReminderText,
+      phoneLink: phoneLink,
+      packageMeta: packageMeta,
+      statusBadge: statusBadge,
+      emptyState: emptyState,
+      downloadBlob: downloadBlob,
+      downloadTextFile: downloadTextFile,
+      generateIdempotencyKey: generateIdempotencyKey,
+      refreshIcons: refreshIcons
+    };
+  })();
 
   /**
    * Zero-latency local Store powered by server-synced snapshot.
@@ -5799,15 +5837,24 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
           if (activePkgObj.Sessions_Remaining === 0) activePkgObj.Package_Status = 'Completed';
         }
         var hasPkg = !!activePkgObj;
+        var createdChgObj = null;
         if (!hasPkg && (pt.Fee_Type === 'Per-session' || (payload.forceNewSession && payload.usePackage === false))) {
           var clinicDefFee = Number((_snap.settings && _snap.settings.default_session_fee) || 200);
           var fee = (payload.chargeAmount !== undefined && payload.chargeAmount !== '')
             ? Number(payload.chargeAmount)
             : (pt.Fee_Type === 'Per-session' ? Number(pt.Agreed_Fee || clinicDefFee) : clinicDefFee);
-          var paidAmt = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? Math.min(fee, Number(payload.paymentAmount)) : 0;
-          var remDue = roundMoney(Math.max(0, fee - paidAmt));
+          var autoAdvEnabled = !(_snap.settings && _snap.settings.allow_advance_auto_deduct === 'false');
+          var shouldAutoAdv = payload.applyAdvance !== undefined ? !!payload.applyAdvance : autoAdvEnabled;
+          var availAdvP = shouldAutoAdv ? toPaise(computeFinancialSummary(payload.patientId).availableAdvance) : 0;
+          var feeP = toPaise(fee);
+          var advUsedP = Math.min(availAdvP, feeP);
+          var dueAfterAdvP = Math.max(0, feeP - advUsedP);
+          var payRawP = (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) ? toPaise(payload.paymentAmount) : 0;
+          var cashAppliedToChgP = Math.min(dueAfterAdvP, payRawP);
+          var totalChgPaidAmt = fromPaise(advUsedP + cashAppliedToChgP);
+          var remDue = fromPaise(Math.max(0, feeP - advUsedP - cashAppliedToChgP));
           if (fee > 0) {
-            _snap.charges.push({
+            createdChgObj = {
               Charge_ID: 'CHG_TMP_' + Date.now(),
               Patient_ID: payload.patientId,
               Charge_Date: vDate,
@@ -5817,24 +5864,67 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
               Gross_Amount: fee,
               Discount: 0,
               Net_Amount: fee,
-              Amount_Paid: paidAmt,
+              Amount_Paid: totalChgPaidAmt,
               Remaining_Due: remDue,
-              Charge_Status: remDue === 0 ? 'Paid' : (paidAmt > 0 ? 'Partially Paid' : 'Unpaid')
-            });
+              Charge_Status: toPaise(remDue) === 0 ? 'Paid' : (toPaise(totalChgPaidAmt) > 0 ? 'Partially Paid' : 'Unpaid')
+            };
+            _snap.charges.push(createdChgObj);
+            if (advUsedP > 0 && _snap.allocations) {
+              _snap.allocations.push({
+                Allocation_ID: 'ALC_TMP_ADV_' + Date.now(),
+                Patient_ID: payload.patientId,
+                Transaction_ID: 'ADVANCE_WALLET',
+                Charge_ID: createdChgObj.Charge_ID,
+                Source_Type: 'Advance Credit',
+                Amount: fromPaise(advUsedP),
+                Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+                Notes: 'Auto-applied advance credit on attendance'
+              });
+            }
           }
         }
         if (payload.paymentAction === 'paid' && Number(payload.paymentAmount || 0) > 0) {
-          _snap.payments.push({
-            Transaction_ID: 'PAY_TMP_' + Date.now(),
-            Patient_ID: payload.patientId,
-            Transaction_Date: vDate,
-            Created_At: vDate + ' ' + (arrTime || '09:00:00'),
-            Transaction_Type: 'Payment',
-            Amount: Number(payload.paymentAmount),
-            Payment_Mode: payload.paymentMode || 'Cash',
-            Correction_Status: '',
-            Notes: 'Paid on visit ' + vDate
-          });
+          var payTotalP = toPaise(payload.paymentAmount);
+          var chgAllocatedP = createdChgObj ? Math.min(payTotalP, toPaise(createdChgObj.Net_Amount) - (createdChgObj ? toPaise(createdChgObj.Remaining_Due) : 0)) : payTotalP;
+          // Compute actual cash applied to today's charge vs excess when excessAsAdvance is enabled
+          var remDueBeforeCashP = createdChgObj
+            ? Math.max(0, toPaise(createdChgObj.Amount_Paid) - (
+                (_snap.allocations || []).reduce(function (s, al) {
+                  return al.Charge_ID === createdChgObj.Charge_ID && al.Source_Type === 'Advance Credit' ? s + toPaise(al.Amount) : s;
+                }, 0)
+              ))
+            : payTotalP;
+          var excessP = (createdChgObj && payload.excessAsAdvance) ? Math.max(0, payTotalP - remDueBeforeCashP) : 0;
+          var cashPayP = createdChgObj ? Math.max(0, payTotalP - excessP) : payTotalP;
+          var basePayId = 'PAY_TMP_' + Date.now();
+          if (cashPayP > 0) {
+            _snap.payments.push({
+              Transaction_ID: basePayId,
+              Patient_ID: payload.patientId,
+              Transaction_Date: vDate,
+              Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+              Transaction_Type: 'Payment',
+              Amount: fromPaise(cashPayP),
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: createdChgObj ? createdChgObj.Charge_ID : '',
+              Correction_Status: '',
+              Notes: (excessP > 0 ? ('Paid on visit ' + vDate + ' | ₹' + fromPaise(excessP) + ' excess moved to Advance Deposit') : ('Paid on visit ' + vDate))
+            });
+          }
+          if (excessP > 0) {
+            _snap.payments.push({
+              Transaction_ID: 'PAY_TMP_ADV_' + (Date.now() + 2),
+              Patient_ID: payload.patientId,
+              Transaction_Date: vDate,
+              Created_At: vDate + ' ' + (arrTime || '09:00:00'),
+              Transaction_Type: 'Advance Deposit',
+              Amount: fromPaise(excessP),
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: '',
+              Correction_Status: '',
+              Notes: cashPayP > 0 ? ('Excess payment converted to Advance Deposit (from ' + basePayId + ')') : ('Recorded as Advance Deposit on visit ' + vDate)
+            });
+          }
         }
       }
       setSnapshot(_snap);
@@ -6080,6 +6170,29 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
         if (!isInstantAtt && allocDueDates.length > 0 && String(newTxObj.Notes || '').indexOf('[Due Paid:') === -1) {
           newTxObj.Notes = ('[Due Paid: ' + allocDueDates.join(', ') + ']' + (newTxObj.Notes ? ' ' + newTxObj.Notes : '')).slice(0, 250);
         }
+        if (remP > 0 && payload.excessAsAdvance) {
+          var allocTotP = toPaise(txAmt) - remP;
+          var excessAmtVal = fromPaise(remP);
+          if (allocTotP > 0) {
+            newTxObj.Amount = fromPaise(allocTotP);
+            newTxObj.Notes = ((newTxObj.Notes ? newTxObj.Notes + ' | ' : '') + '₹' + excessAmtVal + ' excess moved to Advance Deposit').slice(0, 250);
+            _snap.payments.push({
+              Transaction_ID: 'PAY_TMP_ADV_' + (Date.now() + 3),
+              Patient_ID: payload.patientId,
+              Transaction_Date: tDate,
+              Transaction_Type: 'Advance Deposit',
+              Amount: excessAmtVal,
+              Payment_Mode: payload.paymentMode || 'Cash',
+              Related_Charge_ID: '',
+              Created_At: tDate + (nowTimeStr ? ' ' + nowTimeStr : ' 12:00:00'),
+              Correction_Status: '',
+              Notes: 'Excess payment converted to Advance Deposit (from ' + tmpTxId + ')'
+            });
+          } else {
+            newTxObj.Transaction_Type = 'Advance Deposit';
+            newTxObj.Notes = ((newTxObj.Notes ? newTxObj.Notes + ' | ' : '') + 'Recorded as Advance Deposit').slice(0, 250);
+          }
+        }
       }
       setSnapshot(_snap);
       return true;
@@ -6316,6 +6429,60 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
       return { hasDuplicates: matches.length > 0, matches: matches };
     }
 
+    function buildAdvanceHistory(payments, allocations, charges) {
+      var chMap = {};
+      for (var i = 0; i < (charges || []).length; i++) chMap[charges[i].Charge_ID] = charges[i];
+      var deposits = [], refunds = [];
+      for (var p = 0; p < (payments || []).length; p++) {
+        var tx = payments[p];
+        if (!tx || tx.Correction_Status === 'Voided') continue;
+        if (tx.Transaction_Type === 'Advance Deposit') {
+          var isExcess = String(tx.Notes || '').toLowerCase().indexOf('excess') !== -1;
+          deposits.push({
+            Transaction_ID: tx.Transaction_ID,
+            Date: tx.Transaction_Date,
+            Time: String(tx.Created_At || '').split(' ')[1] || '',
+            Amount: roundMoney(tx.Amount),
+            Payment_Mode: tx.Payment_Mode || 'Cash',
+            Source_Label: isExcess ? 'Excess → Advance' : 'Direct Advance Deposit',
+            Notes: tx.Notes || ''
+          });
+        } else if (tx.Transaction_Type === 'Refund' && (tx.Related_Charge_ID === 'ADVANCE' || String(tx.Notes || '').indexOf('[Advance Refund]') !== -1)) {
+          refunds.push({
+            Transaction_ID: tx.Transaction_ID,
+            Date: tx.Transaction_Date,
+            Amount: roundMoney(tx.Amount),
+            Payment_Mode: tx.Payment_Mode || 'Cash',
+            Notes: tx.Notes || ''
+          });
+        }
+      }
+      deposits.sort(function (a, b) {
+        if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+        return String(b.Transaction_ID) > String(a.Transaction_ID) ? 1 : -1;
+      });
+      var usages = [];
+      for (var a = 0; a < (allocations || []).length; a++) {
+        var al = allocations[a];
+        if (!al || al.Source_Type !== 'Advance Credit' || toPaise(al.Amount) <= 0) continue;
+        var ch = chMap[al.Charge_ID] || {};
+        usages.push({
+          Allocation_ID: al.Allocation_ID,
+          Charge_ID: al.Charge_ID,
+          Date: ch.Charge_Date || String(al.Created_At || '').slice(0, 10),
+          Time: String(al.Created_At || '').split(' ')[1] || '',
+          Description: ch.Description || ch.Charge_Type || 'Visit Fee',
+          Amount: roundMoney(al.Amount),
+          Notes: al.Notes || 'Auto-deducted from Advance'
+        });
+      }
+      usages.sort(function (a, b) {
+        if (a.Date !== b.Date) return a.Date > b.Date ? -1 : 1;
+        return String(b.Allocation_ID) > String(a.Allocation_ID) ? 1 : -1;
+      });
+      return { deposits: deposits, usages: usages, refunds: refunds };
+    }
+
     function getPatientProfile(patientId) {
       if (!_snap || !_byPt.ptMap[patientId]) return null;
       var pt = _byPt.ptMap[patientId];
@@ -6349,6 +6516,7 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
         return outTx;
       });
       var packages = _byPt.packages[patientId] || [];
+      var allocations = _byPt.allocations[patientId] || [];
       var fin = computeFinancialSummary(patientId);
       var completed = attendance.filter(function (a) { return a.Attendance_Status === 'Present'; }).length;
       var absentCount = attendance.filter(function (a) { return a.Attendance_Status === 'Absent'; }).length;
@@ -6369,6 +6537,8 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
         packages: packages,
         charges: charges,
         payments: payments,
+        allocations: allocations,
+        advanceHistory: buildAdvanceHistory(payments, allocations, charges),
         attendanceHistory: attendance,
         appointments: appointments,
         treatmentRecords: treatmentRecords
@@ -7948,40 +8118,40 @@ window.VINDHY_BRAND_ASSETS = {"drPhoto":"data:image/jpeg;base64,/9j/4AAQSkZJRgAB
       return removed;
     }
 
-  return {
-    setSnapshot: setSnapshot,
-    mergePartialSnapshot: mergePartialSnapshot,
-    hasSnapshot: hasSnapshot,
-    getSnapshot: getSnapshot,
-    predictNextPatientId: predictNextPatientId,
-    applyOptimisticPatient: applyOptimisticPatient,
-    applyOptimisticPackage: applyOptimisticPackage,
-    applyOptimisticDeletePackage: applyOptimisticDeletePackage,
-    applyOptimisticCleanupDuplicatePackages: applyOptimisticCleanupDuplicatePackages,
-    getDuplicatePackageAlerts: getDuplicatePackageAlerts,
-    getPackageBillingInfo: getPackageBillingInfo,
-    applyOptimisticPresent: applyOptimisticPresent,
-    applyOptimisticCorrectAttendance: applyOptimisticCorrectAttendance,
-    applyOptimisticPatientPatch: applyOptimisticPatientPatch,
-    applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,
-    applyOptimisticPayment: applyOptimisticPayment,
-    searchPatients: searchPatients,
-    checkDuplicatePatient: checkDuplicatePatient,
-    getPatientProfile: getPatientProfile,
-    getDailyAttendanceBoard: getDailyAttendanceBoard,
-    getAttendanceBillingPreview: getAttendanceBillingPreview,
-    getFollowupsDashboard: getFollowupsDashboard,
-    getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
-    getDashboardSummary: getDashboardSummary,
-    getDailyReport: getDailyReport,
-    getCalendarMonthSummary: getCalendarMonthSummary,
-    getMonthlyReport: getMonthlyReport,
-    getEndOfDaySummary: getEndOfDaySummary,
-    getPendingDuesDetails: getPendingDuesDetails,
-    classifyDueRecoveryTx: classifyDueRecoveryTx,
-    summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
-  };
-})();
+    return {
+      setSnapshot: setSnapshot,
+      mergePartialSnapshot: mergePartialSnapshot,
+      hasSnapshot: hasSnapshot,
+      getSnapshot: getSnapshot,
+      predictNextPatientId: predictNextPatientId,
+      applyOptimisticPatient: applyOptimisticPatient,
+      applyOptimisticPackage: applyOptimisticPackage,
+      applyOptimisticDeletePackage: applyOptimisticDeletePackage,
+      applyOptimisticCleanupDuplicatePackages: applyOptimisticCleanupDuplicatePackages,
+      getDuplicatePackageAlerts: getDuplicatePackageAlerts,
+      getPackageBillingInfo: getPackageBillingInfo,
+      applyOptimisticPresent: applyOptimisticPresent,
+      applyOptimisticCorrectAttendance: applyOptimisticCorrectAttendance,
+      applyOptimisticPatientPatch: applyOptimisticPatientPatch,
+      applyOptimisticAppointmentChange: applyOptimisticAppointmentChange,
+      applyOptimisticPayment: applyOptimisticPayment,
+      searchPatients: searchPatients,
+      checkDuplicatePatient: checkDuplicatePatient,
+      getPatientProfile: getPatientProfile,
+      getDailyAttendanceBoard: getDailyAttendanceBoard,
+      getAttendanceBillingPreview: getAttendanceBillingPreview,
+      getFollowupsDashboard: getFollowupsDashboard,
+      getPaymentsAndDuesOverview: getPaymentsAndDuesOverview,
+      getDashboardSummary: getDashboardSummary,
+      getDailyReport: getDailyReport,
+      getCalendarMonthSummary: getCalendarMonthSummary,
+      getMonthlyReport: getMonthlyReport,
+      getEndOfDaySummary: getEndOfDaySummary,
+      getPendingDuesDetails: getPendingDuesDetails,
+      classifyDueRecoveryTx: classifyDueRecoveryTx,
+      summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
+    };
+  }) ();
 
   /**
    * ClinicAI: Zero-latency local intelligent assistant powered by live clinic snapshot.
@@ -11803,9 +11973,61 @@ var App = (function () {
   }
 
   function renderDueRecoveryBadgeHtml_(tx) {
-    if (!tx || !tx.Is_Due_Recovery) return '';
-    var lbl = tx.Settled_Due_Label || 'Due Paid';
-    return '<div style="margin-top:3px;"><span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;font-size:11px;">' + UI.esc(lbl) + '</span></div>';
+    var html = '';
+    if (tx && tx.Is_Due_Recovery) {
+      var lbl = tx.Settled_Due_Label || 'Due Paid';
+      html += '<div style="margin-top:3px;"><span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;font-size:11px;">' + UI.esc(lbl) + '</span></div>';
+    }
+    if (tx && tx.Transaction_Type === 'Advance Deposit') {
+      var isEx = String(tx.Notes || '').toLowerCase().indexOf('excess') !== -1;
+      html += '<div style="margin-top:3px;"><span class="badge badge-teal" style="font-size:11px;">' + (isEx ? 'Excess → Extra Advance' : 'Extra / Advance Wallet') + '</span></div>';
+    }
+    return html;
+  }
+
+  function renderProfileAdvanceHistoryCard_(prof, pt, fin) {
+    var advH = (prof && prof.advanceHistory) || { deposits: [], usages: [], refunds: [] };
+    if ((!advH.deposits || advH.deposits.length === 0) && (!advH.usages || advH.usages.length === 0) && Number(fin.totalAdvanceDeposits || 0) <= 0) {
+      return '';
+    }
+    var deps = advH.deposits || [];
+    var uses = advH.usages || [];
+    return '<div class="card status-box-teal" style="margin-bottom:16px;">' +
+      '<div class="card-header">' +
+        '<div><h3 class="card-title"><i data-lucide="wallet" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Extra / Advance Money &amp; Auto-Usage History</h3>' +
+        '<div class="help-text">Shows exact date extra money was added as Advance &amp; each date it was auto-used on visits.</div></div>' +
+        '<span class="badge badge-teal" style="font-size:12.5px;">Remaining: ' + UI.money(fin.availableAdvance) + '</span>' +
+      '</div>' +
+      '<div class="card-body">' +
+        '<div class="stat-row-box" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px;">' +
+          '<div class="stat-mini status-box-present"><div class="lbl">Total Extra Submitted</div><div class="val mono" style="color:var(--success);">+' + UI.money(fin.totalAdvanceDeposits) + '</div></div>' +
+          '<div class="stat-mini"><div class="lbl">Auto-Used on Visits</div><div class="val mono" style="color:var(--navy);">-' + UI.money(fin.totalAdvanceUsed) + '</div></div>' +
+          '<div class="stat-mini status-box-teal"><div class="lbl">Available Advance Left</div><div class="val mono" style="color:var(--teal);">' + UI.money(fin.availableAdvance) + '</div></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;">' +
+            '<div style="padding:8px 12px;background:#F0FDFB;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;color:#0F766E;">Extra / Advance Submitted (' + deps.length + ')</div>' +
+            (deps.length === 0 ? '<div class="help-text" style="padding:12px;">No advance deposits recorded yet.</div>' :
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Mode / Source</th><th style="text-align:right;">Amount</th></tr></thead><tbody>' +
+              deps.map(function (d) {
+                return '<tr><td class="mono" style="white-space:nowrap;"><strong>' + UI.esc(UI.date(d.Date)) + '</strong>' + (d.Time ? '<div class="help-text">' + UI.esc(String(d.Time).slice(0, 5)) + '</div>' : '') + '</td>' +
+                  '<td><span class="badge badge-navy">' + UI.esc(d.Payment_Mode) + '</span> <span class="badge badge-teal" style="font-size:10.5px;">' + UI.esc(d.Source_Label) + '</span>' + (d.Notes ? '<div class="help-text">' + UI.esc(UI.dateText(d.Notes)) + '</div>' : '') + '</td>' +
+                  '<td class="mono" style="text-align:right;font-weight:700;color:var(--success);white-space:nowrap;">+' + UI.money(d.Amount) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') +
+          '</div>' +
+          '<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;">' +
+            '<div style="padding:8px 12px;background:#F8FAFC;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;color:var(--navy);">Auto-Used on Present Visits (' + uses.length + ')</div>' +
+            (uses.length === 0 ? '<div class="help-text" style="padding:12px;">Not auto-deducted yet — will automatically apply on next unpaid visit.</div>' :
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Visit / Charge</th><th style="text-align:right;">Used</th></tr></thead><tbody>' +
+              uses.map(function (u) {
+                return '<tr><td class="mono" style="white-space:nowrap;"><strong>' + UI.esc(UI.date(u.Date)) + '</strong>' + (u.Time ? '<div class="help-text">' + UI.esc(String(u.Time).slice(0, 5)) + '</div>' : '') + '</td>' +
+                  '<td>' + UI.esc(UI.dateText(u.Description)) + (u.Notes ? '<div class="help-text">' + UI.esc(UI.dateText(u.Notes)) + '</div>' : '') + '</td>' +
+                  '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);white-space:nowrap;">-' + UI.money(u.Amount) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
   }
 
   function renderTodayDueRecoveryBoxHtml_(d) {
@@ -12669,6 +12891,8 @@ var App = (function () {
       var reminderBtnHtml = allDueWaHref
         ? '<a href="' + UI.esc(allDueWaHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send polite WhatsApp reminder with all due dates and total money"><i data-lucide="message-circle"></i> Send Reminder</a>'
         : '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;" onclick="App.sendProfileDueReminderFallback()" title="Copy polite due reminder message"><i data-lucide="message-circle"></i> Send Reminder</button>';
+      var advHistOv = prof.advanceHistory || { deposits: [], usages: [] };
+      var lastAdvDep = advHistOv.deposits && advHistOv.deposits[0];
       tabBody =
         (dueLookup.dueList.length > 0
           ? '<div class="alert" style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;color:#991B1B;margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
@@ -12677,6 +12901,15 @@ var App = (function () {
                 '<button type="button" class="btn btn-sm" style="background:#DC2626;color:#fff;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Collect Due (' + UI.money(fin.outstandingDues) + ')</button>' +
                 reminderBtnHtml +
               '</div>' +
+            '</div>'
+          : '') +
+        ((fin.totalAdvanceDeposits > 0 || fin.availableAdvance > 0)
+          ? '<div class="alert status-box-teal" style="background:#F0FDFB;border:1px solid #99F6E4;border-left:4px solid var(--teal);color:var(--navy);margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+              '<div><strong style="display:block;margin-bottom:2px;">Extra / Advance Wallet Balance: ' + UI.money(fin.availableAdvance) + '</strong>' +
+                '<div class="help-text" style="color:#0F766E;">Submitted: ' + UI.money(fin.totalAdvanceDeposits) + ' • Auto-Used: ' + UI.money(fin.totalAdvanceUsed) +
+                  (lastAdvDep ? (' • Last Paid Extra: <strong>' + UI.esc(UI.date(lastAdvDep.Date)) + ' (' + UI.money(lastAdvDep.Amount) + ')</strong>') : '') +
+                '</div></div>' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="App.switchProfileTab(\'payments\')">View Advance History →</button>' +
             '</div>'
           : '') +
       '<div class="grid-2">' +
@@ -12775,6 +13008,7 @@ var App = (function () {
           '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Dues</div><div class="kpi-value">' + UI.money(fin.outstandingDues) + '</div><div class="kpi-sub">' + fin.unpaidCharges.length + ' unpaid charge(s)</div></div>' +
           '<div class="kpi-card accent-teal"><div class="kpi-label">Available Advance</div><div class="kpi-value">' + UI.money(fin.availableAdvance) + '</div><div class="kpi-sub">Deposited: ' + UI.money(fin.totalAdvanceDeposits) + ' • Used: ' + UI.money(fin.totalAdvanceUsed) + '</div></div>' +
         '</div>' +
+        renderProfileAdvanceHistoryCard_(prof, pt, fin) +
 
         (pt.Fee_Type === 'Monthly' && prof.currentMonthStatus ?
           '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(UI.month(prof.currentMonthStatus.billingPeriod)) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
@@ -19015,7 +19249,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxzk8h7n","builtAt":"2026-12-23T03:15:31.235Z","parentCommit":"591373738ca16b4bba3d8fc40c99423c925344a9","parentShort":"5913737"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mxzkesjm","builtAt":"2026-12-23T03:20:25.858Z","parentCommit":"c8064848ce4872bbb64f6d04b05136fabba4a23c","parentShort":"c806484"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

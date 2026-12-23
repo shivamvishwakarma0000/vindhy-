@@ -2037,9 +2037,61 @@ var App = (function () {
   }
 
   function renderDueRecoveryBadgeHtml_(tx) {
-    if (!tx || !tx.Is_Due_Recovery) return '';
-    var lbl = tx.Settled_Due_Label || 'Due Paid';
-    return '<div style="margin-top:3px;"><span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;font-size:11px;">' + UI.esc(lbl) + '</span></div>';
+    var html = '';
+    if (tx && tx.Is_Due_Recovery) {
+      var lbl = tx.Settled_Due_Label || 'Due Paid';
+      html += '<div style="margin-top:3px;"><span class="badge" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;font-size:11px;">' + UI.esc(lbl) + '</span></div>';
+    }
+    if (tx && tx.Transaction_Type === 'Advance Deposit') {
+      var isEx = String(tx.Notes || '').toLowerCase().indexOf('excess') !== -1;
+      html += '<div style="margin-top:3px;"><span class="badge badge-teal" style="font-size:11px;">' + (isEx ? 'Excess → Extra Advance' : 'Extra / Advance Wallet') + '</span></div>';
+    }
+    return html;
+  }
+
+  function renderProfileAdvanceHistoryCard_(prof, pt, fin) {
+    var advH = (prof && prof.advanceHistory) || { deposits: [], usages: [], refunds: [] };
+    if ((!advH.deposits || advH.deposits.length === 0) && (!advH.usages || advH.usages.length === 0) && Number(fin.totalAdvanceDeposits || 0) <= 0) {
+      return '';
+    }
+    var deps = advH.deposits || [];
+    var uses = advH.usages || [];
+    return '<div class="card status-box-teal" style="margin-bottom:16px;">' +
+      '<div class="card-header">' +
+        '<div><h3 class="card-title"><i data-lucide="wallet" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Extra / Advance Money &amp; Auto-Usage History</h3>' +
+        '<div class="help-text">Shows exact date extra money was added as Advance &amp; each date it was auto-used on visits.</div></div>' +
+        '<span class="badge badge-teal" style="font-size:12.5px;">Remaining: ' + UI.money(fin.availableAdvance) + '</span>' +
+      '</div>' +
+      '<div class="card-body">' +
+        '<div class="stat-row-box" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px;">' +
+          '<div class="stat-mini status-box-present"><div class="lbl">Total Extra Submitted</div><div class="val mono" style="color:var(--success);">+' + UI.money(fin.totalAdvanceDeposits) + '</div></div>' +
+          '<div class="stat-mini"><div class="lbl">Auto-Used on Visits</div><div class="val mono" style="color:var(--navy);">-' + UI.money(fin.totalAdvanceUsed) + '</div></div>' +
+          '<div class="stat-mini status-box-teal"><div class="lbl">Available Advance Left</div><div class="val mono" style="color:var(--teal);">' + UI.money(fin.availableAdvance) + '</div></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;">' +
+            '<div style="padding:8px 12px;background:#F0FDFB;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;color:#0F766E;">Extra / Advance Submitted (' + deps.length + ')</div>' +
+            (deps.length === 0 ? '<div class="help-text" style="padding:12px;">No advance deposits recorded yet.</div>' :
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Mode / Source</th><th style="text-align:right;">Amount</th></tr></thead><tbody>' +
+              deps.map(function (d) {
+                return '<tr><td class="mono" style="white-space:nowrap;"><strong>' + UI.esc(UI.date(d.Date)) + '</strong>' + (d.Time ? '<div class="help-text">' + UI.esc(String(d.Time).slice(0, 5)) + '</div>' : '') + '</td>' +
+                  '<td><span class="badge badge-navy">' + UI.esc(d.Payment_Mode) + '</span> <span class="badge badge-teal" style="font-size:10.5px;">' + UI.esc(d.Source_Label) + '</span>' + (d.Notes ? '<div class="help-text">' + UI.esc(UI.dateText(d.Notes)) + '</div>' : '') + '</td>' +
+                  '<td class="mono" style="text-align:right;font-weight:700;color:var(--success);white-space:nowrap;">+' + UI.money(d.Amount) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') +
+          '</div>' +
+          '<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#fff;">' +
+            '<div style="padding:8px 12px;background:#F8FAFC;border-bottom:1px solid var(--border);font-weight:700;font-size:12.5px;color:var(--navy);">Auto-Used on Present Visits (' + uses.length + ')</div>' +
+            (uses.length === 0 ? '<div class="help-text" style="padding:12px;">Not auto-deducted yet — will automatically apply on next unpaid visit.</div>' :
+              '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Visit / Charge</th><th style="text-align:right;">Used</th></tr></thead><tbody>' +
+              uses.map(function (u) {
+                return '<tr><td class="mono" style="white-space:nowrap;"><strong>' + UI.esc(UI.date(u.Date)) + '</strong>' + (u.Time ? '<div class="help-text">' + UI.esc(String(u.Time).slice(0, 5)) + '</div>' : '') + '</td>' +
+                  '<td>' + UI.esc(UI.dateText(u.Description)) + (u.Notes ? '<div class="help-text">' + UI.esc(UI.dateText(u.Notes)) + '</div>' : '') + '</td>' +
+                  '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);white-space:nowrap;">-' + UI.money(u.Amount) + '</td></tr>';
+              }).join('') + '</tbody></table></div>') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
   }
 
   function renderTodayDueRecoveryBoxHtml_(d) {
@@ -2903,6 +2955,8 @@ var App = (function () {
       var reminderBtnHtml = allDueWaHref
         ? '<a href="' + UI.esc(allDueWaHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send polite WhatsApp reminder with all due dates and total money"><i data-lucide="message-circle"></i> Send Reminder</a>'
         : '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;" onclick="App.sendProfileDueReminderFallback()" title="Copy polite due reminder message"><i data-lucide="message-circle"></i> Send Reminder</button>';
+      var advHistOv = prof.advanceHistory || { deposits: [], usages: [] };
+      var lastAdvDep = advHistOv.deposits && advHistOv.deposits[0];
       tabBody =
         (dueLookup.dueList.length > 0
           ? '<div class="alert" style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;color:#991B1B;margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
@@ -2911,6 +2965,15 @@ var App = (function () {
                 '<button type="button" class="btn btn-sm" style="background:#DC2626;color:#fff;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Collect Due (' + UI.money(fin.outstandingDues) + ')</button>' +
                 reminderBtnHtml +
               '</div>' +
+            '</div>'
+          : '') +
+        ((fin.totalAdvanceDeposits > 0 || fin.availableAdvance > 0)
+          ? '<div class="alert status-box-teal" style="background:#F0FDFB;border:1px solid #99F6E4;border-left:4px solid var(--teal);color:var(--navy);margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+              '<div><strong style="display:block;margin-bottom:2px;">Extra / Advance Wallet Balance: ' + UI.money(fin.availableAdvance) + '</strong>' +
+                '<div class="help-text" style="color:#0F766E;">Submitted: ' + UI.money(fin.totalAdvanceDeposits) + ' • Auto-Used: ' + UI.money(fin.totalAdvanceUsed) +
+                  (lastAdvDep ? (' • Last Paid Extra: <strong>' + UI.esc(UI.date(lastAdvDep.Date)) + ' (' + UI.money(lastAdvDep.Amount) + ')</strong>') : '') +
+                '</div></div>' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="App.switchProfileTab(\'payments\')">View Advance History →</button>' +
             '</div>'
           : '') +
       '<div class="grid-2">' +
@@ -3009,6 +3072,7 @@ var App = (function () {
           '<div class="kpi-card accent-danger"><div class="kpi-label">Outstanding Dues</div><div class="kpi-value">' + UI.money(fin.outstandingDues) + '</div><div class="kpi-sub">' + fin.unpaidCharges.length + ' unpaid charge(s)</div></div>' +
           '<div class="kpi-card accent-teal"><div class="kpi-label">Available Advance</div><div class="kpi-value">' + UI.money(fin.availableAdvance) + '</div><div class="kpi-sub">Deposited: ' + UI.money(fin.totalAdvanceDeposits) + ' • Used: ' + UI.money(fin.totalAdvanceUsed) + '</div></div>' +
         '</div>' +
+        renderProfileAdvanceHistoryCard_(prof, pt, fin) +
 
         (pt.Fee_Type === 'Monthly' && prof.currentMonthStatus ?
           '<div class="alert alert-info"><div><strong>Current Billing Month (' + UI.esc(UI.month(prof.currentMonthStatus.billingPeriod)) + '):</strong> Status: <strong>' + UI.esc(prof.currentMonthStatus.status) + '</strong> • Monthly Fee: ' + UI.money(prof.currentMonthStatus.monthlyFee) + ' • Paid: ' + UI.money(prof.currentMonthStatus.amountPaid) + ' • Remaining Due: ' + UI.money(prof.currentMonthStatus.remainingDue) + '</div></div>' : '') +
