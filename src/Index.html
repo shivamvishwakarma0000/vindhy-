@@ -1,17 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
-  <title><?= appName ?> — <?= clinicName ?></title>
+  <title>
+    <?= appName ?> —
+    <?= clinicName ?>
+  </title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="dns-prefetch" href="https://script.google.com">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async onload="if(window.UI)UI.refreshIcons()"></script>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet" media="print" onload="this.media='all'">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async
+    onload="if(window.UI)UI.refreshIcons()"></script>
   <?!= include('Styles'); ?>
 </head>
+
 <body>
   <div id="loadingBar" class="loading-bar"></div>
 
@@ -19,40 +27,53 @@
   <div id="lockOverlay" class="lock-overlay">
     <div class="lock-card">
       <div class="lock-brand">
-        <div class="brand-badge" style="width:44px;height:44px;background:#fff;padding:3px;border:1px solid var(--border);overflow:hidden;">
-          <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy" style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
+        <div class="brand-badge"
+          style="width:44px;height:44px;background:#fff;padding:3px;border:1px solid var(--border);overflow:hidden;">
+          <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy"
+            style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
         </div>
         <div>
-          <div style="font-size:15px;font-weight:700;color:var(--navy);line-height:1.25;">VINDHY PHYSIOTHERAPY AND REHAB CENTER</div>
-          <div style="font-size:11px;color:var(--text-muted);letter-spacing:0.04em;margin-top:2px;">MOVE BETTER • FEEL BETTER • LIVE BETTER</div>
+          <div style="font-size:15px;font-weight:700;color:var(--navy);line-height:1.25;">VINDHY PHYSIOTHERAPY AND REHAB
+            CENTER</div>
+          <div style="font-size:11px;color:var(--text-muted);letter-spacing:0.04em;margin-top:2px;">MOVE BETTER • FEEL
+            BETTER • LIVE BETTER</div>
         </div>
       </div>
-      <div id="lockStatusMsg" style="display:none;text-align:center;padding:16px 0;color:var(--text-muted);font-size:13.5px;">
+      <div id="lockStatusMsg"
+        style="display:none;text-align:center;padding:16px 0;color:var(--text-muted);font-size:13.5px;">
         Resuming clinic session...
-        <div style="margin-top:10px;"><button type="button" class="btn btn-secondary btn-sm" onclick="try{localStorage.removeItem('vindhy_session_token');localStorage.removeItem('vindhy_cached_bootstrap_v1');}catch(e){}location.reload();">Enter Password Instead</button></div>
+        <div style="margin-top:10px;"><button type="button" class="btn btn-secondary btn-sm"
+            onclick="try{localStorage.removeItem('vindhy_session_token');localStorage.removeItem('vindhy_cached_bootstrap_v1');}catch(e){}location.reload();">Enter
+            Password Instead</button></div>
       </div>
       <form id="lockForm" onsubmit="App.submitUnlock(event)">
         <div class="form-group">
           <label for="lockPasswordInput">Clinic Access Password</label>
-          <input id="lockPasswordInput" type="password" class="input" placeholder="Enter clinic password" autocomplete="current-password" required autofocus>
+          <input id="lockPasswordInput" type="password" class="input" placeholder="Enter clinic password"
+            autocomplete="current-password" required autofocus>
           <div class="help-text">Stays unlocked on this device for 30 days until you tap Lock.</div>
         </div>
         <div id="lockErrorMsg" class="lock-error"></div>
         <button id="lockSubmitBtn" type="submit" class="btn btn-teal" style="width:100%;margin-top:10px;height:40px;">
           Unlock Clinic App
         </button>
-        <div id="lockDownloadWrap" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
-          <button id="lockDownloadBtn" type="button" class="btn btn-secondary" onclick="App.toggleLockInstallGuide()" style="width:100%;height:38px;border-color:rgba(22,140,137,0.4);color:var(--teal);">
+        <div id="lockDownloadWrap"
+          style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);text-align:center;">
+          <button id="lockDownloadBtn" type="button" class="btn btn-secondary" onclick="App.toggleLockInstallGuide()"
+            style="width:100%;height:38px;border-color:rgba(22,140,137,0.4);color:var(--teal);">
             <i data-lucide="download"></i>
             <span>Download / Install Vindhy App</span>
           </button>
-          <div id="lockInstallGuide" style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:#F0FDFB;border:1px solid #B7ECE7;text-align:left;font-size:12.5px;color:var(--navy);line-height:1.5;">
+          <div id="lockInstallGuide"
+            style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:#F0FDFB;border:1px solid #B7ECE7;text-align:left;font-size:12.5px;color:var(--navy);line-height:1.5;">
             <div style="font-weight:700;margin-bottom:6px;color:var(--teal);">Install "Vindhy" App:</div>
-            <a id="pwaOpenLink" href="https://shivamvishwakarma0000.github.io/vindhy-/" target="_top" class="btn btn-teal btn-sm" style="width:100%;margin-bottom:8px;text-decoration:none;">
+            <a id="pwaOpenLink" href="https://shivamvishwakarma0000.github.io/vindhy-/" target="_top"
+              class="btn btn-teal btn-sm" style="width:100%;margin-bottom:8px;text-decoration:none;">
               Open 1-Tap App Installer (PWA)
             </a>
             <div id="pwaDeviceHint" style="font-size:11.5px;color:var(--text-muted);">
-              • <strong>Android / Desktop Chrome:</strong> Tap <strong>⋮ Menu → Install app</strong> (or Add to Home screen)<br>
+              • <strong>Android / Desktop Chrome:</strong> Tap <strong>⋮ Menu → Install app</strong> (or Add to Home
+              screen)<br>
               • <strong>iPhone / iPad Safari:</strong> Tap <strong>Share → Add to Home Screen</strong><br>
               • <strong>Mac Safari:</strong> Click <strong>File → Add to Dock</strong>
             </div>
@@ -70,7 +91,8 @@
       <div class="sidebar-brand">
         <div class="brand-mark">
           <div class="brand-badge" style="background:#fff;padding:2px;overflow:hidden;">
-            <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy" style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
+            <img src="https://shivamvishwakarma0000.github.io/vindhy-/icon-192.png" alt="Vindhy"
+              style="width:100%;height:100%;object-fit:contain;border-radius:6px;">
           </div>
           <div>
             <div class="brand-title" id="brandClinicName">Vindhy Clinic</div>
@@ -126,7 +148,8 @@
           <button class="nav-item nav-item-backclinic" onclick="App.navigate('dashboard')">
             <i data-lucide="arrow-left"></i><span>Back to Clinic Portal</span>
           </button>
-          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#FCD34D;padding:8px 10px 4px;">
+          <div
+            style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#FCD34D;padding:8px 10px 4px;">
             🏠 Home Visit Portal
           </div>
           <button class="nav-item" data-page="hv-dashboard" onclick="App.navigate('hv-dashboard')">
@@ -170,10 +193,14 @@
           <span id="appUpdateBannerText">New app update available on GitHub.</span>
         </div>
         <div class="app-update-banner-actions">
-          <button type="button" id="appUpdateNowBtn" class="btn btn-sm" style="background:#fff;color:var(--navy);font-weight:700;height:30px;min-height:30px;padding:0 12px;" onclick="App.applyAppUpdateNow()">
+          <button type="button" id="appUpdateNowBtn" class="btn btn-sm"
+            style="background:#fff;color:var(--navy);font-weight:700;height:30px;min-height:30px;padding:0 12px;"
+            onclick="App.applyAppUpdateNow()">
             <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Update Now
           </button>
-          <button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;height:30px;min-height:30px;padding:0 8px;" onclick="App.dismissAppUpdateBanner()" title="Later" aria-label="Dismiss update">✕</button>
+          <button type="button" class="btn btn-sm"
+            style="background:rgba(255,255,255,0.16);color:#fff;height:30px;min-height:30px;padding:0 8px;"
+            onclick="App.dismissAppUpdateBanner()" title="Later" aria-label="Dismiss update">✕</button>
         </div>
       </div>
 
@@ -190,44 +217,20 @@
 
         <div class="topbar-search">
           <i data-lucide="search" class="topbar-search-icon"></i>
-          <input
-            type="search"
-            id="globalSearchInput"
-            class="topbar-search-input ai-glow-input"
-            placeholder="Search or speak patient, phone, ID..."
-            autocomplete="off"
-            aria-label="Global Patient Search"
-            onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)"
-          >
+          <input type="search" id="globalSearchInput" class="topbar-search-input ai-glow-input"
+            placeholder="Search or speak patient, phone, ID..." autocomplete="off" aria-label="Global Patient Search"
+            onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">
           <div class="search-action-cluster">
-            <button
-              type="button"
-              id="globalSearchClearBtn"
-              class="search-clear-btn"
-              onclick="App.clearGlobalSearch()"
-              title="Clear search"
-              aria-label="Clear search"
-            >
+            <button type="button" id="globalSearchClearBtn" class="search-clear-btn" onclick="App.clearGlobalSearch()"
+              title="Clear search" aria-label="Clear search">
               <i data-lucide="x"></i>
             </button>
-            <button
-              type="button"
-              id="globalSearchMicBtn"
-              class="search-mic-btn"
-              onclick="App.toggleSearchVoice()"
-              title="Voice search patient or clinic query"
-              aria-label="Voice search"
-            >
+            <button type="button" id="globalSearchMicBtn" class="search-mic-btn" onclick="App.toggleSearchVoice()"
+              title="Voice search patient or clinic query" aria-label="Voice search">
               <i data-lucide="mic"></i>
             </button>
-            <button
-              type="button"
-              id="globalSearchGoBtn"
-              class="search-go-btn"
-              onclick="App.submitGlobalSearch()"
-              title="Search patient or ask AI"
-              aria-label="Search"
-            >
+            <button type="button" id="globalSearchGoBtn" class="search-go-btn" onclick="App.submitGlobalSearch()"
+              title="Search patient or ask AI" aria-label="Search">
               <i data-lucide="arrow-right"></i>
             </button>
           </div>
@@ -240,13 +243,16 @@
             <span class="user-email-text" id="topbarUserEmail">Clinic User</span>
             <span class="role-tag" id="topbarUserRole">...</span>
           </div>
-          <button class="btn btn-teal btn-sm ai-glow-btn" id="topbarAiBtn" onclick="App.openTopbarAi()" title="Open AI Assistant">
+          <button class="btn btn-teal btn-sm ai-glow-btn" id="topbarAiBtn" onclick="App.openTopbarAi()"
+            title="Open AI Assistant">
             <i data-lucide="sparkles"></i><span class="hide-xs">AI</span>
           </button>
-          <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow(false, true)" title="Sync latest data from Google Sheets">
+          <button class="btn btn-secondary btn-sm" id="syncBtn" onclick="App.syncNow(false, true)"
+            title="Sync latest data from Google Sheets">
             <i data-lucide="refresh-cw"></i>
           </button>
-          <button class="btn btn-soft-navy btn-sm" id="welcomeScreenBtn" onclick="App.openWelcomeScreen()" title="Reception / Welcome Page (Hide dashboard for desk privacy)">
+          <button class="btn btn-soft-navy btn-sm" id="welcomeScreenBtn" onclick="App.openWelcomeScreen()"
+            title="Reception / Welcome Page (Hide dashboard for desk privacy)">
             <i data-lucide="monitor"></i><span class="hide-xs">Welcome</span>
           </button>
           <button class="btn btn-secondary btn-sm" onclick="App.lockClinic()" title="Lock clinic screen">
@@ -318,7 +324,8 @@
   </div>
 
   <!-- Exact Reference-Inspired Welcome / Public Landing Page Overlay -->
-  <section id="clinicWelcomeOverlay" class="welcome-overlay" aria-label="Vindhy Physiotherapy Welcome Page" style="display:none;">
+  <section id="clinicWelcomeOverlay" class="welcome-overlay" aria-label="Vindhy Physiotherapy Welcome Page"
+    style="display:none;">
     <img id="welcomeWatermarkImg" class="welcome-watermark-bg" alt="" aria-hidden="true" style="display:none;">
     <img id="welcomeFullLogoImg" style="display:none;" alt="" aria-hidden="true">
 
@@ -328,7 +335,8 @@
         <header class="welcome-nav">
           <a href="javascript:void(0)" class="welcome-nav-brand" onclick="App.scrollWelcomeTo('welcomeHeroSection')">
             <div class="welcome-brand-logo-slot">
-              <img id="welcomeMiniEmblem" class="welcome-nav-logo" src="./assets/clinic-logo.png" alt="Vindhy Physiotherapy Official Logo">
+              <img id="welcomeMiniEmblem" class="welcome-nav-logo" src="./assets/clinic-logo.png"
+                alt="Vindhy Physiotherapy Official Logo">
             </div>
             <div class="welcome-nav-title">
               <span class="welcome-nav-title-top">VINDHY PHYSIOTHERAPY</span>
@@ -337,27 +345,41 @@
           </a>
 
           <nav class="welcome-nav-links" aria-label="Welcome Navigation">
-            <a href="javascript:void(0)" class="welcome-nav-link active" onclick="App.scrollWelcomeTo('welcomeHeroSection', this)">Home</a>
-            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeServicesSection', this)">Services</a>
-            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeDoctorsSection', this)">Doctors</a>
-            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeAboutSection', this)">About</a>
-            <a href="javascript:void(0)" class="welcome-nav-link" onclick="App.scrollWelcomeTo('welcomeContactSection', this)">Contact</a>
-            <button type="button" class="welcome-nav-cta" onclick="App.scrollWelcomeTo('welcomeContactSection')">Book Appointment</button>
+            <a href="javascript:void(0)" class="welcome-nav-link active"
+              onclick="App.scrollWelcomeTo('welcomeHeroSection', this)">Home</a>
+            <a href="javascript:void(0)" class="welcome-nav-link"
+              onclick="App.scrollWelcomeTo('welcomeServicesSection', this)">Services</a>
+            <a href="javascript:void(0)" class="welcome-nav-link"
+              onclick="App.scrollWelcomeTo('welcomeDoctorsSection', this)">Doctors</a>
+            <a href="javascript:void(0)" class="welcome-nav-link"
+              onclick="App.scrollWelcomeTo('welcomeAboutSection', this)">About</a>
+            <a href="javascript:void(0)" class="welcome-nav-link"
+              onclick="App.scrollWelcomeTo('welcomeContactSection', this)">Contact</a>
+            <button type="button" class="welcome-nav-cta" onclick="App.scrollWelcomeTo('welcomeContactSection')">Book
+              Appointment</button>
           </nav>
 
-          <button type="button" id="welcomeHamburgerBtn" class="welcome-hamburger" aria-label="Toggle Navigation Menu" aria-expanded="false" onclick="App.toggleWelcomeMenu()">
+          <button type="button" id="welcomeHamburgerBtn" class="welcome-hamburger" aria-label="Toggle Navigation Menu"
+            aria-expanded="false" onclick="App.toggleWelcomeMenu()">
             <i data-lucide="menu"></i>
           </button>
         </header>
 
         <div id="welcomeMobileMenu" class="welcome-mobile-menu" aria-hidden="true">
-          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeHeroSection')">Home</a>
-          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeServicesSection')">Services</a>
-          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeDoctorsSection')">Doctors</a>
-          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeAboutSection')">About</a>
-          <a href="javascript:void(0)" class="welcome-mob-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Contact</a>
-          <button type="button" class="welcome-btn-primary" style="width:100%;justify-content:center;" onclick="App.scrollWelcomeTo('welcomeContactSection')">Book Appointment</button>
-          <button type="button" class="welcome-btn-secondary" style="width:100%;justify-content:center;" onclick="App.closeWelcomeScreen()">Open Clinic Management Dashboard →</button>
+          <a href="javascript:void(0)" class="welcome-mob-link"
+            onclick="App.scrollWelcomeTo('welcomeHeroSection')">Home</a>
+          <a href="javascript:void(0)" class="welcome-mob-link"
+            onclick="App.scrollWelcomeTo('welcomeServicesSection')">Services</a>
+          <a href="javascript:void(0)" class="welcome-mob-link"
+            onclick="App.scrollWelcomeTo('welcomeDoctorsSection')">Doctors</a>
+          <a href="javascript:void(0)" class="welcome-mob-link"
+            onclick="App.scrollWelcomeTo('welcomeAboutSection')">About</a>
+          <a href="javascript:void(0)" class="welcome-mob-link"
+            onclick="App.scrollWelcomeTo('welcomeContactSection')">Contact</a>
+          <button type="button" class="welcome-btn-primary" style="width:100%;justify-content:center;"
+            onclick="App.scrollWelcomeTo('welcomeContactSection')">Book Appointment</button>
+          <button type="button" class="welcome-btn-secondary" style="width:100%;justify-content:center;"
+            onclick="App.closeWelcomeScreen()">Open Clinic Management Dashboard →</button>
         </div>
 
         <!-- HeroSection: Soft Mint Left + Teal & Cream Blocks Right -->
@@ -389,7 +411,8 @@
                   <span>Open Clinic Management Dashboard</span>
                   <span aria-hidden="true">→</span>
                 </button>
-                <button type="button" class="welcome-btn-secondary" onclick="App.scrollWelcomeTo('welcomeServicesSection')">
+                <button type="button" class="welcome-btn-secondary"
+                  onclick="App.scrollWelcomeTo('welcomeServicesSection')">
                   <span>Explore Our Services</span>
                   <span aria-hidden="true">→</span>
                 </button>
@@ -400,7 +423,9 @@
             <div class="welcome-hero-right">
               <div class="welcome-photo-stage">
                 <div class="welcome-dr-frame">
-                  <img id="welcomeDrPhotoImg" class="welcome-dr-img" src="./assets/doctor-satyam.png" alt="Dr. Satyam Vishwakarma (PT) — Consultant Physiotherapist" onerror="this.style.display='none';document.getElementById('welcomeDrFallback').style.display='flex';">
+                  <img id="welcomeDrPhotoImg" class="welcome-dr-img" src="./assets/doctor-satyam.png"
+                    alt="Dr. Satyam Vishwakarma (PT) — Consultant Physiotherapist"
+                    onerror="this.style.display='none';document.getElementById('welcomeDrFallback').style.display='flex';">
                   <div id="welcomeDrFallback" class="welcome-dr-placeholder" style="display:none;">
                     <span>DOCTOR IMAGE PLACEHOLDER</span>
                   </div>
@@ -443,26 +468,34 @@
             <article class="welcome-srv-card">
               <div class="welcome-srv-icon"><i data-lucide="bone"></i></div>
               <h3>Orthopedic &amp; Spine Rehabilitation</h3>
-              <p>Focused physiotherapy for back pain, neck pain, joint discomfort, and guided movement rehabilitation.</p>
-              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+              <p>Focused physiotherapy for back pain, neck pain, joint discomfort, and guided movement rehabilitation.
+              </p>
+              <a href="javascript:void(0)" class="welcome-srv-link"
+                onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
             </article>
             <article class="welcome-srv-card">
               <div class="welcome-srv-icon"><i data-lucide="zap"></i></div>
               <h3>Sports Injury Rehabilitation</h3>
-              <p>Recovery-focused care for sports-related injuries, mobility restoration, and safe physical performance.</p>
-              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+              <p>Recovery-focused care for sports-related injuries, mobility restoration, and safe physical performance.
+              </p>
+              <a href="javascript:void(0)" class="welcome-srv-link"
+                onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
             </article>
             <article class="welcome-srv-card">
               <div class="welcome-srv-icon"><i data-lucide="shield-check"></i></div>
               <h3>Post-Operative Rehabilitation</h3>
-              <p>Structured, step-by-step rehabilitation support designed for safe recovery following orthopedic surgery.</p>
-              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+              <p>Structured, step-by-step rehabilitation support designed for safe recovery following orthopedic
+                surgery.</p>
+              <a href="javascript:void(0)" class="welcome-srv-link"
+                onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
             </article>
             <article class="welcome-srv-card">
               <div class="welcome-srv-icon"><i data-lucide="home"></i></div>
               <h3>Home Visit Care</h3>
-              <p>Dedicated doorstep physiotherapy visits for patients requiring comfortable, home-based rehabilitation.</p>
-              <a href="javascript:void(0)" class="welcome-srv-link" onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
+              <p>Dedicated doorstep physiotherapy visits for patients requiring comfortable, home-based rehabilitation.
+              </p>
+              <a href="javascript:void(0)" class="welcome-srv-link"
+                onclick="App.scrollWelcomeTo('welcomeContactSection')">Learn More →</a>
             </article>
           </div>
         </section>
@@ -472,7 +505,8 @@
             <div class="welcome-about-card">
               <span class="welcome-sec-eyebrow">CONSULTANT PHYSIOTHERAPIST</span>
               <h2 class="welcome-sec-title" style="margin-bottom:8px;">Dr. Satyam Vishwakarma (PT)</h2>
-              <p class="welcome-about-text">Dedicated to holistic pain relief, orthopedic &amp; neuro rehabilitation, post-operative recovery, and restoring pain-free movement for every patient.</p>
+              <p class="welcome-about-text">Dedicated to holistic pain relief, orthopedic &amp; neuro rehabilitation,
+                post-operative recovery, and restoring pain-free movement for every patient.</p>
               <div class="welcome-chip-row">
                 <span class="welcome-chip">Orthopedic &amp; Spine Rehab</span>
                 <span class="welcome-chip">Sports &amp; Electrotherapy</span>
@@ -482,7 +516,9 @@
             <div class="welcome-about-card">
               <span class="welcome-sec-eyebrow">ABOUT THE CLINIC</span>
               <h2 class="welcome-sec-title" style="margin-bottom:8px;">Care That Puts Your Recovery First</h2>
-              <p class="welcome-about-text">Vindhy Physiotherapy and Rehab Center combines clinical assessment, personalized rehabilitation plans, and attentive follow-up support to help patients regain comfortable movement.</p>
+              <p class="welcome-about-text">Vindhy Physiotherapy and Rehab Center combines clinical assessment,
+                personalized rehabilitation plans, and attentive follow-up support to help patients regain comfortable
+                movement.</p>
               <div class="welcome-journey-pills">
                 <span>01 • Initial Consultation</span>
                 <span>02 • Clinical Assessment</span>
@@ -501,7 +537,9 @@
               <p class="welcome-contact-addr"><i data-lucide="map-pin"></i> Amrauti Chauraha, Vindhyachal, Mirzapur.</p>
             </div>
             <div class="welcome-contact-actions">
-              <a href="https://www.google.com/maps/search/?api=1&query=Vindhy+Physiotherapy+and+Rehab+Center+Amrauti+Chauraha+Vindhyachal+Mirzapur" target="_blank" rel="noopener" class="welcome-btn-secondary" style="border-color:#B5E4DF;color:#fff;background:rgba(255,255,255,0.08);text-decoration:none;">
+              <a href="https://www.google.com/maps/search/?api=1&query=Vindhy+Physiotherapy+and+Rehab+Center+Amrauti+Chauraha+Vindhyachal+Mirzapur"
+                target="_blank" rel="noopener" class="welcome-btn-secondary"
+                style="border-color:#B5E4DF;color:#fff;background:rgba(255,255,255,0.08);text-decoration:none;">
                 <i data-lucide="navigation"></i>
                 <span>Google Maps Directions</span>
               </a>
@@ -531,4 +569,5 @@
   <?!= include('Components'); ?>
   <?!= include('JavaScript'); ?>
 </body>
+
 </html>

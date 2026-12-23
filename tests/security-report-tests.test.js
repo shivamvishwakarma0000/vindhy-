@@ -625,8 +625,8 @@ test('Multi-page Clinic PDF generator creates valid PDF 1.4 with Page 1 summary 
   let compRaw = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
   compRaw = compRaw.replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
   const sandbox = {
-    window: {}, document: { createElement: () => ({ click: () => {} }), body: { appendChild: () => {}, removeChild: () => {} } },
-    navigator: {}, URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+    window: {}, document: { createElement: () => ({ click: () => { } }), body: { appendChild: () => { }, removeChild: () => { } } },
+    navigator: {}, URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => { } },
     Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; } },
     Date, Math, Object, Array, String, Number, Boolean, RegExp, JSON, Promise, Uint8Array
   };
@@ -2167,19 +2167,19 @@ test('50) Reception / Desk Privacy Welcome page button beside Refresh, watermark
   // Boot Components + JavaScript runtime module in VM and verify App initializes cleanly with zero ReferenceErrors
   const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
   const elems = {};
-  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add() { }, remove() { }, toggle() { }, contains() { return false; } }, innerHTML: '', textContent: '', value: '', setAttribute() { }, scrollIntoView() { }, focus() { }, select() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, appendChild() { } });
   const appCtx = {
     window: null,
     document: {
       getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [],
-      addEventListener: () => {}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
+      addEventListener: () => { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
     },
-    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    addEventListener() { }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
-    localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+    localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, data: { noChange: true, syncVer: '1' } }), text: () => Promise.resolve('{"ok":true,"data":{"noChange":true,"syncVer":"1"}}') }),
-    console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: () => 0, clearTimeout: () => { }, setInterval: () => 0, clearInterval: () => { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
   appCtx.window = appCtx;
@@ -2218,7 +2218,7 @@ test('51) Mobile / Browser Back button steps back 1 screen at a time (Overlay ->
       contains: (c) => set.has(c)
     };
   };
-  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkClassList(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkClassList(), innerHTML: '', textContent: '', value: '', setAttribute() { }, scrollIntoView() { }, focus() { }, select() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, appendChild() { } });
   let pushCount = 0;
   let popHandler = null;
   const storageMap = {
@@ -2244,20 +2244,20 @@ test('51) Mobile / Browser Back button steps back 1 screen at a time (Overlay ->
     window: null,
     history: {
       pushState: () => { pushCount++; },
-      replaceState: () => {}
+      replaceState: () => { }
     },
     document: {
       getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [],
-      addEventListener: () => {}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
+      addEventListener: () => { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html')
     },
     addEventListener: (ev, fn) => { if (ev === 'popstate') popHandler = fn; },
-    removeEventListener: () => {},
+    removeEventListener: () => { },
     matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
-    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem(k, v){ storageMap[k] = String(v); }, removeItem(k){ delete storageMap[k]; } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem(k, v) { storageMap[k] = String(v); }, removeItem(k) { delete storageMap[k]; } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, data: { noChange: true, syncVer: '1' } }), text: () => Promise.resolve('{"ok":true,"data":{"noChange":true,"syncVer":"1"}}') }),
-    console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: () => 0, clearTimeout: () => { }, setInterval: () => 0, clearInterval: () => { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
   ctx.window = ctx;
@@ -2563,12 +2563,12 @@ test('57) Safari Load failed recovery: doGet JSONP endpoint & client fetch -> XH
   const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
 
   const elems = {};
-  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){return false;} }, innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: { add() { }, remove() { }, toggle() { }, contains() { return false; } }, innerHTML: '', textContent: '', value: '', setAttribute() { }, scrollIntoView() { }, focus() { }, select() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, appendChild() { } });
   let jsonpScriptsRun = 0;
   const appCtx = {
     window: null,
     document: {
-      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {},
+      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => { },
       body: mkEl('body'), documentElement: mkEl('html'),
       head: {
         appendChild: (node) => {
@@ -2580,14 +2580,14 @@ test('57) Safari Load failed recovery: doGet JSONP endpoint & client fetch -> XH
           }
         }
       },
-      createElement: () => ({ style: {}, setAttribute(){}, remove(){} })
+      createElement: () => ({ style: {}, setAttribute() { }, remove() { } })
     },
-    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    addEventListener() { }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15' },
-    localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+    localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.reject(new TypeError('Load failed')),
-    console, setTimeout: (fn, ms) => (ms <= 60 ? 0 : 1), clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, TypeError, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: (fn, ms) => (ms <= 60 ? 0 : 1), clearTimeout: () => { }, setInterval: () => 0, clearInterval: () => { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, TypeError, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     atob: (s) => Buffer.from(s, 'base64').toString('binary'),
     unescape: (s) => decodeURIComponent(s.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))))
@@ -2701,12 +2701,12 @@ test('60) Home Visit portal persists across page reloads, background bootstrap s
       const s = new Set();
       return { add: (c) => s.add(c), remove: (c) => s.delete(c), toggle: (c, f) => (f === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (f ? s.add(c) : s.delete(c))), contains: (c) => s.has(c) };
     };
-    const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+    const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute() { }, scrollIntoView() { }, focus() { }, select() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, appendChild() { } });
     let popFn = null;
     const ctx = {
-      window: null, history: { pushState(){}, replaceState(){} },
-      document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
-      addEventListener: (ev, fn) => { if (ev === 'popstate') popFn = fn; }, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+      window: null, history: { pushState() { }, replaceState() { } },
+      document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+      addEventListener: (ev, fn) => { if (ev === 'popstate') popFn = fn; }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
       navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
       localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
       location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
@@ -2714,7 +2714,7 @@ test('60) Home Visit portal persists across page reloads, background bootstrap s
         ok: true,
         text: () => Promise.resolve(JSON.stringify({ ok: true, data: { locked: false, bootstrapData: { configured: true, dbStatus: { valid: true }, today: '2026-12-13', currentMonth: '2026-12', user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: {}, enums: {}, snapshot: snap, dashboard: env.apiGetDashboard('2026-12-13').data } } }))
       }),
-      console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+      console, setTimeout: () => 0, clearTimeout() { }, setInterval: () => 0, clearInterval() { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
       btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
     };
     ctx.window = ctx;
@@ -2822,7 +2822,7 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
     const s = new Set();
     return { add: (c) => s.add(c), remove: (c) => s.delete(c), toggle: (c, f) => (f === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (f ? s.add(c) : s.delete(c))), contains: (c) => s.has(c) };
   };
-  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute(){}, scrollIntoView(){}, focus(){}, select(){}, addEventListener(){}, querySelector(){return null;}, querySelectorAll(){return [];}, appendChild(){} });
+  const mkEl = (id) => elems[id] || (elems[id] = { id, dataset: {}, style: {}, classList: mkCl(), innerHTML: '', textContent: '', value: '', setAttribute() { }, scrollIntoView() { }, focus() { }, select() { }, addEventListener() { }, querySelector() { return null; }, querySelectorAll() { return []; }, appendChild() { } });
   const storageMap = {
     vindhy_session_token: 'tok-62',
     vindhy_cached_bootstrap_v1: JSON.stringify({
@@ -2832,14 +2832,14 @@ test('62) Dashboard Present (Today) KPI box opens modal listing all Present pati
     })
   };
   const ctx = {
-    window: null, history: { pushState(){}, replaceState(){} },
-    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
-    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    window: null, history: { pushState() { }, replaceState() { } },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener() { }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
     localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"locked":true}}') }),
-    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: () => 0, clearTimeout() { }, setInterval: () => 0, clearInterval() { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
   ctx.window = ctx;
@@ -2980,7 +2980,7 @@ test('64) Settling a pending due attributes extra collected amount and patient n
           toggle(c, f) { if (f === undefined ? !this._s.has(c) : f) this._s.add(c); else this._s.delete(c); },
           contains(c) { return this._s.has(c); }
         },
-        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() { }
       };
     }
     return elems[id];
@@ -2993,14 +2993,14 @@ test('64) Settling a pending due attributes extra collected amount and patient n
     })
   };
   const ctx = {
-    window: null, history: { pushState(){}, replaceState(){} },
-    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
-    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    window: null, history: { pushState() { }, replaceState() { } },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener() { }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
     localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
-    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: () => 0, clearTimeout() { }, setInterval: () => 0, clearInterval() { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
   ctx.window = ctx;
@@ -3105,8 +3105,8 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
     if (!elems[id]) {
       elems[id] = {
         id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
-        classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f===undefined?!this._s.has(c):f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
-        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
+        classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { if (f === undefined ? !this._s.has(c) : f) this._s.add(c); else this._s.delete(c); }, contains(c) { return this._s.has(c); } },
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() { }
       };
     }
     return elems[id];
@@ -3119,14 +3119,14 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
     })
   };
   const ctx = {
-    window: null, history: { pushState(){}, replaceState(){} },
-    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
-    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    window: null, history: { pushState() { }, replaceState() { } },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() { }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    addEventListener() { }, removeEventListener() { }, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
     localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
     fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
-    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    console, setTimeout: () => 0, clearTimeout() { }, setInterval: () => 0, clearInterval() { }, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
   ctx.window = ctx;
@@ -3141,6 +3141,8 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   const calHtml = elems.mainContent.innerHTML;
   assert.match(calHtml, /id="calMonthPicker"[^>]*type="month"[^>]*value="2026-12"/);
   assert.match(calHtml, /cal-grid/);
+  assert.match(calHtml, /Daily Attendance Trend/);
+  assert.match(calHtml, /cal-trend-svg/);
   const calSummary = ctx.Store.getCalendarMonthSummary('2026-12');
   assert.equal(calSummary.totalPresent, 5);
   assert.equal(calSummary.activeDays, 4);
@@ -3151,7 +3153,14 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   ctx.App.shiftCalendarMonth(-1);
   assert.match(elems.mainContent.innerHTML, /value="2026-11"/);
 
-  // 2) Verify Patient Profile Unpaid Dues box shows BOTH "Collect Due (₹800)" AND polite "Send Reminder" with all 4 dates & ₹800 total
+  // Check Dashboard top toolbar removes "Statistics Date:" label & keeps Refresh alongside date picker, and breakdown table enforces white-space:nowrap
+  ctx.App.loadDashboard();
+  const dashHtml = elems.mainContent.innerHTML;
+  assert.doesNotMatch(dashHtml, /Statistics Date:/);
+  assert.match(dashHtml, /id="dashDatePicker"[\s\S]{0,400}refreshSection\('dashboard'/);
+  assert.match(dashHtml, /<td class="mono" style="white-space:nowrap;">₹200/);
+
+  // 2) Verify Patient Profile Unpaid Dues box shows BOTH "Collect Due (₹800)" AND formatted polite "Send Reminder" with all 4 dates & ₹800 total
   ctx.App.openProfile(pId, 'overview');
   const profHtml = elems.mainContent.innerHTML;
   assert.match(profHtml, /Collect Due \(₹800\)/);
@@ -3160,10 +3169,10 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   assert.ok(waMatch, 'Send Reminder WhatsApp link must sit beside Collect Due');
   const decodedMsg = decodeURIComponent(waMatch[1].split('?text=')[1]);
   assert.match(decodedMsg, /Payal Multi Due/);
-  assert.match(decodedMsg, /₹800/);
-  assert.match(decodedMsg, /19\/12\/2026/);
-  assert.match(decodedMsg, /20\/12\/2026/);
-  assert.match(decodedMsg, /21\/12\/2026/);
-  assert.match(decodedMsg, /22\/12\/2026/);
-  assert.ok(decodedMsg.length < 280, 'Reminder message must stay polite and concise: ' + decodedMsg);
+  assert.match(decodedMsg, /\*Total Due: ₹800\*/);
+  assert.match(decodedMsg, /• 19\/12\/2026 — ₹200/);
+  assert.match(decodedMsg, /• 20\/12\/2026 — ₹200/);
+  assert.match(decodedMsg, /• 21\/12\/2026 — ₹200/);
+  assert.match(decodedMsg, /• 22\/12\/2026 — ₹200/);
+  assert.ok(decodedMsg.length < 300, 'Reminder message must stay polite and concise: ' + decodedMsg);
 });
