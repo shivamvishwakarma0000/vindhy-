@@ -15,6 +15,7 @@ var App = (function () {
     reportMonth: '',
     reportStartDate: '',
     reportEndDate: '',
+    calendarMonth: '',
     eodDate: '',
     eodTab: 'all',
     hvDate: '',
@@ -56,7 +57,6 @@ var App = (function () {
     activeModalSubmitLock: false,
     activeProfileData: null,
     payLedgerDueOnly: false,
-    calendarMonth: '',
     lastSyncVer: '',
     lastSyncCheckAt: 0
   };
@@ -794,12 +794,12 @@ var App = (function () {
   function refreshActivePageView() {
     if (state.page === 'dashboard') loadDashboard();
     else if (state.page === 'patients') loadPatients();
-    else if (state.page === 'calendar') loadCalendar();
     else if (state.page === 'attendance') loadAttendance();
     else if (state.page === 'eod') loadEndOfDay();
     else if (state.page === 'followups') loadFollowups();
     else if (state.page === 'payments') loadPayments();
     else if (state.page === 'reports') loadReports();
+    else if (state.page === 'calendar') loadCalendar();
     else if (isHvPage(state.page)) loadHomeVisitPortal();
     else if (state.page === 'profile' && state.selectedPatientId) {
       openProfile(resolveAliasedId(state.selectedPatientId));
@@ -1095,7 +1095,6 @@ var App = (function () {
     state.followupDate = data.today;
     state.reportDate = data.today;
     state.reportMonth = data.currentMonth;
-    state.calendarMonth = state.calendarMonth || data.currentMonth;
     state.eodDate = state.eodDate || data.today;
     state.configured = data.configured;
     state.dbStatus = data.dbStatus;
@@ -1320,13 +1319,13 @@ var App = (function () {
     if (normPage === 'dashboard') { updateChrome('dashboard', 'Dashboard'); loadDashboard(); }
     else if (page === 'ai') { updateChrome('ai', 'Clinic AI Assistant'); loadAiAssistant(); }
     else if (page === 'patients') { updateChrome('patients', 'Patients Directory'); loadPatients(); }
-    else if (page === 'calendar') { updateChrome('calendar', 'Attendance Calendar'); loadCalendar(); }
     else if (page === 'register') { updateChrome('register', 'Register Patient'); renderRegisterPatient(); }
     else if (page === 'attendance') { updateChrome('attendance', 'Daily Attendance'); loadAttendance(); }
     else if (page === 'eod') { updateChrome('eod', 'End of Day Summary'); loadEndOfDay(); }
     else if (page === 'followups') { updateChrome('followups', 'Follow-up Management'); loadFollowups(); }
     else if (page === 'payments') { updateChrome('payments', 'Payments & Dues'); loadPayments(); }
     else if (page === 'reports') { updateChrome('reports', 'Clinic Reports'); loadReports(); }
+    else if (page === 'calendar') { updateChrome('calendar', 'Attendance Calendar'); loadCalendar(); }
     else if (page === 'homevisit' || page === 'hv-dashboard') { state.page = 'hv-dashboard'; updateChrome('hv-dashboard', 'Home Visit Dashboard'); loadHomeVisitPortal(); }
     else if (page === 'hv-attendance') { updateChrome('hv-attendance', 'Attendance'); loadHomeVisitPortal(); }
     else if (page === 'hv-patients') { updateChrome('hv-patients', 'Patients Directory'); loadHomeVisitPortal(); }
@@ -1565,10 +1564,6 @@ var App = (function () {
     document.addEventListener('click', function (e) {
       if (!e.target.closest('.topbar-search')) {
         dropdown.classList.remove('open');
-      }
-      var heroDd = document.getElementById('dashHeroSearchDropdown');
-      if (heroDd && !e.target.closest('.dash-hero-search-wrap')) {
-        heroDd.classList.remove('open');
       }
     });
   }
@@ -2075,334 +2070,51 @@ var App = (function () {
     loadDashboard();
   }
 
-  function getTimeGreeting_() {
-    var hr = new Date().getHours();
-    if (hr < 12) return 'Good Morning!';
-    if (hr < 17) return 'Good Afternoon!';
-    return 'Good Evening!';
-  }
-
-  function buildDashSearchHtml_(queryVal) {
-    var q = String(queryVal || '').trim();
-    if (q.length < 2) return '';
-    var res = Store.hasSnapshot() ? Store.searchPatients(q, { page: 1, pageSize: 6 }) : null;
-    if (!res) return '';
-    if (!res.items || res.items.length === 0) {
-      return '<div style="padding:18px 14px;text-align:center;">' +
-        '<div style="font-weight:600;color:var(--color-navy);margin-bottom:4px;">No patient found for "' + UI.esc(q) + '"</div>' +
-        '<div class="help-text" style="margin-bottom:10px;">Try searching by full name, phone number, or patient ID.</div>' +
-        '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
-          '<button type="button" class="btn btn-teal btn-sm" onclick="App.askAi(\'' + UI.esc(q.replace(/'/g, '')) + '\')"><i data-lucide="sparkles"></i> Ask AI</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'register\')"><i data-lucide="user-plus"></i> Add Patient</button>' +
-        '</div>' +
-      '</div>';
-    }
-    return '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
-      res.items.map(function (pt) {
-        var callHref = UI.phoneHref(pt.Phone_Number);
-        var waHref = UI.whatsappHref(pt.Phone_Number);
-        return '<div class="search-result-item" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">' +
-          '<div style="min-width:0;">' +
-            '<div class="search-result-title"><span>' + UI.esc(pt.Patient_Name) + '</span> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span></div>' +
-            '<div class="search-result-meta">' + UI.esc(pt.Phone_Number || 'No phone') + ' • ' + UI.esc(UI.packageMeta(pt).label) + '</div>' +
-          '</div>' +
-          '<div class="search-result-right" style="flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap;">' +
-            (callHref ? '<a href="' + UI.esc(callHref) + '" onclick="event.stopPropagation()" class="btn btn-success-outline btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;"><i data-lucide="phone"></i></a>' : '') +
-            (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="btn btn-sm" style="height:28px;min-height:28px;padding:0 9px;text-decoration:none;background:#EAF6F0;color:#198B65;border:1px solid #B7E4CE;"><i data-lucide="message-circle"></i></a>' : '') +
-            (Number(pt.Outstanding_Dues) > 0 ? '<span class="badge badge-danger">Due ' + UI.money(pt.Outstanding_Dues) + '</span>' : UI.statusBadge(pt.Patient_Status)) +
-          '</div>' +
-        '</div>';
-      }).join('');
-  }
-
-  function onDashHeroSearchInput(val) {
-    var dd = document.getElementById('dashHeroSearchDropdown');
-    var clearBtn = document.getElementById('dashHeroClearBtn');
-    var q = String(val || '').trim();
-    if (clearBtn) clearBtn.style.display = q.length > 0 ? 'inline-flex' : 'none';
-    if (!dd) return;
-    if (q.length < 2) {
-      dd.classList.remove('open');
-      dd.innerHTML = '';
-      return;
-    }
-    if (Store.hasSnapshot()) {
-      dd.innerHTML = buildDashSearchHtml_(q);
-      dd.classList.add('open');
-      UI.refreshIcons();
-    } else {
-      callApi('apiSearchPatients', q, { page: 1, pageSize: 6 }).then(function (res) {
-        var inp = document.getElementById('dashHeroSearchInput');
-        if (!inp || inp.value.trim() !== q) return;
-        if (!res.items || res.items.length === 0) {
-          dd.innerHTML = '<div style="padding:16px;text-align:center;">No patient found for "' + UI.esc(q) + '"</div>';
-        } else {
-          dd.innerHTML = '<div class="search-dropdown-header">Matching Patients (' + res.total + ')</div>' +
-            res.items.map(function (pt) {
-              return '<div class="search-result-item" onclick="App.openProfile(\'' + UI.esc(pt.Patient_ID) + '\')">' +
-                '<div><strong>' + UI.esc(pt.Patient_Name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.Patient_ID) + '</span><div class="help-text">' + UI.esc(pt.Phone_Number || '') + '</div></div>' +
-                UI.statusBadge(pt.Patient_Status) +
-              '</div>';
-            }).join('');
-        }
-        dd.classList.add('open');
-        UI.refreshIcons();
-      });
-    }
-  }
-
-  function submitDashHeroSearch() {
-    var inp = document.getElementById('dashHeroSearchInput');
-    if (!inp) return;
-    var q = inp.value.trim();
-    if (!q) { inp.focus(); return; }
-    if (Store.hasSnapshot()) {
-      var res = Store.searchPatients(q, { page: 1, pageSize: 6 });
-      if (res.items && res.items.length === 1 && q.toUpperCase() === String(res.items[0].Patient_ID).toUpperCase()) {
-        openProfile(res.items[0].Patient_ID);
-        return;
-      }
-      if (res.items && res.items.length > 0) {
-        onDashHeroSearchInput(q);
-        return;
-      }
-    }
-    askAi(q);
-  }
-
-  function triggerDashHeroVoice() {
-    var btn = document.getElementById('dashHeroMicBtn');
-    var inp = document.getElementById('dashHeroSearchInput');
-    startVoiceCapture(btn, {
-      onInterim: function (txt) {
-        if (inp) { inp.value = txt; onDashHeroSearchInput(txt); }
-      },
-      onFinal: function (spoken) {
-        if (!inp || !spoken) return;
-        inp.value = spoken;
-        onDashHeroSearchInput(spoken);
-        if (/\b(call|dial|ring|whatsapp|what\s*app)\b/i.test(spoken)) {
-          askAi(spoken);
-        }
-      }
-    });
-  }
-
-  function buildCollectionTrendSvgHtml_(dailyRows) {
-    if (!dailyRows || dailyRows.length < 2) return '';
-    var rows = dailyRows.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(-14);
-    if (rows.length < 2) return '';
-    var vals = rows.map(function (r) { return Number(r.totalPaid || 0); });
-    var maxV = Math.max.apply(null, vals.concat([100]));
-    var W = 520, H = 128, padL = 12, padR = 12, padT = 14, padB = 22;
-    var plotW = W - padL - padR, plotH = H - padT - padB;
-    var pts = rows.map(function (r, idx) {
-      var x = padL + (rows.length === 1 ? plotW / 2 : (idx * plotW / (rows.length - 1)));
-      var y = padT + plotH - ((Number(r.totalPaid || 0) / maxV) * plotH);
-      return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, val: Number(r.totalPaid || 0), date: r.date };
-    });
-    var pathD = pts.map(function (p, i) { return (i === 0 ? 'M' : 'L') + p.x + ' ' + p.y; }).join(' ');
-    var areaD = pathD + ' L' + pts[pts.length - 1].x + ' ' + (padT + plotH) + ' L' + pts[0].x + ' ' + (padT + plotH) + ' Z';
-    var circles = pts.map(function (p) {
-      return '<circle cx="' + p.x + '" cy="' + p.y + '" r="3.5" fill="#168D83" stroke="#FFFFFF" stroke-width="1.5"><title>' +
-        UI.esc(UI.date(p.date)) + ': ' + UI.esc(UI.money(p.val)) + '</title></circle>';
-    }).join('');
-    var xStart = UI.date(rows[0].date).slice(0, 5);
-    var xEnd = UI.date(rows[rows.length - 1].date).slice(0, 5);
-    return '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border);">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-        '<span style="font-size:12px;font-weight:600;color:var(--color-navy);">Daily Collection Trend (Recent ' + rows.length + ' days)</span>' +
-        '<span class="help-text">Peak: ' + UI.money(maxV) + '</span>' +
-      '</div>' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;overflow:visible;" role="img" aria-label="Daily collection trend">' +
-        '<line x1="' + padL + '" y1="' + (padT + plotH * 0.5) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH * 0.5) + '" stroke="#EEF2F6" stroke-width="1"/>' +
-        '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#E6EBF0" stroke-width="1"/>' +
-        '<path d="' + areaD + '" fill="rgba(22, 141, 131, 0.09)"/>' +
-        '<path d="' + pathD + '" fill="none" stroke="#168D83" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-        circles +
-        '<text x="' + padL + '" y="' + (H - 4) + '" font-size="10" fill="#778491">' + UI.esc(xStart) + '</text>' +
-        '<text x="' + (W - padR) + '" y="' + (H - 4) + '" font-size="10" fill="#778491" text-anchor="end">' + UI.esc(xEnd) + '</text>' +
-      '</svg>' +
-    '</div>';
-  }
-
-  function buildRecentActivityCardHtml_(d) {
-    if (!Store.hasSnapshot()) return '';
-    var snap = Store.getSnapshot();
-    var ptMap = {};
-    for (var i = 0; i < (snap.patients || []).length; i++) ptMap[snap.patients[i].Patient_ID] = snap.patients[i];
-    var events = [];
-
-    var recentPay = (snap.payments || []).slice().reverse().slice(0, 10);
-    for (var p = 0; p < recentPay.length; p++) {
-      var tx = recentPay[p];
-      if (!tx || tx.Correction_Status === 'Voided') continue;
-      var ptP = ptMap[tx.Patient_ID] || {};
-      var txTm = String(tx.Created_At || '').split(' ')[1] || '';
-      events.push({
-        sortKey: String(tx.Transaction_Date || '') + ' ' + (txTm || '12:00:00'),
-        icon: 'indian-rupee',
-        bg: tx.Transaction_Type === 'Refund' ? '#FCEEEE' : '#EAF6F0',
-        color: tx.Transaction_Type === 'Refund' ? '#D65353' : '#198B65',
-        patientId: tx.Patient_ID,
-        name: ptP.Patient_Name || tx.Patient_ID,
-        desc: (tx.Transaction_Type || 'Payment') + ' (' + (tx.Payment_Mode || 'Cash') + ')' + (tx.Notes ? ' • ' + UI.dateText(String(tx.Notes).slice(0, 42)) : ''),
-        time: UI.date(tx.Transaction_Date) + (txTm ? ' • ' + txTm.slice(0, 5) : ''),
-        amountHtml: '<strong class="mono" style="color:' + (tx.Transaction_Type === 'Refund' ? 'var(--color-danger)' : 'var(--color-success)') + ';">' + UI.money(tx.Amount) + '</strong>'
-      });
-    }
-
-    var dayAtt = (snap.attendance || []).filter(function (a) { return a && a.Visit_Date === d.date && (a.Attendance_Status === 'Present' || a.Attendance_Status === 'Absent'); }).slice(-6);
-    for (var a = 0; a < dayAtt.length; a++) {
-      var att = dayAtt[a];
-      var ptA = ptMap[att.Patient_ID] || {};
-      var attTm = att.Arrival_Time || String(att.Created_At || '').split(' ')[1] || '';
-      events.push({
-        sortKey: String(att.Visit_Date || '') + ' ' + (attTm || '09:00:00'),
-        icon: att.Attendance_Status === 'Present' ? 'check-circle-2' : 'x-circle',
-        bg: att.Attendance_Status === 'Present' ? '#E7F4F2' : '#FCEEEE',
-        color: att.Attendance_Status === 'Present' ? '#168D83' : '#D65353',
-        patientId: att.Patient_ID,
-        name: ptA.Patient_Name || att.Patient_ID,
-        desc: 'Attendance marked ' + att.Attendance_Status + (att.Session_Number ? ' (Session #' + att.Session_Number + ')' : ''),
-        time: UI.date(att.Visit_Date) + (attTm ? ' • ' + String(attTm).slice(0, 5) : ''),
-        amountHtml: '<span class="badge ' + (att.Attendance_Status === 'Present' ? 'badge-success' : 'badge-danger') + '">' + UI.esc(att.Attendance_Status) + '</span>'
-      });
-    }
-
-    if (events.length === 0) return '';
-    events.sort(function (x, y) { return x.sortKey > y.sortKey ? -1 : 1; });
-    events = events.slice(0, 6);
-
-    return '<div class="dash-section">' +
-      '<div class="dash-section-head"><div><h2 class="dash-section-title">Recent Activity</h2><div class="dash-section-sub">Latest recorded payments and attendance updates.</div></div></div>' +
-      '<div class="card"><div class="card-body" style="padding:0;">' +
-        events.map(function (ev) {
-          return '<div class="activity-row" onclick="App.openProfile(\'' + UI.esc(ev.patientId) + '\')">' +
-            '<div style="display:flex;align-items:center;gap:12px;min-width:0;">' +
-              '<div class="qa-icon-tile" style="width:36px;height:36px;background:' + ev.bg + ';color:' + ev.color + ';"><i data-lucide="' + ev.icon + '" style="width:18px;height:18px;"></i></div>' +
-              '<div style="min-width:0;">' +
-                '<div style="font-weight:600;color:var(--color-navy);font-size:13.5px;">' + UI.esc(ev.name) + '</div>' +
-                '<div class="help-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px;">' + UI.esc(ev.desc) + ' • ' + UI.esc(ev.time) + '</div>' +
-              '</div>' +
-            '</div>' +
-            '<div style="flex-shrink:0;">' + ev.amountHtml + '</div>' +
-          '</div>';
-        }).join('') +
-      '</div></div>' +
-    '</div>';
-  }
-
   function renderDashboardFromData(d) {
     updateChrome('dashboard', 'Dashboard');
     if (!d) return;
-
-    var notifDot = document.getElementById('topbarNotifDot');
-    if (notifDot) {
-      var hasNotif = Number(d.outstandingPatientDues || 0) > 0 || Number(d.overdueFollowups || 0) > 0;
-      notifDot.style.display = hasNotif ? 'block' : 'none';
-    }
 
     var isToday = d.date === state.today;
     var dispDate = UI.date(d.date);
     var monLbl = UI.month(d.monthKey || String(d.date || '').slice(0, 7));
     var modesList = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'];
-    var modeIconMap = { 'Cash': 'banknote', 'UPI': 'smartphone', 'Card': 'credit-card', 'Bank Transfer': 'receipt', 'Other': 'receipt' };
     var todayModesMap = d.paymentModesBreakdown || {};
     var monthModesMap = d.monthModesBreakdown || {};
     var allTimeModesMap = d.allTimeModesBreakdown || {};
 
     var modesHtml = modesList.map(function (mode) {
-      var amt = Number(todayModesMap[mode] || 0);
-      if ((mode === 'Bank Transfer' || mode === 'Other') && amt === 0) return '';
-      return '<div class="fin-method-row">' +
-        '<div class="fin-method-left"><span class="fin-method-icon"><i data-lucide="' + (modeIconMap[mode] || 'receipt') + '"></i></span><span>' + UI.esc(mode) + '</span></div>' +
-        '<strong class="mono" style="font-size:14.5px;color:var(--color-navy);">' + UI.money(amt) + '</strong>' +
-      '</div>';
+      return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);">' +
+        '<span style="color:var(--text-muted);">' + UI.esc(mode) + '</span>' +
+        '<strong class="mono">' + UI.money(todayModesMap[mode] || 0) + '</strong></div>';
     }).join('');
-    if (!modesHtml) {
-      modesHtml = '<div class="help-text" style="padding:10px 0;">No cash, UPI, or card payments recorded yet on ' + UI.esc(dispDate) + '.</div>';
-    }
 
     var allTimeProbablePaid = Math.round((Number(d.allTimeCollection || 0) + Number(d.outstandingPatientDues || 0)) * 100) / 100;
-    var monthDailyRows = Store.hasSnapshot()
-      ? ((Store.getMonthlyReport({ yearMonth: d.monthKey || String(d.date || '').slice(0, 7) }) || {}).dailyBreakdown || [])
-      : [];
-
     var monthAndTotalModesHtml =
       '<div class="stat-row-box" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px;">' +
         '<div class="stat-mini status-box-present" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Money actually received this month &amp; All-Time Probable Paid (Paid + Due)">' +
           '<div class="lbl">Already Paid (' + UI.esc(monLbl) + ')</div>' +
-          '<div class="val mono" style="color:var(--color-success);">' + UI.money(d.monthCollection || 0) + '</div>' +
-          '<div class="help-text" style="margin-top:3px;">All-Time Probable Paid (Paid + Due): <strong class="mono" style="color:var(--color-navy);">' + UI.money(allTimeProbablePaid) + '</strong></div>' +
+          '<div class="val mono" style="color:var(--success);">' + UI.money(d.monthCollection || 0) + '</div>' +
+          '<div class="help-text" style="margin-top:3px;">All-Time Probable Paid (Paid + Due): <strong class="mono" style="color:var(--navy);">' + UI.money(allTimeProbablePaid) + '</strong></div>' +
           '<div class="help-text" style="margin-top:1px;font-size:10.5px;">Paid: ' + UI.money(d.allTimeCollection || 0) + ' + Due: ' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
         '</div>' +
         '<div class="stat-mini ' + (Number(d.monthUnpaidPending || 0) > 0 ? 'status-box-due' : '') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\')" title="Tap to view unpaid / postponed dues for ' + UI.esc(monLbl) + '">' +
           '<div class="lbl" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? '#991B1B' : 'inherit') + ';">Due Money (' + UI.esc(monLbl) + ') →</div>' +
-          '<div class="val mono" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? 'var(--color-danger)' : 'var(--color-navy)') + ';">' + UI.money(d.monthUnpaidPending || 0) + '</div>' +
+          '<div class="val mono" style="color:' + (Number(d.monthUnpaidPending || 0) > 0 ? 'var(--danger)' : 'var(--navy)') + ';">' + UI.money(d.monthUnpaidPending || 0) + '</div>' +
           '<div class="help-text" style="margin-top:3px;">All-Time Clinic Dues: <strong class="mono">' + UI.money(d.outstandingPatientDues || 0) + '</strong></div>' +
         '</div>' +
       '</div>' +
-      '<div style="font-size:11.5px;font-weight:600;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:0.4px;margin:4px 0 6px;">Payment Methods (' + UI.esc(monLbl) + ' &amp; All-Time)</div>' +
+      '<div style="font-size:12px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:0.3px;margin:4px 0 6px;">Payment Methods (' + UI.esc(monLbl) + ' &amp; All-Time)</div>' +
       '<div class="table-wrap"><table><thead><tr><th>Method</th><th style="text-align:right;">Month (' + UI.esc(monLbl) + ')</th><th style="text-align:right;">All-Time Paid</th></tr></thead><tbody>' +
       modesList.map(function (mode) {
         return '<tr><td><strong>' + UI.esc(mode) + '</strong></td>' +
-          '<td class="mono" style="text-align:right;font-weight:700;color:var(--color-success);">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
-          '<td class="mono" style="text-align:right;font-weight:700;color:var(--color-navy);">' + UI.money(allTimeModesMap[mode] || 0) + '</td></tr>';
+          '<td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(monthModesMap[mode] || 0) + '</td>' +
+          '<td class="mono" style="text-align:right;font-weight:700;color:var(--navy);">' + UI.money(allTimeModesMap[mode] || 0) + '</td></tr>';
       }).join('') +
       '</tbody></table></div>' +
-      buildCollectionTrendSvgHtml_(monthDailyRows);
-
-    var attentionRows = [];
-    if (Number(d.outstandingPatientDues || 0) > 0) {
-      attentionRows.push(
-        '<div class="attention-row" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')">' +
-          '<div style="display:flex;align-items:center;gap:12px;min-width:0;">' +
-            '<div class="qa-icon-tile" style="background:#FCEEEE;color:#D65353;"><i data-lucide="wallet"></i></div>' +
-            '<div style="min-width:0;"><div style="font-weight:600;color:var(--color-navy);">Outstanding Payments</div><div class="help-text">Patients with pending payment balances.</div></div>' +
-          '</div>' +
-          '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">' +
-            '<span class="badge badge-danger mono">' + UI.money(d.outstandingPatientDues) + '</span>' +
-            '<span style="font-size:12.5px;font-weight:600;color:var(--color-primary);display:inline-flex;align-items:center;gap:4px;">View Dues <i data-lucide="chevron-right" style="width:15px;height:15px;"></i></span>' +
-          '</div>' +
-        '</div>'
-      );
-    }
-    if (Number(d.overdueFollowups || 0) > 0) {
-      attentionRows.push(
-        '<div class="attention-row" onclick="App.navigate(\'followups\')">' +
-          '<div style="display:flex;align-items:center;gap:12px;min-width:0;">' +
-            '<div class="qa-icon-tile" style="background:#FFF5E5;color:#D69A32;"><i data-lucide="phone-missed"></i></div>' +
-            '<div style="min-width:0;"><div style="font-weight:600;color:var(--color-navy);">Overdue Follow-ups</div><div class="help-text">Patients requiring contact.</div></div>' +
-          '</div>' +
-          '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">' +
-            '<span class="badge badge-warning">' + d.overdueFollowups + ' overdue</span>' +
-            '<span style="font-size:12.5px;font-weight:600;color:var(--color-primary);display:inline-flex;align-items:center;gap:4px;">View Follow-ups <i data-lucide="chevron-right" style="width:15px;height:15px;"></i></span>' +
-          '</div>' +
-        '</div>'
-      );
-    }
-    if (Number(d.pendingAttendance || 0) > 0) {
-      attentionRows.push(
-        '<div class="attention-row" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">' +
-          '<div style="display:flex;align-items:center;gap:12px;min-width:0;">' +
-            '<div class="qa-icon-tile" style="background:#EDF3FB;color:#527EBD;"><i data-lucide="calendar-clock"></i></div>' +
-            '<div style="min-width:0;"><div style="font-weight:600;color:var(--color-navy);">Attendance Updates</div><div class="help-text">Attendance entries requiring attention.</div></div>' +
-          '</div>' +
-          '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">' +
-            '<span class="badge badge-navy">' + d.pendingAttendance + ' pending</span>' +
-            '<span style="font-size:12.5px;font-weight:600;color:var(--color-primary);display:inline-flex;align-items:center;gap:4px;">View Attendance <i data-lucide="chevron-right" style="width:15px;height:15px;"></i></span>' +
-          '</div>' +
-        '</div>'
-      );
-    }
-
-    var attentionHtml = attentionRows.length > 0
-      ? '<div class="dash-section">' +
-          '<div class="dash-section-head"><div><h2 class="dash-section-title">Needs Your Attention</h2><div class="dash-section-sub">Important activities requiring your action.</div></div></div>' +
-          '<div class="attention-list">' + attentionRows.join('') + '</div>' +
-        '</div>'
-      : '';
+      '<div class="help-text" style="margin-top:10px;">Paid shows actual money received (Cash/UPI/etc.); Due Money shows unpaid &amp; accrued Postpaid balances separately. ' +
+        'Month Budget Billed: <strong class="mono">' + UI.money(d.monthBilledBudget || 0) + '</strong>' +
+        ((d.monthRefunds > 0 || d.allTimeRefunds > 0) ? ' • Refunds (Mo/Total): ' + UI.money(d.monthRefunds || 0) + ' / ' + UI.money(d.allTimeRefunds || 0) : '') +
+      '</div>';
 
     var schedHtml = (!d.todayScheduleRows || d.todayScheduleRows.length === 0)
       ? UI.emptyState('calendar', 'No appointments on ' + dispDate, 'Schedule follow-ups or add a walk-in patient from Daily Attendance.',
@@ -2441,189 +2153,90 @@ var App = (function () {
         }).join('') +
         '</div>';
 
+    var monthDailyRows = Store.hasSnapshot()
+      ? ((Store.getMonthlyReport({ yearMonth: d.monthKey || String(d.date || '').slice(0, 7) }) || {}).dailyBreakdown || [])
+      : [];
     var dashDailyStripHtml = monthDailyRows.length > 0
-      ? '<div class="card dash-section">' +
+      ? '<div class="card" style="margin-bottom:18px;">' +
           '<div class="card-header"><div><h3 class="card-title">Day-by-Day Paid &amp; Due Summary (' + UI.esc(monLbl) + ')</h3>' +
             '<div class="help-text">Tap any date to inspect Present patients, Cash, UPI &amp; Due for that day</div></div>' +
-            '<button class="btn btn-teal btn-sm" onclick="App.switchReportsTab(\'monthly\'); App.navigate(\'reports\');">Full Monthly Report <i data-lucide="arrow-right"></i></button>' +
+            '<button class="btn btn-teal btn-sm" onclick="App.switchReportsTab(\'monthly\'); App.navigate(\'reports\');">Full Monthly Report →</button>' +
           '</div>' +
           '<div class="card-body" style="padding:0;">' + renderDailyBreakdownTableHtml(monthDailyRows) + '</div>' +
         '</div>'
       : '';
 
-    var supportsVoice = typeof window !== 'undefined' && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-    var colSubText = Number(d.todayDueRecoveryTotal || 0) > 0
-      ? ('Includes Due Paid: +' + UI.money(d.todayDueRecoveryTotal) + ' · All Present: ' + UI.money(d.todayPresentTotalValue || 0))
-      : ('All Present (' + (isToday ? 'Today' : dispDate) + '): ' + UI.money(d.todayPresentTotalValue || 0));
-
     document.getElementById('mainContent').innerHTML =
       renderDuplicatePackageAlertHtml((Store.hasSnapshot() && Store.getDuplicatePackageAlerts) ? Store.getDuplicatePackageAlerts() : []) +
-      renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
-      renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
-
-      /* SECTION 02: GREETING & DATE PICKER */
-      '<div class="dash-greeting-bar">' +
-        '<div>' +
-          '<h2 class="dash-greeting-title">' + UI.esc(getTimeGreeting_()) + '</h2>' +
-          '<div class="dash-greeting-sub"><span>Here is your clinic overview for ' + (isToday ? 'today' : UI.esc(dispDate)) + '.</span><span class="badge badge-teal mono">' + UI.esc(dispDate) + '</span></div>' +
+      '<div class="toolbar">' +
+        '<div class="toolbar-group">' +
+          '<label for="dashDatePicker" style="margin:0;">Statistics Date:</label>' +
+          '<input id="dashDatePicker" type="date" class="input" style="width:170px;" value="' + UI.esc(d.date) + '" onchange="App.onDashboardDateChange(this.value)">' +
+          (!isToday ? '<button class="btn btn-secondary btn-sm" onclick="App.onDashboardDateChange(\'' + UI.esc(state.today) + '\')">Back to Today</button>' : '<span class="badge badge-teal">Today</span>') +
         '</div>' +
-        '<div class="dash-date-pill-wrap">' +
-          '<label class="dash-date-trigger" for="dashDatePicker" title="Select statistics date">' +
-            '<i data-lucide="calendar-days"></i>' +
-            '<input id="dashDatePicker" type="date" value="' + UI.esc(d.date) + '" onchange="App.onDashboardDateChange(this.value)">' +
-          '</label>' +
-          (!isToday ? '<button class="btn btn-secondary btn-sm" onclick="App.onDashboardDateChange(\'' + UI.esc(state.today) + '\')">Today</button>' : '') +
+        '<div class="toolbar-group">' +
           '<button class="btn ' + (state.justRefreshedSection === 'dashboard' ? 'btn-confirm-pulse' : 'btn-secondary') + ' btn-sm" onclick="App.refreshSection(\'dashboard\', this)">' +
             (state.justRefreshedSection === 'dashboard' ? '<i data-lucide="check"></i> Refreshed' : '<i data-lucide="refresh-cw"></i> Refresh') +
           '</button>' +
         '</div>' +
       '</div>' +
 
-      /* SECTION 03: FULL-WIDTH PATIENT SEARCH BAR */
-      '<div class="dash-hero-search-wrap">' +
-        '<div class="dash-hero-search-box">' +
-          '<i data-lucide="search" class="dash-hero-search-icon"></i>' +
-          '<input type="search" id="dashHeroSearchInput" class="dash-hero-search-input" placeholder="Search patients by name, phone number or patient ID..." autocomplete="off" oninput="App.onDashHeroSearchInput(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();App.submitDashHeroSearch();}">' +
-          '<div class="search-action-cluster" style="right:8px;">' +
-            '<button type="button" id="dashHeroClearBtn" class="search-clear-btn" style="display:none;" onclick="var i=document.getElementById(\'dashHeroSearchInput\');if(i){i.value=\'\';App.onDashHeroSearchInput(\'\');i.focus();}" aria-label="Clear search"><i data-lucide="x"></i></button>' +
-            (supportsVoice ? '<button type="button" id="dashHeroMicBtn" class="search-mic-btn" onclick="App.triggerDashHeroVoice()" title="Voice Search" aria-label="Voice search"><i data-lucide="mic"></i></button>' : '') +
-            '<button type="button" class="search-go-btn" onclick="App.submitDashHeroSearch()" aria-label="Search patients"><i data-lucide="arrow-right"></i></button>' +
-          '</div>' +
+      renderDuplicateAttendanceAlertHtml(d.duplicatePresentAlerts, d.date) +
+      renderDuplicatePackageAlertHtml(d.duplicateActivePackageAlerts || (Store.hasSnapshot() && Store.getDuplicatePackageAlerts ? Store.getDuplicatePackageAlerts() : [])) +
+      '<div class="kpi-grid">' +
+        '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.openPresentPatientsModal(\'' + UI.esc(d.date) + '\')" title="Tap to view all Present patients on ' + UI.esc(dispDate) + '">' +
+          '<div class="kpi-label"><span>Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</span><span style="font-size:11px;font-weight:600;color:var(--success);">Tap View →</span></div>' +
+          '<div class="kpi-value">' + d.presentToday + '</div>' +
+          '<div class="kpi-sub">New: ' + d.newPatientsToday + ' • Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' • <strong style="color:#B45309;">+' + d.extraSameDayToday + ' 2nd visit</strong>') : '') + '</div>' +
         '</div>' +
-        '<div id="dashHeroSearchDropdown" class="dash-hero-search-dropdown"></div>' +
-      '</div>' +
-
-      /* SECTION 04: QUICK ACTIONS */
-      '<div class="dash-section">' +
-        '<div class="dash-section-head"><div><h2 class="dash-section-title">Quick Actions</h2><div class="dash-section-sub">Frequently used clinic operations.</div></div></div>' +
-        '<div class="qa-grid">' +
-          '<button type="button" class="qa-card" onclick="App.navigate(\'register\')">' +
-            '<div class="qa-icon-tile" style="background:#E7F4F2;color:#168D83;"><i data-lucide="user-plus"></i></div>' +
-            '<div><div class="qa-title">Add Patient</div><div class="qa-desc">Register a new patient.</div></div>' +
-          '</button>' +
-          '<button type="button" class="qa-card" onclick="App.navigate(\'attendance\')">' +
-            '<div class="qa-icon-tile" style="background:#EDF3FB;color:#527EBD;"><i data-lucide="calendar-check"></i></div>' +
-            '<div><div class="qa-title">Attendance</div><div class="qa-desc">Manage today\'s attendance.</div></div>' +
-          '</button>' +
-          '<button type="button" class="qa-card" onclick="App.openRecordPaymentModal()">' +
-            '<div class="qa-icon-tile" style="background:#FFF5E5;color:#D69A32;"><i data-lucide="wallet"></i></div>' +
-            '<div><div class="qa-title">Collect Payment</div><div class="qa-desc">Record a patient payment.</div></div>' +
-          '</button>' +
-          '<button type="button" class="qa-card" onclick="App.navigate(\'followups\')">' +
-            '<div class="qa-icon-tile" style="background:#F2EEFA;color:#8265B5;"><i data-lucide="phone-call"></i></div>' +
-            '<div><div class="qa-title">Follow-ups</div><div class="qa-desc">Contact patients.</div></div>' +
-          '</button>' +
+        '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'payments\')" title="Received today &amp; total value of all Present patients today (Paid + Due + Package daily rate)"><div class="kpi-label">Collection (' + (isToday ? 'Today' : UI.esc(dispDate)) + ')</div><div class="kpi-value">' + UI.money(d.todayPaymentCollection) + '</div><div class="kpi-sub">All Present (' + (isToday ? 'Today' : UI.esc(dispDate)) + '): <strong class="mono" style="color:var(--navy);">' + UI.money(d.todayPresentTotalValue || 0) + '</strong></div></div>' +
+        '<div class="kpi-card ' + (Number(d.todayNewDues || 0) > 0 ? 'accent-warning' : 'accent-teal') + '" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')" title="Tap to view dues generated on ' + UI.esc(dispDate) + '">' +
+          '<div class="kpi-label"><span>' + (isToday ? 'Today Due' : UI.esc(dispDate) + ' Due') + '</span><span style="font-size:11px;font-weight:600;color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--text-muted)') + ';">Tap View →</span></div>' +
+          '<div class="kpi-value" style="color:' + (Number(d.todayNewDues || 0) > 0 ? '#B45309' : 'var(--navy)') + ';">' + UI.money(d.todayNewDues || 0) + '</div>' +
+          '<div class="kpi-sub">Unpaid on ' + UI.esc(dispDate) + ' • Not in earned</div>' +
+        '</div>' +
+        '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')" title="Tap to view all pending clinic dues">' +
+          '<div class="kpi-label"><span>Total Due</span><span style="font-size:11px;font-weight:600;color:var(--danger);">View All →</span></div>' +
+          '<div class="kpi-value" style="color:var(--danger);">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
+          '<div class="kpi-sub">Month (' + UI.esc(monLbl) + '): ' + UI.money(d.monthUnpaidPending || 0) + ' • All unpaid</div>' +
         '</div>' +
       '</div>' +
 
-      /* SECTION 05: TODAY'S OVERVIEW */
-      '<div class="dash-section">' +
-        '<div class="dash-section-head">' +
-          '<div><h2 class="dash-section-title">Today\'s Overview</h2><div class="dash-section-sub">Your clinic\'s daily performance at a glance.</div></div>' +
-          '<span class="badge badge-navy mono">' + UI.esc(dispDate) + '</span>' +
-        '</div>' +
-        '<div class="saas-kpi-grid">' +
-          '<div class="saas-kpi-card" onclick="App.openPresentPatientsModal(\'' + UI.esc(d.date) + '\')">' +
-            '<div class="saas-kpi-top"><span class="saas-kpi-label">Present Today</span><div class="saas-kpi-icon" style="background:#EAF6F0;color:#198B65;"><i data-lucide="users"></i></div></div>' +
-            '<div class="saas-kpi-val">' + d.presentToday + '</div>' +
-            '<div class="saas-kpi-sub">New: ' + d.newPatientsToday + ' · Existing: ' + d.existingPatientsToday + (d.extraSameDayToday > 0 ? (' · +' + d.extraSameDayToday + ' 2nd visit') : '') + '</div>' +
-            '<div class="saas-kpi-foot"><span>View Attendance</span><i data-lucide="arrow-up-right"></i></div>' +
-          '</div>' +
-          '<div class="saas-kpi-card" onclick="App.navigate(\'payments\')">' +
-            '<div class="saas-kpi-top"><span class="saas-kpi-label">Today\'s Collection</span><div class="saas-kpi-icon" style="background:#E7F4F2;color:#168D83;"><i data-lucide="indian-rupee"></i></div></div>' +
-            '<div class="saas-kpi-val" style="color:var(--color-primary);">' + UI.money(d.todayPaymentCollection) + '</div>' +
-            '<div class="saas-kpi-sub">' + UI.esc(colSubText) + '</div>' +
-            '<div class="saas-kpi-foot"><span>View Payments</span><i data-lucide="arrow-up-right"></i></div>' +
-          '</div>' +
-          '<div class="saas-kpi-card" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'date\')">' +
-            '<div class="saas-kpi-top"><span class="saas-kpi-label">Today\'s Due</span><div class="saas-kpi-icon" style="background:#FFF5E5;color:#D69A32;"><i data-lucide="clock"></i></div></div>' +
-            '<div class="saas-kpi-val" style="color:' + (Number(d.todayNewDues || 0) > 0 ? '#D69A32' : 'var(--color-navy)') + ';">' + UI.money(d.todayNewDues || 0) + '</div>' +
-            '<div class="saas-kpi-sub">Unpaid amount for today\'s scheduled payments.</div>' +
-            '<div class="saas-kpi-foot"><span>View Pending</span><i data-lucide="arrow-up-right"></i></div>' +
-          '</div>' +
-          '<div class="saas-kpi-card" onclick="App.openPendingDuesModal(\'' + UI.esc(d.date) + '\', \'all\')">' +
-            '<div class="saas-kpi-top"><span class="saas-kpi-label">Total Outstanding</span><div class="saas-kpi-icon" style="background:#FCEEEE;color:#D65353;"><i data-lucide="circle-alert"></i></div></div>' +
-            '<div class="saas-kpi-val" style="color:' + (Number(d.outstandingPatientDues || 0) > 0 ? '#D65353' : 'var(--color-navy)') + ';">' + UI.money(d.outstandingPatientDues || 0) + '</div>' +
-            '<div class="saas-kpi-sub">All unpaid balances (Month: ' + UI.money(d.monthUnpaidPending || 0) + ').</div>' +
-            '<div class="saas-kpi-foot"><span>View All Dues</span><i data-lucide="arrow-up-right"></i></div>' +
-          '</div>' +
+      '<div class="stat-row-box dash-mini-strip">' +
+        '<div class="stat-mini" onclick="App.navigate(\'patients\')" style="cursor:pointer;"><div class="lbl">Registered</div><div class="val">' + d.totalRegisteredPatients + '</div></div>' +
+        '<div class="stat-mini status-box-teal" onclick="App.navigate(\'patients\')" style="cursor:pointer;"><div class="lbl">Active</div><div class="val">' + d.activePatients + '</div></div>' +
+        '<div class="stat-mini status-box-present" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Walk-ins</div><div class="val">' + d.walkInsToday + '</div></div>' +
+        '<div class="stat-mini status-box-pending" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Pending</div><div class="val">' + d.pendingAttendance + '</div></div>' +
+        '<div class="stat-mini status-box-due" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')" style="cursor:pointer;"><div class="lbl">Absent</div><div class="val">' + d.absentToday + '</div></div>' +
+        '<div class="stat-mini" onclick="App.navigate(\'followups\')" style="cursor:pointer;" title="Upcoming follow-ups &amp; overdue count">' +
+          '<div class="lbl">Follow-ups</div>' +
+          '<div class="val">' + d.upcomingFollowups + '</div>' +
+          '<div style="font-size:10.5px;margin-top:2px;font-weight:600;color:' + (d.overdueFollowups > 0 ? 'var(--danger)' : 'var(--text-muted)') + ';">Overdue: ' + d.overdueFollowups + '</div>' +
         '</div>' +
       '</div>' +
 
-      /* SECTION 06: PATIENT OVERVIEW */
-      '<div class="dash-section">' +
-        '<div class="dash-section-head"><div><h2 class="dash-section-title">Patient Overview</h2><div class="dash-section-sub">Monitor your patient database and daily activity.</div></div></div>' +
-        '<div class="pt-ov-grid">' +
-          '<div class="pt-ov-card" onclick="App.navigate(\'patients\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#EDF3FB;color:#527EBD;"><i data-lucide="users"></i></div>' +
-            '<div class="pt-ov-num">' + d.totalRegisteredPatients + '</div>' +
-            '<div class="pt-ov-lbl">Registered Patients</div>' +
-          '</div>' +
-          '<div class="pt-ov-card" onclick="App.navigate(\'patients\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#EAF6F0;color:#198B65;"><i data-lucide="user-check"></i></div>' +
-            '<div class="pt-ov-num">' + d.activePatients + '</div>' +
-            '<div class="pt-ov-lbl">Active Patients</div>' +
-          '</div>' +
-          '<div class="pt-ov-card" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#FFF5E5;color:#D69A32;"><i data-lucide="clock"></i></div>' +
-            '<div class="pt-ov-num">' + d.pendingAttendance + '</div>' +
-            '<div class="pt-ov-lbl">Pending Patients</div>' +
-          '</div>' +
-          '<div class="pt-ov-card" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#E7F4F2;color:#168D83;"><i data-lucide="footprints"></i></div>' +
-            '<div class="pt-ov-num">' + d.walkInsToday + '</div>' +
-            '<div class="pt-ov-lbl">Walk-ins Today</div>' +
-          '</div>' +
-          '<div class="pt-ov-card" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#FCEEEE;color:#D65353;"><i data-lucide="user-x"></i></div>' +
-            '<div class="pt-ov-num">' + d.absentToday + '</div>' +
-            '<div class="pt-ov-lbl">Absent Today</div>' +
-          '</div>' +
-          '<div class="pt-ov-card" onclick="App.navigate(\'followups\')">' +
-            '<div class="qa-icon-tile" style="width:36px;height:36px;background:#F2EEFA;color:#8265B5;"><i data-lucide="phone-call"></i></div>' +
-            '<div class="pt-ov-num">' + d.upcomingFollowups + '</div>' +
-            '<div class="pt-ov-lbl">Follow-ups</div>' +
-            '<div style="font-size:11.5px;font-weight:600;color:' + (d.overdueFollowups > 0 ? '#D65353' : 'var(--color-text-secondary)') + ';">' + d.overdueFollowups + ' overdue</div>' +
+
+      '<div class="grid-2" style="margin-bottom:18px;">' +
+        '<div class="card">' +
+          '<div class="card-header"><h3 class="card-title">Today Collection (' + UI.esc(dispDate) + ')</h3></div>' +
+          '<div class="card-body">' +
+            modesHtml +
+            '<div style="display:flex;justify-content:space-between;padding-top:12px;font-size:15px;"><strong>Today Total Received</strong><strong class="mono" style="color:var(--success);">' + UI.money(d.todayPaymentCollection) + '</strong></div>' +
+            (Number(d.todayDueRecoveryTotal || 0) > 0
+              ? '<div class="help-text" style="margin-top:4px;font-weight:600;color:var(--navy);">Same-day / Advance: ' + UI.money(Math.max(0, Number(d.todayPaymentCollection || 0) - Number(d.todayDueRecoveryTotal || 0))) + ' + Due Paid: <span style="color:#B45309;">' + UI.money(d.todayDueRecoveryTotal) + '</span></div>'
+              : '<div class="help-text" style="margin-top:6px;">Only cash/UPI/card actually received on ' + UI.esc(dispDate) + '.</div>') +
+            renderTodayDueRecoveryBoxHtml_(d) +
+            (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:4px;color:var(--danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
           '</div>' +
         '</div>' +
-      '</div>' +
-
-      /* SECTION 07: FINANCIAL OVERVIEW */
-      '<div class="dash-section">' +
-        '<div class="dash-section-head"><div><h2 class="dash-section-title">Today\'s Collection</h2><div class="dash-section-sub">Payment breakdown by payment method.</div></div></div>' +
-        '<div class="grid-2">' +
-          '<div class="card">' +
-            '<div class="card-body">' +
-              '<div style="padding-bottom:14px;border-bottom:1px solid var(--color-border);margin-bottom:8px;">' +
-                '<div class="mono" style="font-size:28px;font-weight:700;color:var(--color-navy);letter-spacing:-0.02em;">' + UI.money(d.todayPaymentCollection) + '</div>' +
-                '<div class="help-text" style="margin-top:2px;">Total money received today (' + UI.esc(dispDate) + ').</div>' +
-              '</div>' +
-              modesHtml +
-              '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0 4px;border-top:1px solid var(--color-border);margin-top:6px;">' +
-                '<strong style="color:var(--color-navy);font-size:14.5px;">Total Collection</strong>' +
-                '<strong class="mono" style="color:var(--color-primary);font-size:20px;">' + UI.money(d.todayPaymentCollection) + '</strong>' +
-              '</div>' +
-              (Number(d.todayDueRecoveryTotal || 0) > 0
-                ? '<div class="help-text" style="margin-top:2px;font-weight:600;color:var(--color-navy);">Same-day / Advance: ' + UI.money(Math.max(0, Number(d.todayPaymentCollection || 0) - Number(d.todayDueRecoveryTotal || 0))) + ' + Due Paid: <span style="color:#D69A32;">' + UI.money(d.todayDueRecoveryTotal) + '</span></div>'
-                : '') +
-              renderTodayDueRecoveryBoxHtml_(d) +
-              (d.todayRefunds > 0 ? '<div class="help-text" style="margin-top:6px;color:var(--color-danger);">Refunds issued on ' + UI.esc(dispDate) + ': ' + UI.money(d.todayRefunds) + '</div>' : '') +
-              '<div style="margin-top:14px;"><button type="button" class="btn btn-teal" style="width:100%;" onclick="App.switchPaymentsTab(\'ledger\'); App.navigate(\'payments\');"><i data-lucide="receipt"></i> View Payment History</button></div>' +
-            '</div>' +
+        '<div class="card">' +
+          '<div class="card-header"><h3 class="card-title">Monthly Record (' + UI.esc(monLbl) + ') — Paid vs Due</h3>' +
+            '<button class="btn btn-secondary btn-sm" onclick="App.navigate(\'payments\')">Payments →</button>' +
           '</div>' +
-          '<div class="card">' +
-            '<div class="card-header"><h3 class="card-title">Monthly Record (' + UI.esc(monLbl) + ') — Paid vs Due</h3>' +
-              '<button class="btn btn-secondary btn-sm" onclick="App.navigate(\'payments\')">Payments <i data-lucide="arrow-right"></i></button>' +
-            '</div>' +
-            '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
-          '</div>' +
+          '<div class="card-body">' + monthAndTotalModesHtml + '</div>' +
         '</div>' +
       '</div>' +
-
-      attentionHtml +
-      buildRecentActivityCardHtml_(d) +
       dashDailyStripHtml +
-
       '<div class="card">' +
         '<div class="card-header"><h3 class="card-title">Schedule Snapshot (' + UI.esc(dispDate) + ')</h3>' +
           '<button class="btn btn-secondary btn-sm" onclick="App.openAttendanceForDate(\'' + UI.esc(d.date) + '\')">Open Attendance</button>' +
@@ -2631,109 +2244,6 @@ var App = (function () {
         '<div class="card-body" style="padding:0;">' + schedHtml + '</div>' +
       '</div>';
 
-    UI.refreshIcons();
-  }
-
-  /* ================== ATTENDANCE CALENDAR PAGE ================== */
-  function loadCalendar() {
-    var ym = state.calendarMonth || state.currentMonth || String(state.today || '').slice(0, 7);
-    state.calendarMonth = ym;
-    updateChrome('calendar', 'Attendance Calendar');
-    if (Store.hasSnapshot()) {
-      renderCalendarView(Store.getMonthlyCalendar(ym));
-      return;
-    }
-    renderCalendarView({ yearMonth: ym, daysInMonth: 30, firstWeekday: 0, totalPresentVisits: 0, activeDaysCount: 0, avgPerActiveDay: 0, days: [] });
-  }
-
-  function setCalendarMonth(ym) {
-    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return;
-    state.calendarMonth = ym;
-    loadCalendar();
-  }
-
-  function shiftCalendarMonth(delta) {
-    var cur = state.calendarMonth || state.currentMonth || String(state.today || '').slice(0, 7);
-    var parts = cur.split('-').map(Number);
-    var dt = new Date(Date.UTC(parts[0], (parts[1] - 1) + (delta || 0), 1, 12, 0, 0));
-    var nextYm = dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0');
-    setCalendarMonth(nextYm);
-  }
-
-  function copyDueReminderText(patientId) {
-    var prof = state.activeProfileData && state.activeProfileData.patient && state.activeProfileData.patient.Patient_ID === patientId
-      ? state.activeProfileData
-      : (Store.hasSnapshot() ? Store.getPatientProfile(patientId) : null);
-    if (!prof || !prof.patient) return;
-    var dl = buildUnpaidDueLookup(prof);
-    var msg = UI.multiDueReminderText(prof.patient.Patient_Name, state.settings.clinic_name, dl.dueList, prof.financialSummary.outstandingDues);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg).then(function () {
-        toast('Reminder message copied! Paste on WhatsApp/SMS to send.', 'success');
-      }, function () {
-        toast(msg, 'info');
-      });
-    } else {
-      toast(msg, 'info');
-    }
-  }
-
-  function renderCalendarView(cal) {
-    if (!cal) return;
-    var monLabel = UI.month(cal.yearMonth);
-    var weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    var cellsHtml = '';
-    for (var b = 0; b < (cal.firstWeekday || 0); b++) {
-      cellsHtml += '<div class="cal-cell cal-empty" aria-hidden="true"></div>';
-    }
-    for (var i = 0; i < (cal.days || []).length; i++) {
-      var dayObj = cal.days[i];
-      var isTodayCell = dayObj.date === state.today;
-      var hasPres = Number(dayObj.presentCount || 0) > 0;
-      var clickAction = hasPres
-        ? ('App.openPresentPatientsModal(\'' + UI.esc(dayObj.date) + '\')')
-        : ('App.openAttendanceForDate(\'' + UI.esc(dayObj.date) + '\')');
-      cellsHtml +=
-        '<button type="button" class="cal-cell' + (isTodayCell ? ' cal-today' : '') + '" onclick="' + clickAction + '" title="' + UI.esc(UI.date(dayObj.date)) + ': ' + dayObj.presentCount + ' Present">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;width:100%;">' +
-            '<span class="cal-day-num mono">' + dayObj.day + '</span>' +
-            (dayObj.collected > 0 ? '<span class="help-text mono" style="font-size:10px;color:var(--color-primary);">' + UI.money(dayObj.collected) + '</span>' : '') +
-          '</div>' +
-          '<div>' +
-            '<span class="cal-count-pill ' + (hasPres ? 'has-present' : 'zero-present') + '">' + dayObj.presentCount + ' Present</span>' +
-          '</div>' +
-        '</button>';
-    }
-
-    document.getElementById('mainContent').innerHTML =
-      '<div class="toolbar">' +
-        '<div class="toolbar-group">' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftCalendarMonth(-1)" aria-label="Previous month"><i data-lucide="chevron-left"></i></button>' +
-          '<label class="dash-date-trigger" for="calMonthPicker" style="height:36px;">' +
-            '<i data-lucide="calendar-days"></i>' +
-            '<input id="calMonthPicker" type="month" value="' + UI.esc(cal.yearMonth) + '" onchange="App.setCalendarMonth(this.value)" style="border:none;background:transparent;font-weight:600;color:var(--color-navy);outline:none;">' +
-          '</label>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftCalendarMonth(1)" aria-label="Next month"><i data-lucide="chevron-right"></i></button>' +
-          (cal.yearMonth !== state.currentMonth ? '<button type="button" class="btn btn-teal btn-sm" onclick="App.setCalendarMonth(\'' + UI.esc(state.currentMonth) + '\')">Current Month</button>' : '') +
-        '</div>' +
-        '<div class="toolbar-group">' +
-          '<span class="badge badge-navy">' + UI.esc(monLabel) + '</span>' +
-        '</div>' +
-      '</div>' +
-
-      '<div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px;">' +
-        '<div class="kpi-card accent-success"><div class="kpi-label">Total Present (' + UI.esc(monLabel) + ')</div><div class="kpi-value">' + (cal.totalPresentVisits || 0) + ' Visits</div><div class="kpi-sub">All Present patient visits in month</div></div>' +
-        '<div class="kpi-card accent-teal"><div class="kpi-label">Active Clinic Days</div><div class="kpi-value">' + (cal.activeDaysCount || 0) + ' Days</div><div class="kpi-sub">Days with at least 1 Present visit</div></div>' +
-        '<div class="kpi-card"><div class="kpi-label">Average / Active Day</div><div class="kpi-value">' + (cal.avgPerActiveDay || 0) + '</div><div class="kpi-sub">Present patients per working day</div></div>' +
-      '</div>' +
-
-      '<div class="card">' +
-        '<div class="card-header"><div><h3 class="card-title">Monthly Attendance Calendar — ' + UI.esc(monLabel) + '</h3><div class="help-text">Tap any day to view all Present patients or open Attendance for that date.</div></div></div>' +
-        '<div class="card-body">' +
-          '<div class="calendar-weekdays">' + weekdays.map(function (w) { return '<div class="calendar-weekday">' + w + '</div>'; }).join('') + '</div>' +
-          '<div class="calendar-grid">' + cellsHtml + '</div>' +
-        '</div>' +
-      '</div>';
     UI.refreshIcons();
   }
 
@@ -3387,17 +2897,20 @@ var App = (function () {
 
     var tabBody = '';
     if (state.profileTab === 'overview') {
-      var multiDueMsg = UI.multiDueReminderText(pt.Patient_Name, state.settings.clinic_name, dueLookup.dueList, fin.outstandingDues);
-      var multiDueWa = UI.whatsappHref(pt.Phone_Number || pt.Alternate_Phone, multiDueMsg);
+      var allDueWaMsg = dueLookup.dueList.length > 0
+        ? UI.multiDueReminderText(pt.Patient_Name, state.settings.clinic_name, dueLookup.dueList, fin.outstandingDues)
+        : '';
+      var allDueWaHref = allDueWaMsg ? UI.whatsappHref(pt.Phone_Number || pt.Alternate_Phone, allDueWaMsg) : '';
+      var reminderBtnHtml = allDueWaHref
+        ? '<a href="' + UI.esc(allDueWaHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send polite WhatsApp reminder with all due dates and total money"><i data-lucide="message-circle"></i> Send Reminder</a>'
+        : '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;" onclick="App.sendProfileDueReminderFallback()" title="Copy polite due reminder message"><i data-lucide="message-circle"></i> Send Reminder</button>';
       tabBody =
         (dueLookup.dueList.length > 0
           ? '<div class="alert" style="background:#FEF2F2;border:1px solid #FCA5A5;border-left:4px solid #DC2626;color:#991B1B;margin-bottom:16px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
               '<div><strong style="display:block;margin-bottom:4px;">Unpaid Payment Due Date(s):</strong><div style="display:flex;gap:6px;flex-wrap:wrap;">' + dueDatesHtml + '</div></div>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
                 '<button type="button" class="btn btn-sm" style="background:#DC2626;color:#fff;" onclick="App.openRecordPaymentModal(\'' + UI.esc(pt.Patient_ID) + '\')"><i data-lucide="indian-rupee"></i> Collect Due (' + UI.money(fin.outstandingDues) + ')</button>' +
-                (multiDueWa
-                  ? '<a href="' + UI.esc(multiDueWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send polite WhatsApp reminder with all due dates and total"><i data-lucide="message-circle"></i> Send Due Reminder</a>'
-                  : '<button type="button" class="btn btn-secondary btn-sm" onclick="App.copyDueReminderText(\'' + UI.esc(pt.Patient_ID) + '\')" title="Copy polite due reminder message"><i data-lucide="message-circle"></i> Copy Reminder</button>') +
+                reminderBtnHtml +
               '</div>' +
             '</div>'
           : '') +
@@ -5145,16 +4658,23 @@ var App = (function () {
     var tabHtml = '';
 
     if (state.paymentsTab === 'dues') {
+      var buildAllDuesWaHref = function (dItem) {
+        var ptProf = Store.hasSnapshot() ? Store.getPatientProfile(dItem.patientId) : null;
+        var unpaidList = (ptProf && ptProf.financialSummary && ptProf.financialSummary.unpaidCharges) || [];
+        if (unpaidList.length > 1) {
+          var mapped = unpaidList.map(function (c) {
+            return { date: c.Charge_Date, amount: c.Accrued_Due !== undefined ? c.Accrued_Due : c.Remaining_Due };
+          });
+          return UI.whatsappHref(dItem.phoneNumber, UI.multiDueReminderText(dItem.patientName, state.settings.clinic_name, mapped, dItem.outstandingDues));
+        }
+        return UI.whatsappHref(dItem.phoneNumber, UI.dueReminderText(dItem.patientName, state.settings.clinic_name, dItem.oldestDueDate, dItem.outstandingDues, dItem.feeType + ' Physiotherapy'));
+      };
       tabHtml = data.duesList.length === 0
         ? UI.emptyState('check-circle', 'No outstanding dues', 'All patient charges are settled.')
         : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Fee Type</th><th>Unpaid Charges</th><th>Oldest Due</th><th>Available Advance</th><th>Outstanding Due</th><th>Action</th></tr></thead><tbody>' +
           data.duesList.map(function (d) {
             var dTel = UI.phoneHref(d.phoneNumber);
-            var dProf = Store.hasSnapshot() ? Store.getPatientProfile(d.patientId) : null;
-            var dDueList = (dProf && dProf.financialSummary && dProf.financialSummary.unpaidCharges && dProf.financialSummary.unpaidCharges.length > 0)
-              ? dProf.financialSummary.unpaidCharges.map(function (c) { return { date: c.Charge_Date, amount: c.Accrued_Due !== undefined ? c.Accrued_Due : c.Remaining_Due }; })
-              : [{ date: d.oldestDueDate, amount: d.outstandingDues }];
-            var dWa = UI.whatsappHref(d.phoneNumber, UI.multiDueReminderText(d.patientName, state.settings.clinic_name, dDueList, d.outstandingDues));
+            var dWa = buildAllDuesWaHref(d);
             return '<tr class="row-status-absent">' +
               '<td><a href="javascript:void(0)" onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="font-weight:600;color:var(--navy);">' + UI.esc(d.patientName) + '</a><div class="help-text">' + UI.esc(d.patientId) + ' • ' + UI.esc(d.phoneNumber || 'No phone') + '</div></td>' +
               '<td>' + UI.esc(d.feeType) + '</td>' +
@@ -5172,11 +4692,7 @@ var App = (function () {
           '<div class="mobile-cards">' +
           data.duesList.map(function (d) {
             var mTel = UI.phoneHref(d.phoneNumber);
-            var mProf = Store.hasSnapshot() ? Store.getPatientProfile(d.patientId) : null;
-            var mDueList = (mProf && mProf.financialSummary && mProf.financialSummary.unpaidCharges && mProf.financialSummary.unpaidCharges.length > 0)
-              ? mProf.financialSummary.unpaidCharges.map(function (c) { return { date: c.Charge_Date, amount: c.Accrued_Due !== undefined ? c.Accrued_Due : c.Remaining_Due }; })
-              : [{ date: d.oldestDueDate, amount: d.outstandingDues }];
-            var mWa = UI.whatsappHref(d.phoneNumber, UI.multiDueReminderText(d.patientName, state.settings.clinic_name, mDueList, d.outstandingDues));
+            var mWa = buildAllDuesWaHref(d);
             return '<div class="mobile-card status-box-due">' +
               '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
                 '<div onclick="App.openProfile(\'' + UI.esc(d.patientId) + '\', \'payments\')" style="min-width:0;cursor:pointer;"><strong>' + UI.esc(d.patientName) + '</strong> <span class="badge badge-navy">' + UI.esc(d.patientId) + '</span>' +
@@ -6502,6 +6018,122 @@ var App = (function () {
   }
 
   function setReportDate(v) { if (v) { state.reportDate = v; loadReports(); } }
+
+  function sendProfileDueReminderFallback() {
+    var prof = state.activeProfileData;
+    if (!prof || !prof.patient) return;
+    var pt = prof.patient;
+    var dueLookup = buildUnpaidDueLookup(prof);
+    var msg = UI.multiDueReminderText(pt.Patient_Name, state.settings.clinic_name, dueLookup.dueList, prof.financialSummary && prof.financialSummary.outstandingDues);
+    if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(function () {
+        toast('No phone saved — polite due reminder copied to clipboard.', 'info');
+      }).catch(function () {
+        toast('Add a phone number on patient profile to send directly on WhatsApp.', 'warning');
+      });
+    } else {
+      toast('Add a phone number on patient profile to send directly on WhatsApp.', 'warning');
+    }
+  }
+
+  function shiftYearMonth_(ym, deltaMonths) {
+    var parts = String(ym || state.currentMonth || '2026-12').split('-').map(Number);
+    var dt = new Date(Date.UTC(parts[0], (parts[1] - 1) + (deltaMonths || 0), 1, 12, 0, 0));
+    return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0');
+  }
+
+  function loadCalendar() {
+    updateChrome('calendar', 'Attendance Calendar');
+    var ym = (state.calendarMonth && /^\d{4}-\d{2}$/.test(state.calendarMonth))
+      ? state.calendarMonth
+      : (state.currentMonth || '2026-12');
+    state.calendarMonth = ym;
+
+    if (Store.hasSnapshot() && Store.getCalendarMonthSummary) {
+      renderCalendarView(Store.getCalendarMonthSummary(ym));
+      return;
+    }
+    callApi('apiGetMonthlyReport', { yearMonth: ym }).then(function (r) {
+      var parts = ym.split('-').map(Number);
+      var daysInMonth = new Date(Date.UTC(parts[0], parts[1], 0, 12, 0, 0)).getUTCDate();
+      var firstWeekday = new Date(Date.UTC(parts[0], parts[1] - 1, 1, 12, 0, 0)).getUTCDay();
+      var map = {};
+      var drs = (r && r.dailyBreakdown) || [];
+      for (var i = 0; i < drs.length; i++) map[drs[i].date] = Number(drs[i].presentCount || 0);
+      var days = [], totalPresent = 0, activeDays = 0;
+      for (var d = 1; d <= daysInMonth; d++) {
+        var iso = ym + '-' + String(d).padStart(2, '0');
+        var cnt = map[iso] || 0;
+        totalPresent += cnt;
+        if (cnt > 0) activeDays++;
+        days.push({ date: iso, day: d, presentCount: cnt });
+      }
+      renderCalendarView({
+        yearMonth: ym, year: parts[0], monthIndex: parts[1] - 1,
+        daysInMonth: daysInMonth, firstWeekday: firstWeekday,
+        totalPresent: totalPresent, activeDays: activeDays, today: state.today || '', days: days
+      });
+    });
+  }
+
+  function setCalendarMonth(ym) {
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return;
+    state.calendarMonth = ym;
+    loadCalendar();
+  }
+
+  function shiftCalendarMonth(delta) {
+    state.calendarMonth = shiftYearMonth_(state.calendarMonth || state.currentMonth, delta);
+    loadCalendar();
+  }
+
+  function renderCalendarView(cal) {
+    if (!cal) return;
+    updateChrome('calendar', 'Attendance Calendar');
+    var monLbl = UI.month(cal.yearMonth);
+    var weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var leadEmpty = [];
+    for (var b = 0; b < cal.firstWeekday; b++) {
+      leadEmpty.push('<div class="cal-cell cal-cell-empty" aria-hidden="true"></div>');
+    }
+    var dayCells = cal.days.map(function (d) {
+      var isToday = cal.today && d.date === cal.today;
+      var hasPresent = d.presentCount > 0;
+      var cls = 'cal-cell' +
+        (hasPresent ? ' cal-cell-has-present cal-cell-clickable' : ' cal-cell-clickable') +
+        (isToday ? ' cal-cell-today' : '');
+      return '<div class="' + cls + '" onclick="App.openPresentPatientsModal(\'' + UI.esc(d.date) + '\')" title="' + UI.esc(UI.date(d.date)) + ': ' + d.presentCount + ' Present — tap to view patients">' +
+        '<div class="cal-day-num">' + d.day + (isToday ? ' <span style="font-size:9px;color:var(--teal);">Today</span>' : '') + '</div>' +
+        (hasPresent
+          ? '<span class="cal-present-pill">' + d.presentCount + '<span class="cal-present-word">&nbsp;Present</span></span>'
+          : '<span class="cal-zero-pill">—</span>') +
+      '</div>';
+    }).join('');
+
+    document.getElementById('mainContent').innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group">' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftCalendarMonth(-1)" title="Previous Month"><i data-lucide="chevron-left"></i> Prev</button>' +
+          '<input id="calMonthPicker" type="month" class="input" style="width:170px;" value="' + UI.esc(cal.yearMonth) + '" onchange="App.setCalendarMonth(this.value)">' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shiftCalendarMonth(1)" title="Next Month">Next <i data-lucide="chevron-right"></i></button>' +
+          (cal.yearMonth !== state.currentMonth ? '<button type="button" class="btn btn-teal btn-sm" onclick="App.setCalendarMonth(\'' + UI.esc(state.currentMonth) + '\')">This Month</button>' : '') +
+        '</div>' +
+        '<div class="toolbar-group">' +
+          '<span class="badge badge-teal" style="font-size:12.5px;padding:6px 12px;">' + UI.esc(monLbl) + ': <strong>' + cal.totalPresent + ' Present</strong> across ' + cal.activeDays + ' day(s)</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="card-header">' +
+          '<div><h2 class="card-title">' + UI.esc(monLbl) + ' — Daily Present Count</h2>' +
+          '<div class="help-text">Select any month above to view how many patients were Present each day. Tap any date to view the patient list.</div></div>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="cal-weekdays">' + weekdays.map(function (w) { return '<div class="cal-weekday">' + w + '</div>'; }).join('') + '</div>' +
+          '<div class="cal-grid">' + leadEmpty.join('') + dayCells + '</div>' +
+        '</div>' +
+      '</div>';
+    UI.refreshIcons();
+  }
   function exportDailyCsv(dt) {
     callApi('apiExportReportCsv', 'daily', { date: dt }).then(function (res) {
       UI.downloadTextFile(res.filename, res.csvContent, res.mimeType);
@@ -8037,6 +7669,397 @@ var App = (function () {
   function renderHvSearchBox_(placeholderText) {
     return '<div class="hv-search-bar">' +
       '<i data-lucide="search" style="width:17px;height:17px;color:var(--text-muted);flex-shrink:0;"></i>' +
+      '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="' + UI.esc(placeholderText || 'Search ONLY Home Visit patient, phone, address, or area...') + '" oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
+      '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
+      '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
+      '<button type="button" class="btn btn-teal btn-sm ai-glow-btn" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask AI</button>' +
+    '</div>';
+  }
+
+  function renderHvHeroBanner_(titleText, subText, targetDate) {
+    return '<div class="hv-portal-hero">' +
+      '<div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<h2 style="margin:0;font-size:18px;font-weight:800;color:#fff;">' + titleText + '</h2>' +
+          '<span class="hv-isolation-note">🔒 Home Visit Only • Separate from Clinic</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:#CBE4E9;margin-top:4px;">' + subText + '</div>' +
+      '</div>' +
+      '<div class="toolbar-group" style="width:auto;">' +
+        '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="App.navigate(\'dashboard\')"><i data-lucide="arrow-left"></i> Clinic</button>' +
+        '<input type="date" class="input" style="width:145px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
+        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register Patient</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderHvKpiStrip_(ov, targetDate) {
+    var c = ov.counts, f = ov.financials;
+    return '<div class="kpi-grid">' +
+      '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.navigate(\'hv-attendance\'); App.setHvFilter(\'Visited\');"><div class="kpi-label">Visited (' + UI.esc(UI.date(targetDate)) + ')</div><div class="kpi-value">' + c.visitedToday + ' <span style="font-size:13px;color:var(--text-muted);font-weight:500;">/ ' + c.activePatients + ' active</span></div><div class="kpi-sub">Pending: ' + c.pendingToday + ' • Total HV: ' + c.totalPatients + '</div></div>' +
+      '<div class="kpi-card accent-warning" style="cursor:pointer;" onclick="App.openHvMissedSummaryModal()"><div class="kpi-label"><span>Not Visited / Missed</span><span style="font-size:11px;font-weight:600;color:#B45309;">Tap Reasons →</span></div><div class="kpi-value">' + (c.missedPatientToday + c.missedDoctorToday) + '</div><div class="kpi-sub">Patient Refused: ' + c.missedPatientToday + ' • Doctor Missed: ' + c.missedDoctorToday + '</div></div>' +
+      '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'hv-payments\')"><div class="kpi-label">Home Visit Collection</div><div class="kpi-value">' + UI.money(f.todayCollected) + '</div><div class="kpi-sub">Month (' + UI.esc(UI.month(ov.month)) + '): ' + UI.money(f.monthCollected) + '</div></div>' +
+      '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="kpi-label"><span>HV Pending / Postpaid</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div><div class="kpi-value">' + UI.money(f.totalPendingDues) + '</div><div class="kpi-sub">Postpaid 15D/1M: ' + UI.money(f.postpaidAccruedDues) + ' • ' + ov.unpaidList.length + ' unpaid</div></div>' +
+    '</div>';
+  }
+
+  function renderHvPlanFormHtml_(existing, formPrefix) {
+    var pfx = formPrefix || 'hv';
+    var isEdit = !!existing;
+    var curPlan = (existing && existing.Plan_Type) || 'Per-Day';
+    var curBasis = (existing && existing.Billing_Basis) || 'Per-Visit';
+    var modesOpts = (state.settings.payment_modes || 'Cash,UPI,Card,Bank Transfer,Other').split(',').map(function (m) {
+      return '<option value="' + UI.esc(m.trim()) + '">' + UI.esc(m.trim()) + '</option>';
+    }).join('');
+    var showAdv = curPlan === '15-Day Advance' || curPlan === 'Monthly Advance';
+
+    return '<div class="form-grid">' +
+      '<div class="form-group"><label>Patient Full Name <span class="req">*</span></label><input id="' + pfx + 'Name" class="input" required value="' + UI.esc(existing ? existing.Patient_Name : '') + '" placeholder="e.g., Ramesh Sharma"></div>' +
+      '<div class="form-group"><label>Phone Number <span class="req">*</span></label><input id="' + pfx + 'Phone" type="tel" required class="input" value="' + UI.esc(existing ? existing.Phone_Number : '') + '" placeholder="10-digit mobile number (required)"></div>' +
+      '<div class="form-group"><label>Age</label><input id="' + pfx + 'Age" class="input" value="' + UI.esc(existing ? existing.Age : '') + '" placeholder="e.g., 64"></div>' +
+      '<div class="form-group"><label>Gender</label><select id="' + pfx + 'Gender" class="select">' +
+        ['Male', 'Female', 'Other'].map(function (g) { return '<option' + (existing && existing.Gender === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="form-group full"><label>Home Address &amp; Area <span class="req">*</span></label><input id="' + pfx + 'Address" class="input" value="' + UI.esc(existing ? existing.Address : '') + '" placeholder="House No, Street, Colony / Sector"></div>' +
+      '<div class="form-group"><label>Landmark / Map Hint</label><input id="' + pfx + 'Landmark" class="input" value="' + UI.esc(existing ? existing.Landmark_Or_Map : '') + '" placeholder="Near Temple / Gate 2"></div>' +
+      '<div class="form-group"><label>Preferred Visit Time Slot</label><input id="' + pfx + 'Slot" class="input" value="' + UI.esc(existing ? existing.Preferred_Time_Slot : '') + '" placeholder="e.g., Morning 9:30 AM"></div>' +
+      '<div class="form-group full"><label>Condition / Reason</label><input id="' + pfx + 'Reason" class="input" value="' + UI.esc(existing ? existing.Primary_Reason : '') + '" placeholder="e.g., Post-TKR rehab, Paralysis, Back pain"></div>' +
+      '<div class="form-group"><label>Payment Plan Type *</label><select id="' + pfx + 'PlanType" class="select" onchange="App.onHvPlanSelectChange_(\'' + pfx + '\')">' +
+        '<option value="Per-Day"' + (curPlan === 'Per-Day' ? ' selected' : '') + '>Per-Day Payment (Pay per visit)</option>' +
+        '<option value="15-Day Advance"' + (curPlan === '15-Day Advance' ? ' selected' : '') + '>15-Day Advance (Prepaid upfront 15 days)</option>' +
+        '<option value="Monthly Advance"' + (curPlan === 'Monthly Advance' ? ' selected' : '') + '>1-Month Advance (Prepaid upfront 30 days)</option>' +
+        '<option value="Postpaid After 15 Days"' + (curPlan === 'Postpaid After 15 Days' ? ' selected' : '') + '>Pay After 15 Days (Postpaid)</option>' +
+        '<option value="Postpaid After Month"' + (curPlan === 'Postpaid After Month' ? ' selected' : '') + '>Pay After 1 Month (Postpaid)</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label>Rate Calculation Basis</label><select id="' + pfx + 'BillingBasis" class="select" onchange="this.dataset.touched=\'1\'; App.onHvPlanSelectChange_(\'' + pfx + '\')">' +
+        '<option value="Per-Visit"' + (curBasis === 'Per-Visit' ? ' selected' : '') + '>Per-Visit Fee × Days Visited</option>' +
+        '<option value="Monthly Fixed"' + (curBasis === 'Monthly Fixed' ? ' selected' : '') + '>Fixed Package (15D / 1M Full Cycle)</option>' +
+      '</select></div>' +
+      '<div class="form-group"><label id="' + pfx + 'FeeLabel">Home Visit Fee (₹)</label><input id="' + pfx + 'Fee" type="number" min="0" step="1" class="input" value="' + UI.esc(existing ? existing.Agreed_Fee : 300) + '"></div>' +
+      '<div class="form-group"><label>Plan Start Date</label><input id="' + pfx + 'StartDate" type="date" class="input" value="' + UI.esc((existing && existing.Plan_Start_Date) || state.hvDate || state.today) + '"></div>' +
+      (isEdit
+        ? '<div class="form-group"><label>Status</label><select id="' + pfx + 'Status" class="select">' + ['Active', 'Completed', 'Paused', 'Dropped'].map(function (s) { return '<option' + (existing.Status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>'
+        : '') +
+      '<div class="form-group full"><label>Notes</label><input id="' + pfx + 'Notes" class="input" value="' + UI.esc(existing ? existing.Notes : '') + '" placeholder="Special instructions / precautions"></div>' +
+    '</div>' +
+    (!isEdit
+      ? '<div id="' + pfx + 'RegAdvanceBox" class="alert alert-info" style="display:' + (showAdv ? 'block' : 'none') + ';margin-top:10px;">' +
+          '<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="' + pfx + 'CollectAdvNow" checked> Collect Advance Payment Right Now</label>' +
+          '<div class="form-grid" style="margin-top:8px;">' +
+            '<div class="form-group"><label>Advance Amount (₹)</label><input id="' + pfx + 'AdvAmt" type="number" min="1" class="input" placeholder="Leave blank to use Fee above"></div>' +
+            '<div class="form-group"><label>Payment Mode</label><select id="' + pfx + 'AdvMode" class="select">' + modesOpts + '</select></div>' +
+          '</div>' +
+        '</div>'
+      : '');
+  }
+
+  function buildHvAiReplyHtml_(reply) {
+    if (!reply) return '';
+    if (reply.type === 'overview' || reply.type === 'financial') {
+      var o = reply.ov;
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        (reply.note ? '<div class="help-text" style="margin-top:4px;">' + UI.esc(reply.note) + '</div>' : '') +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Visited</div><div class="val" style="color:var(--success);">' + o.counts.visitedToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Missed (Pt/Dr)</div><div class="val" style="color:var(--danger);">' + o.counts.missedPatientToday + ' / ' + o.counts.missedDoctorToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Month Earning</div><div class="val mono" style="color:var(--teal);">' + UI.money(o.financials.monthCollected) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Pending / Postpaid</div><div class="val mono" style="color:var(--danger);">' + UI.money(o.financials.totalPendingDues) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">Today Collected: ' + UI.money(o.financials.todayCollected) + ' (Cash: ' + UI.money(o.financials.modeToday.Cash) + ' • UPI: ' + UI.money(o.financials.modeToday.UPI) + ') • Month UPI: ' + UI.money(o.financials.modeMonth.UPI) + ' • Month Cash: ' + UI.money(o.financials.modeMonth.Cash) + '</div>' +
+        (o.unpaidList.length ? '<div style="margin-top:8px;"><strong>Unpaid / Postpaid Dues:</strong>' + o.unpaidList.slice(0, 6).map(function (u) {
+          return ' <button type="button" class="chip-btn" onclick="App.openHvPatientProfileModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">' + UI.esc(u.Patient_Name) + ' (' + UI.money(u.Pending_Due) + ')</button>';
+        }).join('') + '</div>' : '');
+    }
+    if (reply.type === 'missed') {
+      var list = reply.recentMissed || [];
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        (list.length === 0 ? '<div class="help-text" style="margin-top:4px;">No missed visits recorded yet.</div>' :
+          '<ul style="margin:6px 0 0 18px;font-size:13px;">' + list.map(function (m) {
+            return '<li><strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(UI.date(m.Visit_Date)) + (m.Visit_Time ? ' ' + UI.esc(m.Visit_Time) : '') + ') — <strong>' + UI.esc(m.Missed_By) + ':</strong> ' + UI.esc(m.Missed_Reason) + '</li>';
+          }).join('') + '</ul>');
+    }
+    if (reply.type === 'patients') {
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        reply.matches.map(function (m) {
+          return '<div style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;">' +
+            '<strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(m.HV_Patient_ID) + ') • ' + UI.esc(m.Plan_Type) +
+            '<div class="help-text">📍 ' + UI.esc(m.Address) + ' • Visits: ' + Number(m.Total_Visits || 0) + ' • Pending: ' + UI.money(m.Pending_Due || 0) + '</div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
+              (m.Phone_Number ? '<a href="' + UI.esc(UI.phoneHref(m.Phone_Number)) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;">Call</a>' : '') +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="App.openHvPatientProfileModal(\'' + UI.esc(m.HV_Patient_ID) + '\')">Open Profile</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+    }
+    return '';
+  }
+
+  function askHvAi(queryText) {
+    var q = String(queryText || '').trim();
+    if (!q) return;
+    if (state.page !== 'hv-ai') state.page = 'hv-ai';
+    var reply = HomeVisitAI.answer(q, state.hvDate || state.today);
+    state.hvAiMessages.push({ role: 'user', text: q });
+    var geminiActive = state.settings && state.settings.gemini_configured === 'true';
+    var botMsg = { role: 'bot', query: q, reply: reply, geminiLoading: !!geminiActive, geminiAnswer: '', geminiError: '' };
+    state.hvAiMessages.push(botMsg);
+    if (state.hvAiMessages.length > 20) state.hvAiMessages = state.hvAiMessages.slice(-20);
+    renderHomeVisitPortal();
+
+    if (reply.type === 'patients' && reply.matches && reply.matches[0] && reply.matches[0].Phone_Number) {
+      if (reply.isCallIntent) triggerActionLink(UI.phoneHref(reply.matches[0].Phone_Number), false);
+      else if (reply.isWaIntent) triggerActionLink(UI.whatsappHref(reply.matches[0].Phone_Number, ''), true);
+    }
+
+    if (geminiActive) {
+      callRawGas('apiRpc', _authToken, 'apiAskGeminiAi', [q, HomeVisitAI.buildPromptContext(q, state.hvDate || state.today), []])
+        .then(resolveGeminiRpcResult_)
+        .then(function (answerText) {
+          botMsg.geminiLoading = false;
+          if (answerText) botMsg.geminiAnswer = answerText;
+          if (state.page === 'hv-ai') renderHomeVisitPortal();
+        }, function (err) {
+          botMsg.geminiLoading = false;
+          botMsg.geminiError = (err && err.message) ? err.message : 'Unable to reach Gemini AI.';
+          if (state.page === 'hv-ai') renderHomeVisitPortal();
+        });
+    }
+  }
+
+  function submitHvAiForm(e) {
+    if (e) e.preventDefault();
+    var inp = document.getElementById('hvAiInput');
+    var q = inp ? inp.value.trim() : '';
+    if (!q) return;
+    if (inp) inp.value = '';
+    askHvAi(q);
+  }
+
+  function toggleHvAiVoice() {
+    var btn = document.getElementById('hvAiMicBtn');
+    var inp = document.getElementById('hvAiInput');
+    var bar = document.getElementById('hvAiVoiceLiveBar');
+    var lbl = document.getElementById('hvAiVoiceLiveText');
+    startVoiceCapture(btn, {
+      onStart: function () {
+        if (bar) bar.classList.add('active');
+        if (lbl) lbl.textContent = 'Listening... speak any Home Visit question or patient name';
+      },
+      onInterim: function (txt) {
+        if (inp) inp.value = txt;
+        if (lbl) lbl.textContent = txt || 'Listening...';
+      },
+      onFinal: function (spoken) {
+        if (bar) bar.classList.remove('active');
+        if (!spoken) return;
+        if (inp) inp.value = '';
+        askHvAi(spoken);
+      },
+      onEnd: function () {
+        if (bar) bar.classList.remove('active');
+      }
+    });
+  }
+
+  function openHvMissedSummaryModal() {
+    var targetDate = state.hvDate || state.today;
+    var ov = HomeVisitStore.getOverview(targetDate);
+    var missed = ov.missedList || [];
+    var body = missed.length === 0
+      ? '<div class="empty-state" style="padding:20px;">No missed or refused home visits on ' + UI.esc(UI.date(targetDate)) + '.</div>'
+      : missed.map(function (m) {
+          var isDoc = m.Visit_Status === 'Missed - Doctor Unavailable';
+          return '<div style="border:1px solid ' + (isDoc ? '#F4D8A2' : '#F4C7C7') + ';border-left:4px solid ' + (isDoc ? '#D97706' : 'var(--danger)') + ';background:' + (isDoc ? '#FFFDF5' : '#FEF8F8') + ';border-radius:10px;padding:12px;margin-bottom:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<strong>' + UI.esc(m.Patient_Name) + ' (' + UI.esc(m.HV_Patient_ID) + ')</strong>' +
+              UI.statusBadge(m.Visit_Status) +
+            '</div>' +
+            '<div style="margin-top:4px;font-size:13px;"><strong>Reason (' + UI.esc(m.Missed_By) + '):</strong> ' + UI.esc(m.Missed_Reason) + '</div>' +
+            '<div class="help-text" style="margin-top:2px;">Date: ' + UI.esc(UI.date(m.Visit_Date)) + (m.Visit_Time ? ' • Time: ' + UI.esc(m.Visit_Time) : '') + '</div>' +
+          '</div>';
+        }).join('');
+    openModal('Home Visits Missed / Refused (' + UI.date(targetDate) + ')', body, '<button class="btn btn-secondary" onclick="App.closeModal()">Close</button>', true);
+  }
+
+  function openHvPendingDuesModal() {
+    var ov = HomeVisitStore.getOverview(state.hvDate || state.today);
+    var list = ov.unpaidList || [];
+    var body = '<div class="stat-row-box" style="margin-bottom:12px;">' +
+        '<div class="stat-mini status-box-due"><div class="lbl">Total HV Pending Dues</div><div class="val mono" style="color:var(--danger);">' + UI.money(ov.financials.totalPendingDues) + '</div></div>' +
+        '<div class="stat-mini status-box-pending"><div class="lbl">After 15D/1M Postpaid</div><div class="val mono">' + UI.money(ov.financials.postpaidAccruedDues) + '</div></div>' +
+        '<div class="stat-mini"><div class="lbl">Patients with Dues</div><div class="val">' + list.length + '</div></div>' +
+      '</div>' +
+      (list.length === 0 ? '<div class="empty-state">All Home Visit payments are clear!</div>' :
+        list.map(function (u) {
+          var hvTel = UI.phoneHref(u.Phone_Number);
+          var hvWa = UI.whatsappHref(u.Phone_Number, UI.dueReminderText(u.Patient_Name, state.settings.clinic_name, u.Last_Unpaid_Date, u.Pending_Due, 'Home Visit ' + (u.Plan_Type || 'Physiotherapy')));
+          return '<div style="border:1px solid #F4C7C7;border-left:4px solid var(--danger);background:#FEF9F9;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">' +
+            '<div>' +
+              '<strong>' + UI.esc(u.Patient_Name) + '</strong> (' + UI.esc(u.HV_Patient_ID) + ') ' + hvPlanBadgeHtml_(u) +
+              '<div class="help-text" style="margin-top:3px;">📍 ' + UI.esc(u.Address) + ' • Visits: ' + u.Total_Visits + (u.Last_Unpaid_Date ? ' • Last Due: ' + UI.esc(UI.date(u.Last_Unpaid_Date)) + (u.Last_Unpaid_Time ? ' ' + UI.esc(u.Last_Unpaid_Time) : '') : '') + '</div>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span style="font-size:17px;font-weight:800;color:var(--danger);" class="mono">' + UI.money(u.Pending_Due) + '</span>' +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="App.closeModal(); App.openHvPaymentModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">Collect / Settle</button>' +
+              (hvTel ? '<a href="' + UI.esc(hvTel) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
+              (hvWa ? '<a href="' + UI.esc(hvWa) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;" title="Send payment reminder on WhatsApp"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
+            '</div>' +
+          '</div>';
+        }).join(''));
+    openModal('Home Visit Pending Dues & Postpaid Bills', body, '<button class="btn btn-secondary" onclick="App.closeModal()">Close</button>', true);
+  }
+
+  function renderHomeVisitPortal() {
+    var page = state.page === 'homevisit' ? 'hv-dashboard' : state.page;
+    var targetDate = state.hvDate || state.today;
+    var ov = HomeVisitStore.getOverview(targetDate);
+    var c = ov.counts, f = ov.financials;
+    var main = document.getElementById('mainContent');
+
+    if (page === 'hv-register') {
+      updateChrome('hv-register', 'Register Patient');
+      main.innerHTML =
+        renderHvHeroBanner_('Register Home Visit Patient', 'Saves strictly inside Home_Visit_Patients sheet (separate from Clinic).', targetDate) +
+        '<div class="card"><div class="card-header"><h3 class="card-title">New Home Visit Patient Registration</h3>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'hv-patients\')">View All Patients (' + c.totalPatients + ')</button>' +
+        '</div><div class="card-body">' +
+          renderHvPlanFormHtml_(null, 'hvPage') +
+          '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-secondary" onclick="App.navigate(\'hv-dashboard\')">Cancel</button>' +
+            '<button type="button" class="btn btn-teal" onclick="App.submitHvPatientModal(\'\', \'hvPage\')"><i data-lucide="user-plus"></i> Register Patient</button>' +
+          '</div>' +
+        '</div></div>';
+      onHvPlanSelectChange_('hvPage');
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-attendance') {
+      updateChrome('hv-attendance', 'Attendance');
+      var attRows = HomeVisitStore.searchPatients(state.hvQuery, state.hvFilter, targetDate);
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Attendance (' + UI.date(targetDate) + ')', 'Mark Visited, Patient Absent, or Doctor Unavailable separately from Clinic.', targetDate) +
+        renderHvSearchBox_('Search patient for attendance, phone, area...') +
+        '<div class="pay-preset-bar" style="margin-bottom:14px;">' +
+          [['All', 'All (' + ov.rows.length + ')'],
+           ['Pending', 'Pending (' + c.pendingToday + ')'],
+           ['Visited', 'Visited (' + c.visitedToday + ')'],
+           ['MissedPatient', 'Absent - Patient (' + c.missedPatientToday + ')'],
+           ['MissedDoctor', 'Absent - Doctor (' + c.missedDoctorToday + ')']].map(function (item) {
+            return '<button type="button" class="chip-btn ' + (state.hvFilter === item[0] ? 'chip-teal' : '') + '" onclick="App.setHvFilter(\'' + item[0] + '\')">' + UI.esc(item[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(attRows, targetDate) + '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-patients') {
+      updateChrome('hv-patients', 'Patients Directory');
+      var pRows = HomeVisitStore.searchPatients(state.hvQuery, state.hvPatientsFilter || 'All', targetDate);
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Patients Directory', 'Home Visit patients only (' + ov.rows.length + ') — Clinic patients stay separate.', targetDate) +
+        renderHvSearchBox_('Search Home Visit patients by name, phone, area, ID...') +
+        '<div class="pay-preset-bar" style="margin-bottom:14px;">' +
+          [['All', 'All (' + ov.rows.length + ')'],
+           ['Active', 'Active (' + c.activePatients + ')'],
+           ['Due', 'With Dues (' + ov.unpaidList.length + ')'],
+           ['Advance', '15D / 1M Advance'],
+           ['Postpaid', 'After 15D / 1M Postpaid']].map(function (item) {
+            return '<button type="button" class="chip-btn ' + ((state.hvPatientsFilter || 'All') === item[0] ? 'chip-teal' : '') + '" onclick="App.setHvPatientsFilter(\'' + item[0] + '\')">' + UI.esc(item[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="hvPatientListBox">' + renderHvPatientCardsHtml_(pRows, targetDate) + '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-eod') {
+      updateChrome('hv-eod', 'End of Day Summary');
+      main.innerHTML =
+        renderHvHeroBanner_('End of Day Summary (' + UI.date(targetDate) + ')', 'Daily Home Visit route closing, absent reasons, and collection tally.', targetDate) +
+        '<div class="toolbar no-print">' +
+          '<div class="toolbar-group">' +
+            '<span class="help-text">Export or review complete Home Visit summary for ' + UI.esc(UI.date(targetDate)) + '</span>' +
+          '</div>' +
+          '<div class="toolbar-group">' +
+            '<button type="button" class="btn btn-teal btn-sm" onclick="App.exportHvPdfReport(\'daily\')"><i data-lucide="file-text"></i> Download Daily PDF</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> Export CSV</button>' +
+          '</div>' +
+        '</div>' +
+        renderHvKpiStrip_(ov, targetDate) +
+        '<div class="grid-2">' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Absent / Missed Today (' + ov.missedList.length + ')</h3></div><div class="card-body">' +
+            (ov.missedList.length === 0 ? '<div class="help-text">No missed visits recorded on ' + UI.esc(UI.date(targetDate)) + '.</div>' :
+              ov.missedList.map(function (m) {
+                return '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;">' +
+                  '<strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(m.HV_Patient_ID) + ') • ' + UI.statusBadge(m.Visit_Status) +
+                  '<div class="help-text">' + UI.esc(m.Missed_By) + ': ' + UI.esc(m.Missed_Reason) + '</div></div>';
+              }).join('')) +
+          '</div></div>' +
+          '<div class="card"><div class="card-header"><h3 class="card-title">Today Mode Collection (' + UI.money(f.todayCollected) + ')</h3></div><div class="card-body">' +
+            ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'].map(function (m) {
+              return profileRow(m, UI.money(f.modeToday[m] || 0));
+            }).join('') +
+          '</div></div>' +
+        '</div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-reports') {
+      updateChrome('hv-reports', 'Reports');
+      var repScope = state.hvReportTab || 'daily';
+      var repBundle = buildHvReportBundle_(repScope);
+      var paysR = repBundle.transactions || [];
+      main.innerHTML =
+        renderHvHeroBanner_('Home Visit Reports (PDF / CSV)', 'Dedicated Home Visit financial & visit report — completely separate from Clinic.', targetDate) +
+        '<div class="tabs no-print">' +
+          '<button type="button" class="tab-btn ' + (repScope === 'daily' ? 'active' : '') + '" onclick="App.setHvReportTab(\'daily\')">Daily Report</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === '15d' ? 'active' : '') + '" onclick="App.setHvReportTab(\'15d\')">15-Day Report</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === 'monthly' ? 'active' : '') + '" onclick="App.setHvReportTab(\'monthly\')">Monthly / 30D</button>' +
+          '<button type="button" class="tab-btn ' + (repScope === 'custom' ? 'active' : '') + '" onclick="App.setHvReportTab(\'custom\')">Custom Date Range</button>' +
+        '</div>' +
+        '<div class="toolbar no-print">' +
+          '<div class="toolbar-group">' +
+            (repScope === 'custom'
+              ? '<label style="margin:0;">From:</label><input id="hvRepStart" type="date" class="input" style="width:145px;" value="' + UI.esc(repBundle.startDate) + '">' +
+                '<label style="margin:0;">To:</label><input id="hvRepEnd" type="date" class="input" style="width:145px;" value="' + UI.esc(repBundle.endDate) + '">' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="App.applyHvReportRange()">Apply</button>'
+              : '<span style="font-weight:600;color:var(--navy);">Period: ' + UI.esc(repBundle.periodLabel) + '</span>') +
+          '</div>' +
+          '<div class="toolbar-group">' +
+            '<button type="button" class="btn btn-teal" onclick="App.exportHvPdfReport()"><i data-lucide="file-text"></i> Download PDF</button>' +
+            '<button type="button" class="btn btn-secondary" onclick="App.exportHvCsvReport()"><i data-lucide="download"></i> Export CSV</button>' +
+            '<button type="button" class="btn btn-secondary" onclick="window.print()"><i data-lucide="printer"></i> Print</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="stat-row-box pay-stat-4" style="margin-bottom:14px;">' +
+          '<div class="stat-mini status-box-present"><div class="lbl">Period Collection</div><div class="val mono">' + UI.money(repBundle.totalCollected) + '</div></div>' +
+          '<div class="stat-mini status-box-teal"><div class="lbl">UPI / Cash</div><div class="val mono">' + UI.money(repBundle.modeTotals.UPI) + ' / ' + UI.money(repBundle.modeTotals.Cash) + '</div></div>' +
+          '<div class="stat-mini"><div class="lbl">Visits / Missed</div><div class="val">' + repBundle.visitedCount + ' Visited • ' + repBundle.missedCount + ' Absent</div></div>' +
+          '<div class="stat-mini status-box-due" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="lbl">HV Dues + Postpaid</div><div class="val mono">' + UI.money(f.totalPendingDues) + '</div></div>' +
+        '</div>' +
+        '<div class="card"><div class="card-header"><h3 class="card-title">Transactions in Period (' + paysR.length + ')</h3></div><div class="card-body" style="padding:0;">' +
+          (paysR.length === 0 ? '<div class="empty-state">No payments recorded in ' + UI.esc(repBundle.periodLabel) + '.</div>' :
+            '<div class="table-wrap"><table><thead><tr><th>Date &amp; Time</th><th>Patient</th><th>Plan / Type</th><th>Mode</th><th style="text-align:right;">Amount</th><th>Notes</th></tr></thead><tbody>' +
+            paysR.map(function (py) {
+              return '<tr><td class="mono" style="white-space:nowrap;">' + UI.esc(UI.date(py.Payment_Date)) + (py.Payment_Time ? ' <span class="help-text">' + UI.esc(py.Payment_Time) + '</span>' : '') + '</td><td><strong>' + UI.esc(py.Patient_Name) + '</strong> (' + UI.esc(py.HV_Patient_ID) + ')</td><td>' + UI.esc(py.Payment_Type) + '</td><td><span class="badge badge-teal">' + UI.esc(py.Payment_Mode || 'Cash') + '</span></td><td class="mono" style="text-align:right;font-weight:700;color:var(--success);">' + UI.money(py.Amount) + '</td><td class="help-text">' + UI.esc(UI.dateText(py.Notes) || '—') + '</td></tr>';
+            }).join('') + '</tbody></table></div>') +
+        '</div></div>';
+      UI.refreshIcons();
+      return;
+    }
+
+    if (page === 'hv-ai') {
+      updateChrome('hv-ai', 'AI Assistant');
+      if (!state.hvAiMessages || state.hvAiMessages.length === 0) {
+        state.hvAiMessages = [{ role: 'bot', query: 'overview', reply: HomeVisitAI.answer('overview', targetDate) }];
+      }
+      var hvMsgsHtml = state.hvAiMessages.map(function (m) {
+        if (m.role === 'user') return '<div class="ai-msg ai-msg-user">' + UI.esc(m.text) + '</div>';
+        var gemHtml = m.geminiLoading
           ? '<div class="ai-gemini-box"><strong>✨ Gemini AI:</strong> Analyzing Home Visit sheet...</div>'
           : (m.geminiAnswer ? '<div class="ai-gemini-box"><strong>✨ Gemini AI Answer:</strong>\n' + formatAiMarkdownHtml(m.geminiAnswer) + '</div>' : (m.geminiError ? '<div class="alert alert-warning" style="margin-top:8px;">' + UI.esc(m.geminiError) + '</div>' : ''));
         return '<div class="ai-msg ai-msg-bot">' + buildHvAiReplyHtml_(m.reply) + gemHtml + '</div>';
@@ -9003,12 +9026,6 @@ var App = (function () {
     enhanceAiWithGemini: enhanceAiWithGemini,
     clearAiChat: clearAiChat,
     loadDashboard: loadDashboard,
-    loadCalendar: loadCalendar,
-    setCalendarMonth: setCalendarMonth,
-    shiftCalendarMonth: shiftCalendarMonth,
-    onDashHeroSearchInput: onDashHeroSearchInput,
-    submitDashHeroSearch: submitDashHeroSearch,
-    triggerDashHeroVoice: triggerDashHeroVoice,
     onDashboardDateChange: onDashboardDateChange,
     loadPatients: loadPatients,
     applyPatientFilters: applyPatientFilters,
@@ -9080,7 +9097,6 @@ var App = (function () {
     shareMonthlySummaryReport: shareMonthlySummaryReport,
     setQuickDate: setQuickDate,
     openPresentPatientsModal: openPresentPatientsModal,
-    copyDueReminderText: copyDueReminderText,
     openPendingDuesModal: openPendingDuesModal,
     filterPendingDuesModal: filterPendingDuesModal,
     openRecordPaymentModal: openRecordPaymentModal,
@@ -9114,6 +9130,10 @@ var App = (function () {
     loadAuditLogsView: loadAuditLogsView,
     switchReportsTab: switchReportsTab,
     setReportDate: setReportDate,
+    sendProfileDueReminderFallback: sendProfileDueReminderFallback,
+    setCalendarMonth: setCalendarMonth,
+    shiftCalendarMonth: shiftCalendarMonth,
+    loadCalendar: loadCalendar,
     exportDailyCsv: exportDailyCsv,
     exportDailyPdf: exportDailyPdf,
     cleanupDuplicateAttendanceView: cleanupDuplicateAttendanceView,

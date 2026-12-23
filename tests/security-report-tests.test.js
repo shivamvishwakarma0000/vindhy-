@@ -2373,10 +2373,9 @@ test('53) Dashboard Collection card subline shows All Present Today total value 
   assert.doesNotMatch(jsSrc, /'\/ '\s*\+\s*d\.totalScheduledToday/);
   assert.match(jsSrc, /All-Time Probable Paid \(Paid \+ Due\)/);
   assert.match(jsSrc, /allTimeProbablePaid/);
-  const dashFn = jsSrc.slice(jsSrc.indexOf('function renderDashboardFromData('), jsSrc.indexOf('function loadCalendar('));
-  const idxTodayDue = dashFn.search(/Today(?:\\?'s)? Due/);
-  const idxTotalDue = dashFn.search(/Total (?:Due|Outstanding)/);
-  assert.ok(idxTodayDue > 0 && idxTotalDue > idxTodayDue, 'Box 3 Today Due must come before Box 4 Total Due / Total Outstanding');
+  const idxTodayDue = jsSrc.indexOf("Today Due' : UI.esc(dispDate) + ' Due'");
+  const idxTotalDue = jsSrc.indexOf('<span>Total Due</span>');
+  assert.ok(idxTodayDue > 0 && idxTotalDue > idxTodayDue, 'Box 3 Today Due must come before Box 4 Total Due');
 });
 
 test('54) Daily Attendance & Report count Existing package + direct + 2nd visit + New so New + Existing always equals Present', () => {
@@ -3078,69 +3077,55 @@ test('65) apiSyncIfChanged skips heavy snapshot payload on forceFresh when live 
   assert.equal(forceEdited.snapshot.patients[0].Patient_Name, 'Sync Speed Edited');
 });
 
-test('66) SaaS Dashboard redesign tokens, 4 header buttons, Sidebar Calendar view per-day counts, and Multi-Due polite WhatsApp reminder work end-to-end', () => {
+test('66) Calendar view in top-left menu shows per-day present count by chosen month, and Send Reminder button beside Collect Due sends polite all-dates WhatsApp message', () => {
   const vm = require('vm');
-  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
-  const stylesHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Styles.html'), 'utf8');
+  const env = createGasTestEnv();
+
+  // Register a patient with 4 unpaid visits (19, 20, 21, 22 Dec = ₹800 total) matching screenshot
+  const pId = env.apiRegisterPatient({ patientName: 'Payal Multi Due', phoneNumber: '9876543210', age: 34, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: pId, visitDate: '2026-12-19', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  env.apiMarkAttendance({ patientId: pId, visitDate: '2026-12-20', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  env.apiMarkAttendance({ patientId: pId, visitDate: '2026-12-21', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+  env.apiMarkAttendance({ patientId: pId, visitDate: '2026-12-22', status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
+
+  // Register 2nd patient also present on 2026-12-22 so 22/12 shows 2 Present
+  const p2 = env.apiRegisterPatient({ patientName: 'Second Patient', phoneNumber: '9876500009', age: 29, primaryReason: 'Neck', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  env.apiMarkAttendance({ patientId: p2, visitDate: '2026-12-22', status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'Cash', idempotencyKey: 'T66_P2' });
+
+  const snap = env.apiGetClinicSnapshot(true).data;
+  const idxHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
   const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
   const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
   const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
 
-  // Verify SaaS tokens & topbar preserving all 4 right-side action buttons + Calendar nav item
-  assert.match(stylesHtml, /--color-primary:\s*#168D83/);
-  assert.match(stylesHtml, /--color-background:\s*#F5F7FA/);
-  assert.match(indexHtml, /id="topbarAiBtn"[\s\S]*id="syncBtn"[\s\S]*id="welcomeScreenBtn"[\s\S]*App\.lockClinic/);
-  assert.match(indexHtml, /data-page="calendar"[\s\S]*Calendar/);
+  assert.match(idxHtml, /data-page="calendar"[^>]*onclick="App\.navigate\('calendar'\)"/);
 
-  const env = createGasTestEnv();
-  const today = env.Validation.todayIST();
-  const d1 = env.Validation.addDaysIST(today, -3);
-  const d2 = env.Validation.addDaysIST(today, -2);
-  const d3 = env.Validation.addDaysIST(today, -1);
-
-  const p1 = env.apiRegisterPatient({ patientName: 'Rohan Sharma', phoneNumber: '9876501111', age: 35, primaryReason: 'Lower Back Pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
-  const p2 = env.apiRegisterPatient({ patientName: 'Seema Verma', phoneNumber: '9876502222', age: 29, primaryReason: 'Neck Pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
-
-  // Multiple unpaid dues across 4 dates for p1 (total ₹800) + 1 present visit on today for p2
-  env.apiMarkAttendance({ patientId: p1, visitDate: d1, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
-  env.apiMarkAttendance({ patientId: p1, visitDate: d2, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
-  env.apiMarkAttendance({ patientId: p1, visitDate: d3, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
-  env.apiMarkAttendance({ patientId: p1, visitDate: today, status: 'Present', isWalkIn: true, paymentAction: 'unpaid', unpaidReason: 'Due' });
-  env.apiMarkAttendance({ patientId: p2, visitDate: today, status: 'Present', isWalkIn: true, paymentAction: 'paid', paymentAmount: 200, paymentMode: 'UPI', idempotencyKey: 'T66_P2' });
-
-  const snap = env.apiGetClinicSnapshot(true).data;
   const elems = {};
   const mkEl = (id) => {
     if (!elems[id]) {
       elems[id] = {
         id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
-        classList: {
-          _s: new Set(),
-          add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
-          toggle(c, f) { if (f === undefined ? !this._s.has(c) : f) this._s.add(c); else this._s.delete(c); },
-          contains(c) { return this._s.has(c); }
-        },
+        classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f===undefined?!this._s.has(c):f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
         querySelector: () => null, querySelectorAll: () => [], addEventListener() {}
       };
     }
     return elems[id];
   };
   const storageMap = {
-    vindhy_session_token: 'tok-66',
-    vindhy_cached_bootstrap_v1: JSON.stringify({
+    vindhy_clinic_token: 'tok-66',
+    vindhy_clinic_bootstrap_v1: JSON.stringify({
       user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: snap.settings, enums: {},
-      today: today, currentMonth: today.slice(0, 7), configured: true, dbStatus: { valid: true }, snapshot: snap
+      today: '2026-12-23', currentMonth: '2026-12', configured: true, dbStatus: { valid: true }, snapshot: snap
     })
   };
-  let domReadyFn = null;
   const ctx = {
     window: null, history: { pushState(){}, replaceState(){} },
-    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') domReadyFn = fn; }, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
+    document: { getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: () => mkEl('tmp'), body: mkEl('body'), documentElement: mkEl('html') },
     addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
     navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
     localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
     location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
-    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false}}') }),
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
     console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
     btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
   };
@@ -3150,38 +3135,35 @@ test('66) SaaS Dashboard redesign tokens, 4 header buttons, Sidebar Calendar vie
   vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
   vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
 
-  if (domReadyFn) domReadyFn();
+  // 1) Verify Calendar page renders Month picker + per-day Present counts
   ctx.Store.setSnapshot(snap);
-  ctx.App.loadDashboard();
-  const dashHtml = elems.mainContent.innerHTML;
-  assert.match(dashHtml, /Quick Actions/);
-  assert.match(dashHtml, /Today's Overview/);
-  assert.match(dashHtml, /Patient Overview/);
-  assert.match(dashHtml, /Today's Collection/);
-  assert.match(dashHtml, /Needs Your Attention/);
-  assert.match(dashHtml, /Recent Activity/);
-  assert.match(dashHtml, /id="dashHeroSearchInput"/);
+  ctx.App.setCalendarMonth('2026-12');
+  const calHtml = elems.mainContent.innerHTML;
+  assert.match(calHtml, /id="calMonthPicker"[^>]*type="month"[^>]*value="2026-12"/);
+  assert.match(calHtml, /cal-grid/);
+  const calSummary = ctx.Store.getCalendarMonthSummary('2026-12');
+  assert.equal(calSummary.totalPresent, 5);
+  assert.equal(calSummary.activeDays, 4);
+  assert.equal(calSummary.days.find((d) => d.date === '2026-12-22').presentCount, 2);
+  assert.equal(calSummary.days.find((d) => d.date === '2026-12-19').presentCount, 1);
 
-  // Calendar page shows month selector and per-day Present patient counts
-  const calData = ctx.Store.getMonthlyCalendar(today.slice(0, 7));
-  const todayCell = calData.days.find((x) => x.date === today);
-  assert.equal(todayCell.presentCount, 2);
-  ctx.App.navigate('calendar');
-  assert.equal(elems.topbarTitle.textContent, 'Attendance Calendar');
-  assert.match(elems.mainContent.innerHTML, /id="calMonthPicker"/);
-  assert.match(elems.mainContent.innerHTML, /2 Present/);
+  // Switching month updates cleanly
+  ctx.App.shiftCalendarMonth(-1);
+  assert.match(elems.mainContent.innerHTML, /value="2026-11"/);
 
-  // Patient profile multi-due reminder button right beside Collect Due (₹800)
-  ctx.App.openProfile(p1, 'overview');
+  // 2) Verify Patient Profile Unpaid Dues box shows BOTH "Collect Due (₹800)" AND polite "Send Reminder" with all 4 dates & ₹800 total
+  ctx.App.openProfile(pId, 'overview');
   const profHtml = elems.mainContent.innerHTML;
   assert.match(profHtml, /Collect Due \(₹800\)/);
-  assert.match(profHtml, /Send Due Reminder/);
-  const fmt = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
-  const waMatch = profHtml.match(/href="(https:\/\/wa\.me\/919876501111\?text=[^"]+)"/);
-  assert.ok(waMatch, 'Expected WhatsApp multi-due reminder URL');
+  assert.match(profHtml, /Send Reminder/);
+  const waMatch = profHtml.match(/href="(https:\/\/wa\.me\/919876543210\?text=[^"]+)"/);
+  assert.ok(waMatch, 'Send Reminder WhatsApp link must sit beside Collect Due');
   const decodedMsg = decodeURIComponent(waMatch[1].split('?text=')[1]);
-  assert.match(decodedMsg, new RegExp(fmt(today).replace(/\//g, '\\/')));
-  assert.match(decodedMsg, new RegExp(fmt(d1).replace(/\//g, '\\/')));
-  assert.match(decodedMsg, /Total Due: ₹800/);
-  assert.match(decodedMsg, /polite reminder/i);
+  assert.match(decodedMsg, /Payal Multi Due/);
+  assert.match(decodedMsg, /₹800/);
+  assert.match(decodedMsg, /19\/12\/2026/);
+  assert.match(decodedMsg, /20\/12\/2026/);
+  assert.match(decodedMsg, /21\/12\/2026/);
+  assert.match(decodedMsg, /22\/12\/2026/);
+  assert.ok(decodedMsg.length < 280, 'Reminder message must stay polite and concise: ' + decodedMsg);
 });
