@@ -3135,14 +3135,27 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
   vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
 
-  // 1) Verify Calendar page renders Month picker + per-day Present counts
+  // 1) Verify Calendar page renders Month picker + Show Graph button (graph hidden initially until clicked)
   ctx.Store.setSnapshot(snap);
   ctx.App.setCalendarMonth('2026-12');
-  const calHtml = elems.mainContent.innerHTML;
-  assert.match(calHtml, /id="calMonthPicker"[^>]*type="month"[^>]*value="2026-12"/);
-  assert.match(calHtml, /cal-grid/);
-  assert.match(calHtml, /Daily Attendance Trend/);
-  assert.match(calHtml, /cal-trend-svg/);
+  const calHtmlHidden = elems.mainContent.innerHTML;
+  assert.match(calHtmlHidden, /id="calMonthPicker"[^>]*type="month"[^>]*value="2026-12"/);
+  assert.match(calHtmlHidden, /cal-grid/);
+  assert.match(calHtmlHidden, /id="calGraphToggleBtn"[^>]*>[\s\S]*?Show Graph/);
+  assert.doesNotMatch(calHtmlHidden, /id="calTrendGraphCard"/);
+
+  // Clicking Show Graph opens real-time interactive trend graph + readout
+  ctx.App.toggleCalendarGraph();
+  const calHtmlOpen = elems.mainContent.innerHTML;
+  assert.match(calHtmlOpen, /id="calTrendGraphCard"/);
+  assert.match(calHtmlOpen, /Live Attendance Trend/);
+  assert.match(calHtmlOpen, /cal-trend-svg/);
+  assert.match(calHtmlOpen, /calTrendReadout/);
+  ctx.App.selectCalendarTrendDay('2026-12-22');
+  assert.match(elems.calTrendReadout.innerHTML, /22\/12\/2026/);
+  assert.match(elems.calTrendReadout.innerHTML, /2 Present/);
+  ctx.App.toggleCalendarGraph();
+
   const calSummary = ctx.Store.getCalendarMonthSummary('2026-12');
   assert.equal(calSummary.totalPresent, 5);
   assert.equal(calSummary.activeDays, 4);
@@ -3207,11 +3220,14 @@ test('67) Excess payment converted to Advance Deposit auto-applies on future Pre
   assert.equal(att2.ok, true);
   assert.equal(att2.data.advanceApplied, 200);
 
-  // Server profile verifies advanceHistory deposits & usages
+  // Server profile verifies advanceHistory deposits, usages & probable lasting date forecast
   const profSrv = env.apiGetPatientProfile(pId).data;
   assert.equal(profSrv.financialSummary.totalAdvanceDeposits, 300);
   assert.equal(profSrv.financialSummary.totalAdvanceUsed, 200);
   assert.equal(profSrv.financialSummary.availableAdvance, 100);
+  assert.equal(profSrv.advanceHistory.hasPaidAdvance, true);
+  assert.equal(profSrv.advanceHistory.showActiveWallet, true);
+  assert.ok(profSrv.advanceHistory.estimatedLastDate);
   assert.equal(profSrv.advanceHistory.deposits.length, 1);
   assert.equal(profSrv.advanceHistory.deposits[0].Date, '2026-12-20');
   assert.equal(profSrv.advanceHistory.deposits[0].Amount, 300);
@@ -3219,7 +3235,10 @@ test('67) Excess payment converted to Advance Deposit auto-applies on future Pre
   assert.equal(profSrv.advanceHistory.usages[0].Date, '2026-12-21');
   assert.equal(profSrv.advanceHistory.usages[0].Amount, 200);
 
-  // 3) Client UI renders Extra / Advance Money & Auto-Usage History card in Patient History (Overview + Payments tabs)
+  // Patient who NEVER paid advance should NOT get Advance Wallet banner
+  const pNoAdv = env.apiRegisterPatient({ patientName: 'No Advance Patient', phoneNumber: '9888800002', age: 29, primaryReason: 'Back', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+
+  // 3) Client UI renders Extra / Advance Wallet History ONLY for advance payers & hides active wallet when Due > 0
   const snap = env.apiGetClinicSnapshot(true).data;
   const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
   const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
@@ -3261,25 +3280,29 @@ test('67) Excess payment converted to Advance Deposit auto-applies on future Pre
   vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
 
   ctx.Store.setSnapshot(snap);
+  ctx.App.openProfile(pNoAdv, 'overview');
+  assert.doesNotMatch(elems.mainContent.innerHTML, /Advance Wallet/);
+  assert.doesNotMatch(elems.mainContent.innerHTML, /Wallet:/);
+
   ctx.App.openProfile(pId, 'overview');
-  assert.match(elems.mainContent.innerHTML, /Extra \/ Advance Wallet Balance: ₹100/);
+  assert.match(elems.mainContent.innerHTML, /Advance Wallet: ₹100 remaining/);
   assert.match(elems.mainContent.innerHTML, /20\/12\/2026 \(₹300\)/);
+  assert.match(elems.mainContent.innerHTML, /Probably lasts till:/);
 
   ctx.App.openProfile(pId, 'payments');
   const payHtml = elems.mainContent.innerHTML;
-  assert.match(payHtml, /Extra \/ Advance Money &amp; Auto-Usage History/);
+  assert.match(payHtml, /Extra \/ Advance Wallet History/);
+  assert.match(payHtml, /Probably lasts till/);
   assert.match(payHtml, /20\/12\/2026/);
   assert.match(payHtml, /\+₹300/);
-  assert.match(payHtml, /Excess → Advance/);
   assert.match(payHtml, /21\/12\/2026/);
   assert.match(payHtml, /-₹200/);
 
-  // 4) Optimistic Store.applyOptimisticPayment excess-to-advance + Store.applyOptimisticPresent auto-advance credit
-  ctx.Store.applyOptimisticPayment({ patientId: pId, transactionType: 'Payment', paymentMode: 'Cash', amount: 250, transactionDate: '2026-12-22', excessAsAdvance: true, notes: '' });
-  let profOpt = ctx.Store.getPatientProfile(pId);
-  assert.equal(profOpt.financialSummary.availableAdvance, 350);
+  // 4) Optimistic Store: next Present visit uses remaining ₹100 & leaves ₹100 unpaid due -> Active Advance Wallet stops showing!
   ctx.Store.applyOptimisticPresent({ patientId: pId, visitDate: '2026-12-23', status: 'Present', isWalkIn: true, paymentAction: 'unpaid' });
-  profOpt = ctx.Store.getPatientProfile(pId);
-  assert.equal(profOpt.financialSummary.availableAdvance, 150);
-  assert.equal(profOpt.advanceHistory.usages[0].Date, '2026-12-23');
+  const profDueAfter = ctx.Store.getPatientProfile(pId);
+  assert.equal(profDueAfter.financialSummary.availableAdvance, 0);
+  assert.equal(profDueAfter.financialSummary.outstandingDues, 100);
+  ctx.App.openProfile(pId, 'overview');
+  assert.doesNotMatch(elems.mainContent.innerHTML, /Advance Wallet:/);
 });

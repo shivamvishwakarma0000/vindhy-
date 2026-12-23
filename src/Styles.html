@@ -4427,20 +4427,50 @@
     color: #94A3B8;
   }
 
-  .table-wrap td.mono, .table-wrap th.mono-col {
+  .table-wrap td.mono,
+  .table-wrap th.mono-col {
     white-space: nowrap;
   }
+
   .cal-trend-wrap {
     width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+
   .cal-trend-svg {
     width: 100%;
     min-width: 310px;
     height: auto;
     display: block;
   }
+
+  .cal-readout-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #F0FDFB 0%, #F8FAFC 100%);
+    border: 1px solid #B5E4DF;
+    margin-bottom: 12px;
+  }
+  .cal-stat-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .cal-stat-box {
+    background: #F8FAFC;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .cal-stat-box .lbl { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+  .cal-stat-box .val { font-size: 13.5px; color: var(--navy); font-weight: 700; margin-top: 2px; }
   @media (max-width: 600px) {
 
     .cal-weekdays,

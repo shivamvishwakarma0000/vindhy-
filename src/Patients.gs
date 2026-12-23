@@ -636,6 +636,7 @@ var PatientsService = (function () {
       return Security.redactClinicalFieldsIfRestricted(ctx, a);
     });
 
+    var defaultSessionFee = Number(SettingsService.getCachedSetting('default_session_fee', CONFIG.DEFAULT_SESSION_FEE));
     return {
       patient: Security.redactClinicalFieldsIfRestricted(ctx, pt),
       classification: pt.First_Visit_Date ? 'Existing' : 'New (No completed visit yet)',
@@ -652,7 +653,7 @@ var PatientsService = (function () {
       charges: charges,
       payments: payments,
       allocations: allocations,
-      advanceHistory: PaymentsService.buildAdvanceHistory(payments, allocations, charges),
+      advanceHistory: PaymentsService.buildAdvanceHistory(payments, allocations, charges, pt, financialSummary, defaultSessionFee, Validation.todayIST()),
       attendanceHistory: safeAttendance,
       appointments: appointments,
       treatmentRecords: treatmentRecords

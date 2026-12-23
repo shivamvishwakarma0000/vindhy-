@@ -1036,7 +1036,16 @@ var PaymentsService = (function () {
     };
   }
 
-  function buildAdvanceHistory(payments, allocations, charges) {
+  function stepDaysForFreq_(freq) {
+    var f = String(freq || '').toLowerCase();
+    if (f.indexOf('alternate') !== -1) return 2;
+    if (f.indexOf('3 times') !== -1) return 7 / 3;
+    if (f.indexOf('2 times') !== -1) return 3.5;
+    if (f.indexOf('weekly') !== -1) return 7;
+    return 1;
+  }
+
+  function buildAdvanceHistory(payments, allocations, charges, patient, financialSummary, defaultFee, todayStr) {
     var chMap = {};
     for (var i = 0; i < (charges || []).length; i++) {
       chMap[charges[i].Charge_ID] = charges[i];
@@ -1054,7 +1063,7 @@ var PaymentsService = (function () {
           Time: String(tx.Created_At || '').split(' ')[1] || '',
           Amount: Validation.roundMoney(tx.Amount),
           Payment_Mode: tx.Payment_Mode || 'Cash',
-          Source_Label: isExcess ? 'Excess → Advance' : 'Direct Advance Deposit',
+          Source_Label: isExcess ? 'Extra Paid → Advance' : 'Advance Submitted',
           Notes: tx.Notes || ''
         });
       } else if (tx.Transaction_Type === 'Refund' && (tx.Related_Charge_ID === 'ADVANCE' || String(tx.Notes || '').indexOf('[Advance Refund]') !== -1)) {
@@ -1085,7 +1094,7 @@ var PaymentsService = (function () {
         Time: String(al.Created_At || '').split(' ')[1] || '',
         Description: ch.Description || ch.Charge_Type || 'Visit Fee',
         Amount: Validation.roundMoney(al.Amount),
-        Notes: al.Notes || 'Auto-deducted from Advance'
+        Notes: al.Notes || 'Auto-deducted on visit'
       });
     }
     usages.sort(function (a, b) {
@@ -1093,10 +1102,34 @@ var PaymentsService = (function () {
       return String(b.Allocation_ID) > String(a.Allocation_ID) ? 1 : -1;
     });
 
+    var avail = Number((financialSummary && financialSummary.availableAdvance) || 0);
+    var dues = Number((financialSummary && financialSummary.outstandingDues) || 0);
+    var totalSubmitted = Number((financialSummary && financialSummary.totalAdvanceDeposits) || 0);
+    var defFee = Number(defaultFee || 200);
+    var feePerVisit = (patient && patient.Fee_Type === 'Per-session' && Number(patient.Agreed_Fee || 0) > 0)
+      ? Number(patient.Agreed_Fee)
+      : (defFee > 0 ? defFee : 200);
+    var showActiveWallet = (avail > 0 && dues <= 0 && totalSubmitted > 0);
+    var fullVisits = (showActiveWallet && feePerVisit > 0) ? Math.floor(avail / feePerVisit) : 0;
+    var partialRemainder = (showActiveWallet && feePerVisit > 0) ? Validation.roundMoney(avail - fullVisits * feePerVisit) : 0;
+    var visitsSpan = showActiveWallet ? Math.max(1, fullVisits + (partialRemainder > 0 ? 1 : 0)) : 0;
+    var stepDays = stepDaysForFreq_(patient && patient.Preferred_Frequency);
+    var anchor = String(todayStr || Validation.todayIST()).slice(0, 10);
+    if (deposits.length > 0 && deposits[0].Date > anchor) anchor = deposits[0].Date;
+    if (usages.length > 0 && usages[0].Date > anchor) anchor = usages[0].Date;
+    var estimatedLastDate = showActiveWallet ? Validation.addDaysIST(anchor, Math.max(1, Math.round(visitsSpan * stepDays))) : '';
+
     return {
       deposits: deposits,
       usages: usages,
-      refunds: refunds
+      refunds: refunds,
+      hasPaidAdvance: totalSubmitted > 0,
+      showActiveWallet: showActiveWallet,
+      feePerVisit: feePerVisit,
+      frequencyLabel: (patient && patient.Preferred_Frequency) || 'Daily',
+      fullVisitsCovered: fullVisits,
+      partialRemainder: partialRemainder,
+      estimatedLastDate: estimatedLastDate
     };
   }
 
