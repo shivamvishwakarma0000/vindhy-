@@ -6182,6 +6182,166 @@ var App = (function () {
     loadCalendar();
   }
 
+  var _calChartInstance = null;
+
+  function rerenderCalendarChartIfOpen() {
+    if (state.page === 'calendar' && state.calShowGraph && state.lastCalData) {
+      mountCalendarChart_(state.lastCalData);
+    }
+  }
+
+  function mountCalendarChart_(cal) {
+    if (!cal) return;
+    if (_calChartInstance && typeof _calChartInstance.destroy === 'function') {
+      try { _calChartInstance.destroy(); } catch (e) {}
+      _calChartInstance = null;
+    }
+    var canvas = document.getElementById('calTrendCanvas');
+    var fbBox = document.getElementById('calTrendFallback');
+    if (!canvas || typeof window.Chart !== 'function') {
+      if (canvas && canvas.parentNode) canvas.style.display = 'none';
+      if (fbBox) fbBox.style.display = 'block';
+      return;
+    }
+    if (fbBox) fbBox.style.display = 'none';
+    canvas.style.display = 'block';
+
+    var ctx2d = canvas.getContext('2d');
+    var grad = ctx2d.createLinearGradient(0, 0, 0, 240);
+    grad.addColorStop(0, 'rgba(22, 140, 138, 0.28)');
+    grad.addColorStop(1, 'rgba(22, 140, 138, 0.01)');
+
+    var peakCount = 0;
+    for (var i = 0; i < cal.days.length; i++) {
+      if (cal.days[i].presentCount > peakCount) peakCount = cal.days[i].presentCount;
+    }
+    var monShort = UI.month(cal.yearMonth).split(' ')[0];
+    var labels = cal.days.map(function (d) { return String(d.day).padStart(2, '0'); });
+    var counts = cal.days.map(function (d) { return d.presentCount; });
+    var barColors = cal.days.map(function (d) {
+      if (cal.today && d.date === cal.today) return '#102B4C';
+      if (peakCount > 0 && d.presentCount === peakCount) return '#0F766E';
+      return d.presentCount > 0 ? 'rgba(22, 140, 138, 0.85)' : 'rgba(203, 213, 225, 0.35)';
+    });
+
+    var valLabelPlugin = {
+      id: 'vindhyBarLabels',
+      afterDatasetsDraw: function (chart) {
+        var meta = chart.getDatasetMeta(1);
+        if (!meta || !meta.data) return;
+        var c = chart.ctx;
+        c.save();
+        c.font = '700 11px Inter, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'bottom';
+        for (var idx = 0; idx < meta.data.length; idx++) {
+          var v = counts[idx];
+          if (!v || v <= 0) continue;
+          var ptEl = meta.data[idx];
+          c.fillStyle = (cal.today && cal.days[idx].date === cal.today) ? '#102B4C' : '#0F766E';
+          c.fillText(String(v), ptEl.x, ptEl.y - 4);
+        }
+        c.restore();
+      }
+    };
+
+    var maxAxis = Math.max(2, Math.ceil(Math.max(1, peakCount) * 1.2));
+    var stepSz = Math.max(1, Math.ceil(maxAxis / 4));
+
+    _calChartInstance = new window.Chart(ctx2d, {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            type: 'line',
+            label: 'Trend',
+            data: counts,
+            borderColor: '#102B4C',
+            backgroundColor: grad,
+            borderWidth: 2.2,
+            tension: 0.35,
+            fill: true,
+            pointRadius: counts.map(function (v) { return v > 0 ? 4 : 0; }),
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#FFFFFF',
+            pointBorderColor: '#102B4C',
+            pointBorderWidth: 2,
+            order: 1
+          },
+          {
+            type: 'bar',
+            label: 'Present Patients',
+            data: counts,
+            backgroundColor: barColors,
+            borderRadius: 6,
+            borderSkipped: false,
+            barPercentage: 0.64,
+            categoryPercentage: 0.85,
+            order: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#102B4C',
+            titleColor: '#FFFFFF',
+            bodyColor: '#E2E8F0',
+            padding: 10,
+            cornerRadius: 8,
+            callbacks: {
+              title: function (items) {
+                if (!items || !items.length) return '';
+                var dObj = cal.days[items[0].dataIndex];
+                return dObj ? (UI.date(dObj.date) + ' (' + monShort + ')') : '';
+              },
+              label: function (item) {
+                if (item.datasetIndex === 0) return null;
+                return ' Present Patients: ' + item.parsed.y;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              autoSkip: false,
+              maxRotation: 0,
+              minRotation: 0,
+              color: '#475569',
+              font: { size: 11, weight: '600' }
+            }
+          },
+          y: {
+            beginAtZero: true,
+            suggestedMax: maxAxis,
+            grid: { color: '#E2E8F0', borderDash: [3, 3] },
+            ticks: {
+              stepSize: stepSz,
+              precision: 0,
+              color: '#64748B',
+              font: { size: 11 }
+            }
+          }
+        },
+        onClick: function (evt, els, chart) {
+          var pts = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true);
+          if (pts && pts.length > 0) {
+            var dObj = cal.days[pts[0].index];
+            if (dObj) selectCalendarTrendDay(dObj.date);
+          }
+        }
+      },
+      plugins: [valLabelPlugin]
+    });
+  }
+
   function selectCalendarTrendDay(dateStr) {
     state.calSelectedDate = dateStr || '';
     var cal = Store.hasSnapshot() && Store.getCalendarMonthSummary ? Store.getCalendarMonthSummary(state.calendarMonth) : state.lastCalData;
@@ -6241,11 +6401,11 @@ var App = (function () {
         cal.days.find(function (d) { return cal.today && d.date === cal.today; }) ||
         latestActive || cal.days[0];
 
-      var W = 640, H = 235, pL = 34, pR = 14, pT = 22, pB = 28;
+      var W = 980, H = 245, pL = 34, pR = 14, pT = 22, pB = 28;
       var cW = W - pL - pR, cH = H - pT - pB;
       var nDays = Math.max(1, cal.days.length);
       var slotW = cW / nDays;
-      var barW = Math.max(7, Math.min(14, slotW * 0.56));
+      var barW = Math.max(10, Math.min(18, slotW * 0.62));
 
       var yTicks = [];
       var step = Math.max(1, Math.ceil(maxAxis / 4));
@@ -6269,15 +6429,14 @@ var App = (function () {
         var isPeakBar = peakDay && peakDay.presentCount > 0 && d.date === peakDay.date;
         var isSelBar = selectedDay && d.date === selectedDay.date;
         var fill = isTodayBar ? '#102B4C' : (isPeakBar ? '#0F766E' : '#168C8A');
-        var showX = d.day === 1 || d.day % 5 === 0 || d.day === nDays;
         return '<g style="cursor:pointer;" onclick="App.selectCalendarTrendDay(\'' + UI.esc(d.date) + '\')">' +
           '<rect x="' + (cx - slotW / 2).toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + cH + '" fill="transparent"><title>' + UI.esc(UI.date(d.date)) + ': ' + d.presentCount + ' Present</title></rect>' +
           (bh > 0
             ? '<rect class="cal-trend-bar" data-date="' + UI.esc(d.date) + '" x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + fill + '" opacity="' + (isSelBar ? '1' : '0.78') + '"/>' +
-              '<text x="' + cx.toFixed(1) + '" y="' + Math.max(12, by - 5).toFixed(1) + '" text-anchor="middle" font-size="9.5" font-weight="700" fill="' + fill + '" font-family="Inter,sans-serif">' + d.presentCount + '</text>'
+              '<text x="' + cx.toFixed(1) + '" y="' + Math.max(12, by - 5).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + fill + '" font-family="Inter,sans-serif">' + d.presentCount + '</text>'
             : '') +
           (d.presentCount > 0 ? '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (isSelBar ? '4.5' : '3') + '" fill="#fff" stroke="' + fill + '" stroke-width="2"/>' : '') +
-          (showX ? '<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569" font-family="Inter,sans-serif">' + d.day + '</text>' : '') +
+          '<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10.5" font-weight="600" fill="' + (isTodayBar ? '#102B4C' : '#475569') + '" font-family="Inter,sans-serif">' + String(d.day).padStart(2, '0') + '</text>' +
         '</g>';
       }).join('');
 
@@ -6307,13 +6466,18 @@ var App = (function () {
               '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openPresentPatientsModal(\'' + UI.esc(selectedDay.date) + '\')">View Patients →</button>' +
             '</div>' +
             '<div class="cal-trend-wrap">' +
-              '<svg class="cal-trend-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Monthly real-time attendance trend graph">' +
-                '<defs><linearGradient id="calAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#168C8A" stop-opacity="0.22"/><stop offset="100%" stop-color="#168C8A" stop-opacity="0.01"/></linearGradient></defs>' +
-                gridLines +
-                (areaPathD ? '<path d="' + areaPathD + '" fill="url(#calAreaGrad)"/>' : '') +
-                (smoothPathD ? '<path d="' + smoothPathD + '" fill="none" stroke="#102B4C" stroke-width="2" stroke-linecap="round"/>' : '') +
-                barsAndDots +
-              '</svg>' +
+              '<div class="cal-trend-scroll-inner">' +
+                '<canvas id="calTrendCanvas" aria-label="Monthly real-time attendance trend chart"></canvas>' +
+                '<div id="calTrendFallback" style="display:none;">' +
+                  '<svg class="cal-trend-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Monthly real-time attendance trend graph">' +
+                    '<defs><linearGradient id="calAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#168C8A" stop-opacity="0.22"/><stop offset="100%" stop-color="#168C8A" stop-opacity="0.01"/></linearGradient></defs>' +
+                    gridLines +
+                    (areaPathD ? '<path d="' + areaPathD + '" fill="url(#calAreaGrad)"/>' : '') +
+                    (smoothPathD ? '<path d="' + smoothPathD + '" fill="none" stroke="#102B4C" stroke-width="2" stroke-linecap="round"/>' : '') +
+                    barsAndDots +
+                  '</svg>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
             '<div class="cal-stat-row">' +
               '<div class="cal-stat-box"><div class="lbl">Peak Day</div><div class="val">' + (peakDay && peakDay.presentCount > 0 ? (UI.esc(UI.date(peakDay.date).slice(0, 5)) + ' (' + peakDay.presentCount + ')') : '—') + '</div></div>' +
@@ -6350,6 +6514,7 @@ var App = (function () {
           '<div class="cal-grid">' + leadEmpty.join('') + dayCells + '</div>' +
         '</div>' +
       '</div>';
+    if (state.calShowGraph) mountCalendarChart_(cal);
     UI.refreshIcons();
   }
   function exportDailyCsv(dt) {
@@ -7962,6 +8127,65 @@ var App = (function () {
       '<div class="form-group full"><label>Notes</label><input id="' + pfx + 'Notes" class="input" value="' + UI.esc(existing ? existing.Notes : '') + '" placeholder="Special instructions / precautions"></div>' +
     '</div>' +
     (!isEdit
+      ? '<div id="' + pfx + 'RegAdvanceBox" class="alert alert-info" style="display:' + (showAdv ? 'block' : 'none') + ';margin-top:10px;">' +
+          '<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" id="' + pfx + 'CollectAdvNow" checked> Collect Advance Payment Right Now</label>' +
+          '<div class="form-grid" style="margin-top:8px;">' +
+            '<div class="form-group"><label>Advance Amount (₹)</label><input id="' + pfx + 'AdvAmt" type="number" min="1" class="input" placeholder="Leave blank to use Fee above"></div>' +
+            '<div class="form-group"><label>Payment Mode</label><select id="' + pfx + 'AdvMode" class="select">' + modesOpts + '</select></div>' +
+          '</div>' +
+        '</div>'
+      : '');
+  }
+
+  function buildHvAiReplyHtml_(reply) {
+    if (!reply) return '';
+    if (reply.type === 'overview' || reply.type === 'financial') {
+      var o = reply.ov;
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        (reply.note ? '<div class="help-text" style="margin-top:4px;">' + UI.esc(reply.note) + '</div>' : '') +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Visited</div><div class="val" style="color:var(--success);">' + o.counts.visitedToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Missed (Pt/Dr)</div><div class="val" style="color:var(--danger);">' + o.counts.missedPatientToday + ' / ' + o.counts.missedDoctorToday + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Month Earning</div><div class="val mono" style="color:var(--teal);">' + UI.money(o.financials.monthCollected) + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Pending / Postpaid</div><div class="val mono" style="color:var(--danger);">' + UI.money(o.financials.totalPendingDues) + '</div></div>' +
+        '</div>' +
+        '<div class="help-text">Today Collected: ' + UI.money(o.financials.todayCollected) + ' (Cash: ' + UI.money(o.financials.modeToday.Cash) + ' • UPI: ' + UI.money(o.financials.modeToday.UPI) + ') • Month UPI: ' + UI.money(o.financials.modeMonth.UPI) + ' • Month Cash: ' + UI.money(o.financials.modeMonth.Cash) + '</div>' +
+        (o.unpaidList.length ? '<div style="margin-top:8px;"><strong>Unpaid / Postpaid Dues:</strong>' + o.unpaidList.slice(0, 6).map(function (u) {
+          return ' <button type="button" class="chip-btn" onclick="App.openHvPatientProfileModal(\'' + UI.esc(u.HV_Patient_ID) + '\')">' + UI.esc(u.Patient_Name) + ' (' + UI.money(u.Pending_Due) + ')</button>';
+        }).join('') + '</div>' : '');
+    }
+    if (reply.type === 'missed') {
+      var list = reply.recentMissed || [];
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        (list.length === 0 ? '<div class="help-text" style="margin-top:4px;">No missed visits recorded yet.</div>' :
+          '<ul style="margin:6px 0 0 18px;font-size:13px;">' + list.map(function (m) {
+            return '<li><strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(UI.date(m.Visit_Date)) + (m.Visit_Time ? ' ' + UI.esc(m.Visit_Time) : '') + ') — <strong>' + UI.esc(m.Missed_By) + ':</strong> ' + UI.esc(m.Missed_Reason) + '</li>';
+          }).join('') + '</ul>');
+    }
+    if (reply.type === 'patients') {
+      return '<div><strong>' + UI.esc(reply.title) + '</strong></div>' +
+        reply.matches.map(function (m) {
+          return '<div style="margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;">' +
+            '<strong>' + UI.esc(m.Patient_Name) + '</strong> (' + UI.esc(m.HV_Patient_ID) + ') • ' + UI.esc(m.Plan_Type) +
+            '<div class="help-text">📍 ' + UI.esc(m.Address) + ' • Visits: ' + Number(m.Total_Visits || 0) + ' • Pending: ' + UI.money(m.Pending_Due || 0) + '</div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
+              (m.Phone_Number ? '<a href="' + UI.esc(UI.phoneHref(m.Phone_Number)) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;">Call</a>' : '') +
+              '<button type="button" class="btn btn-teal btn-sm" onclick="App.openHvPatientProfileModal(\'' + UI.esc(m.HV_Patient_ID) + '\')">Open Profile</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+    }
+    return '';
+  }
+
+  function askHvAi(queryText) {
+    var q = String(queryText || '').trim();
+    if (!q) return;
+    if (state.page !== 'hv-ai') state.page = 'hv-ai';
+    var reply = HomeVisitAI.answer(q, state.hvDate || state.today);
+    state.hvAiMessages.push({ role: 'user', text: q });
+    var geminiActive = state.settings && state.settings.gemini_configured === 'true';
+    var botMsg = { role: 'bot', query: q, reply: reply, geminiLoading: !!geminiActive, geminiAnswer: '', geminiError: '' };
     state.hvAiMessages.push(botMsg);
     if (state.hvAiMessages.length > 20) state.hvAiMessages = state.hvAiMessages.slice(-20);
     renderHomeVisitPortal();
@@ -9294,6 +9518,7 @@ var App = (function () {
     shiftCalendarMonth: shiftCalendarMonth,
     toggleCalendarGraph: toggleCalendarGraph,
     selectCalendarTrendDay: selectCalendarTrendDay,
+    rerenderCalendarChartIfOpen: rerenderCalendarChartIfOpen,
     loadCalendar: loadCalendar,
     exportDailyCsv: exportDailyCsv,
     exportDailyPdf: exportDailyPdf,

@@ -3144,13 +3144,16 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   assert.match(calHtmlHidden, /id="calGraphToggleBtn"[^>]*>[\s\S]*?Show Graph/);
   assert.doesNotMatch(calHtmlHidden, /id="calTrendGraphCard"/);
 
-  // Clicking Show Graph opens real-time interactive trend graph + readout
+  // Clicking Show Graph opens real-time interactive Chart.js graph + all-dates trend (zero 5-day skip)
   ctx.App.toggleCalendarGraph();
   const calHtmlOpen = elems.mainContent.innerHTML;
   assert.match(calHtmlOpen, /id="calTrendGraphCard"/);
+  assert.match(calHtmlOpen, /id="calTrendCanvas"/);
   assert.match(calHtmlOpen, /Live Attendance Trend/);
   assert.match(calHtmlOpen, /cal-trend-svg/);
   assert.match(calHtmlOpen, /calTrendReadout/);
+  assert.match(calHtmlOpen, />02<\/text>[\s\S]*?>03<\/text>[\s\S]*?>04<\/text>[\s\S]*?>31<\/text>/);
+  assert.match(jsHtml, /autoSkip:\s*false/);
   ctx.App.selectCalendarTrendDay('2026-12-22');
   assert.match(elems.calTrendReadout.innerHTML, /22\/12\/2026/);
   assert.match(elems.calTrendReadout.innerHTML, /2 Present/);

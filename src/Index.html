@@ -17,6 +17,8 @@
     rel="stylesheet" media="print" onload="this.media='all'">
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async
     onload="if(window.UI)UI.refreshIcons()"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" async
+    onload="if(window.App&&App.rerenderCalendarChartIfOpen)App.rerenderCalendarChartIfOpen()"></script>
   <?!= include('Styles'); ?>
 </head>
 
