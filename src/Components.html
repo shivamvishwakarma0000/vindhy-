@@ -65,10 +65,31 @@ var UI = (function () {
     var amtNum = Number(amountVal || 0);
     var amtStr = '₹' + amtNum.toLocaleString('en-IN', { minimumFractionDigits: amtNum % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
     var note = reasonVal ? dateText(String(reasonVal).trim()) : '';
-    return 'Hello ' + ptNm + ', gentle payment reminder from ' + clNm + ': Remaining balance of ' + amtStr +
+    return 'Namaste ' + ptNm + ' ji, polite reminder from ' + clNm + ': remaining balance of ' + amtStr +
       (dtStr ? ' for Date: ' + dtStr : '') +
       (note ? ' (' + note + ')' : '') +
-      ' is pending. Please clear at your earliest convenience. Thank you!';
+      ' is pending. Kindly clear at your convenience. Thank you!';
+  }
+
+  function multiDueReminderText(patientName, clinicName, dueList, totalAmountVal) {
+    var ptNm = String(patientName || 'Patient').trim();
+    var clNm = String(clinicName || 'Vindhy Physiotherapy & Rehab Center').trim();
+    var items = Array.isArray(dueList) ? dueList : [];
+    var parts = items.slice(0, 8).map(function (item) {
+      var dStr = item && item.date ? date(item.date) : (item && item.Charge_Date ? date(item.Charge_Date) : '');
+      var amt = item && item.amount !== undefined ? Number(item.amount || 0) : Number((item && item.Remaining_Due) || 0);
+      return (dStr ? dStr + ' (' + money(amt) + ')' : money(amt));
+    }).filter(Boolean);
+    if (items.length > 8) {
+      parts.push('+' + (items.length - 8) + ' more');
+    }
+    var totNum = Number(totalAmountVal || 0);
+    if (totNum <= 0 && items.length > 0) {
+      totNum = items.reduce(function (s, it) { return s + Number(it.amount !== undefined ? it.amount : (it.Remaining_Due || 0)); }, 0);
+    }
+    var dateListStr = parts.length > 0 ? (' for ' + parts.join(', ')) : '';
+    return 'Namaste ' + ptNm + ' ji, polite reminder from ' + clNm + ': your physiotherapy payment' +
+      dateListStr + ' (Total Due: ' + money(totNum) + ') is pending. Kindly pay at your convenience. Thank you!';
   }
 
   function phoneLink(val) {
@@ -163,7 +184,7 @@ var UI = (function () {
 
   function refreshIcons() {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
-      window.lucide.createIcons();
+      window.lucide.createIcons({ attrs: { 'stroke-width': '1.8' } });
     }
   }
 
@@ -176,6 +197,7 @@ var UI = (function () {
     phoneHref: phoneHref,
     whatsappHref: whatsappHref,
     dueReminderText: dueReminderText,
+    multiDueReminderText: multiDueReminderText,
     phoneLink: phoneLink,
     packageMeta: packageMeta,
     statusBadge: statusBadge,
@@ -2797,6 +2819,66 @@ var Store = (function () {
     };
   }
 
+  function getMonthlyCalendar(yearMonth) {
+    if (!_snap) return null;
+    var ym = (yearMonth && /^\d{4}-\d{2}$/.test(yearMonth)) ? yearMonth : _snap.currentMonth;
+    var parts = ym.split('-').map(Number);
+    var yr = parts[0], mo = parts[1];
+    var daysInMonth = new Date(Date.UTC(yr, mo, 0, 12, 0, 0)).getUTCDate();
+    var firstWeekday = new Date(Date.UTC(yr, mo - 1, 1, 12, 0, 0)).getUTCDay();
+
+    var byDate = {};
+    for (var i = 0; i < _snap.attendance.length; i++) {
+      var att = _snap.attendance[i];
+      if (!att || !att.Visit_Date || String(att.Visit_Date).slice(0, 7) !== ym) continue;
+      if (!byDate[att.Visit_Date]) byDate[att.Visit_Date] = { presentPts: {}, presentVisits: 0, absentVisits: 0 };
+      if (att.Attendance_Status === 'Present') {
+        byDate[att.Visit_Date].presentPts[att.Patient_ID] = true;
+        byDate[att.Visit_Date].presentVisits++;
+      } else if (att.Attendance_Status === 'Absent') {
+        byDate[att.Visit_Date].absentVisits++;
+      }
+    }
+
+    var payByDateP = {};
+    for (var p = 0; p < _snap.payments.length; p++) {
+      var tx = _snap.payments[p];
+      if (!tx || !isValidActivePaymentTx(tx) || String(tx.Transaction_Date || '').slice(0, 7) !== ym) continue;
+      if (tx.Transaction_Type === 'Payment' || tx.Transaction_Type === 'Advance Deposit') {
+        payByDateP[tx.Transaction_Date] = (payByDateP[tx.Transaction_Date] || 0) + toPaise(tx.Amount);
+      }
+    }
+
+    var days = [];
+    var totalPresentVisits = 0;
+    var activeDaysCount = 0;
+    for (var dNum = 1; dNum <= daysInMonth; dNum++) {
+      var iso = ym + '-' + String(dNum).padStart(2, '0');
+      var info = byDate[iso] || { presentPts: {}, presentVisits: 0, absentVisits: 0 };
+      var pres = info.presentVisits;
+      if (pres > 0) activeDaysCount++;
+      totalPresentVisits += pres;
+      days.push({
+        day: dNum,
+        date: iso,
+        presentCount: pres,
+        uniquePatients: Object.keys(info.presentPts).length,
+        absentCount: info.absentVisits,
+        collected: fromPaise(payByDateP[iso] || 0)
+      });
+    }
+
+    return {
+      yearMonth: ym,
+      daysInMonth: daysInMonth,
+      firstWeekday: firstWeekday,
+      totalPresentVisits: totalPresentVisits,
+      activeDaysCount: activeDaysCount,
+      avgPerActiveDay: activeDaysCount > 0 ? Math.round((totalPresentVisits / activeDaysCount) * 10) / 10 : 0,
+      days: days
+    };
+  }
+
   function applyOptimisticDeletePackage(packageId) {
     if (!_snap || !packageId) return false;
     var removedChgIds = {};
@@ -2870,6 +2952,7 @@ var Store = (function () {
     getMonthlyReport: getMonthlyReport,
     getEndOfDaySummary: getEndOfDaySummary,
     getPendingDuesDetails: getPendingDuesDetails,
+    getMonthlyCalendar: getMonthlyCalendar,
     classifyDueRecoveryTx: classifyDueRecoveryTx,
     summarizeDueRecoveriesForDate: summarizeDueRecoveriesForDate
   };
