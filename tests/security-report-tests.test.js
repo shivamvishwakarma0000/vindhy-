@@ -3333,7 +3333,7 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
       elems[id] = {
         id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
         classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f===undefined?!this._s.has(c):f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
-        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, click() {}, focus() {}, scrollIntoView() {}
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, click() {}, focus() {}, scrollIntoView() {}, appendChild() {}, removeChild() {}, remove() {}
       };
     }
     return elems[id];
@@ -3380,23 +3380,33 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(initialHtml, /Happy New Year 2027/);
   assert.doesNotMatch(initialHtml, /shareWishWithImageMobile/);
 
-  // Clicking Send for Shivam opens WhatsApp URL with Shivam's personalised physiotherapy greeting & marks Done
+  // Clicking Send for Shivam opens WhatsApp URL with Shivam's personalised Hindi greeting + Poster Card link & marks Done
   ctx.App.sendPatientWish('CLINIC|' + pShivam, 'Shivam Kumar', '9876543211');
   assert.equal(openedLinks.length, 1);
   assert.ok(openedLinks[0].startsWith('https://wa.me/919876543211?text='));
   const sentTxtShivam = decodeURIComponent(openedLinks[0].split('?text=')[1]);
   assert.match(sentTxtShivam, /Shivam Kumar/);
-  assert.match(sentTxtShivam, /pain-free movement/i);
-  assert.match(sentTxtShivam, /Dr\. Satyam Vishwakarma/);
+  assert.match(sentTxtShivam, /उत्तम स्वास्थ्य/);
+  assert.match(sentTxtShivam, /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
+  assert.match(sentTxtShivam, /Dr\. Satyam Vishwakarma \(PT\)/);
+  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/wish\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
 
-  // Changing to a custom future message WITHOUT {name} still prepends clicked patient's name automatically
+  // Verify static OpenGraph poster page exists for WhatsApp rich image preview card
+  const repoRootDir = path.join(__dirname, '..');
+  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'wish', 'index.html'), 'utf8');
+  assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027\.jpg"/);
+  assert.ok(fs.existsSync(path.join(repoRootDir, 'docs', 'assets', 'new-year-2027.jpg')));
+
+  // Toggling Poster Card Link off stops appending the card URL
+  ctx.App.onWishesCardLinkToggle(false);
   ctx.App.onWishesMessageDraftChange('Happy Holi! Stay healthy and active.');
   ctx.App.sendPatientWish('CLINIC|' + pPayal, 'Payal', '9876543212');
   const sentTxtPayal = decodeURIComponent(openedLinks[1].split('?text=')[1]);
   assert.match(sentTxtPayal, /Payal/);
   assert.match(sentTxtPayal, /Happy Holi/);
   assert.match(sentTxtPayal, /Dr\. Satyam Vishwakarma/);
+  assert.doesNotMatch(sentTxtPayal, /vindhy-\/wish\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>2 \/ 3<\/strong>/);
 
   // Verify Google Sheet database was NEVER mutated by any Wishes operation

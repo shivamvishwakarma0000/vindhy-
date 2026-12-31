@@ -102,6 +102,14 @@ const pwaAssets = ['index.html', 'version.json', 'manifest.json', 'sw.js', 'favi
 for (const asset of pwaAssets) {
   fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
 }
+if (fs.existsSync(path.join(docsDir, 'wish', 'index.html'))) {
+  fs.mkdirSync(path.join(rootDir, 'wish'), { recursive: true });
+  fs.copyFileSync(path.join(docsDir, 'wish', 'index.html'), path.join(rootDir, 'wish', 'index.html'));
+}
+if (fs.existsSync(path.join(docsDir, 'assets', 'new-year-2027.jpg'))) {
+  fs.mkdirSync(path.join(rootDir, 'assets'), { recursive: true });
+  fs.copyFileSync(path.join(docsDir, 'assets', 'new-year-2027.jpg'), path.join(rootDir, 'assets', 'new-year-2027.jpg'));
+}
 fs.writeFileSync(path.join(rootDir, '.nojekyll'), '', 'utf8');
 
 console.log('Built docs/index.html & root PWA files (' + html.length + ' bytes)');

@@ -6524,20 +6524,27 @@ var App = (function () {
   }
 
   /* ================== PATIENT WISHES & GREETINGS (ZERO DB IMPACT) ================== */
-  var WISHES_CFG_KEY = 'vindhy_wishes_config_v1';
+  var WISHES_CFG_KEY = 'vindhy_wishes_config_v2';
   var WISHES_SENT_KEY = 'vindhy_wishes_sent_v1';
+  var WISHES_DEFAULT_CARD_URL = 'https://shivamvishwakarma0000.github.io/vindhy-/wish/';
+  var WISHES_DEFAULT_POSTER_SRC = './assets/new-year-2027.jpg';
 
   function getDefaultWishMessage_() {
-    var clNm = (state.settings && state.settings.clinic_name) ? state.settings.clinic_name : 'Vindhy Physiotherapy & Rehab Center';
-    return 'Happy New Year 2027 *{name}* ji! 🎉✨\n' +
-      'May this year bless you with strong joints, pain-free movement & wonderful health! 💪🦴\n\n' +
-      'Warm Wishes,\n' +
-      '*' + clNm + '*\n' +
-      'Dr. Satyam Vishwakarma (PT) 💚';
+    return '🎉 Happy New Year 2027, *{name} Ji!* ✨\n\n' +
+      'यह नया साल आपके जीवन में उत्तम स्वास्थ्य, मजबूत जोड़, दर्द-मुक्त जीवन और ढेर सारी खुशियाँ लेकर आए। 💚\n\n' +
+      'सादर शुभकामनाओं सहित,\n\n' +
+      '*VINDHY PHYSIOTHERAPY AND REHAB CENTER*\n' +
+      '*Dr. Satyam Vishwakarma (PT)* 💚';
   }
 
   function loadWishesConfig_() {
-    var def = { message: getDefaultWishMessage_(), imageDataUrl: '', imageName: '' };
+    var def = {
+      message: getDefaultWishMessage_(),
+      imageDataUrl: '',
+      imageName: '',
+      includeCardLink: true,
+      cardUrl: WISHES_DEFAULT_CARD_URL
+    };
     try {
       var raw = localStorage.getItem(WISHES_CFG_KEY);
       if (raw) {
@@ -6546,7 +6553,9 @@ var App = (function () {
           return {
             message: parsed.message !== undefined ? String(parsed.message) : def.message,
             imageDataUrl: parsed.imageDataUrl ? String(parsed.imageDataUrl) : '',
-            imageName: parsed.imageName ? String(parsed.imageName) : ''
+            imageName: parsed.imageName ? String(parsed.imageName) : '',
+            includeCardLink: parsed.includeCardLink !== false,
+            cardUrl: parsed.cardUrl !== undefined ? String(parsed.cardUrl) : def.cardUrl
           };
         }
       }
@@ -6559,7 +6568,9 @@ var App = (function () {
       localStorage.setItem(WISHES_CFG_KEY, JSON.stringify({
         message: cfg.message !== undefined ? String(cfg.message) : '',
         imageDataUrl: cfg.imageDataUrl || '',
-        imageName: cfg.imageName || ''
+        imageName: cfg.imageName || '',
+        includeCardLink: cfg.includeCardLink !== false,
+        cardUrl: cfg.cardUrl !== undefined ? String(cfg.cardUrl) : WISHES_DEFAULT_CARD_URL
       }));
       return true;
     } catch (e) {
@@ -6582,7 +6593,7 @@ var App = (function () {
     try { localStorage.setItem(WISHES_SENT_KEY, JSON.stringify(map || {})); } catch (e) {}
   }
 
-  function formatWishTextForPatient_(templateStr, patientName) {
+  function formatWishTextForPatient_(templateStr, patientName, cardUrlOpt) {
     var ptNm = String(patientName || 'Friend').trim() || 'Friend';
     var clNm = (state.settings && state.settings.clinic_name) ? state.settings.clinic_name : 'Vindhy Physiotherapy & Rehab Center';
     var tpl = String(templateStr || '').trim();
@@ -6594,6 +6605,10 @@ var App = (function () {
     }
     if (out.toLowerCase().indexOf('satyam') === -1 && out.toLowerCase().indexOf('vindhy') === -1) {
       out += '\n\n*' + clNm + '*\nDr. Satyam Vishwakarma (PT) 💚';
+    }
+    var cardUrl = String(cardUrlOpt || '').trim();
+    if (cardUrl && out.indexOf(cardUrl) === -1) {
+      out += '\n\n' + cardUrl;
     }
     return out;
   }
@@ -6716,8 +6731,9 @@ var App = (function () {
       return true;
     });
 
+    var activeCardUrl = cfg.includeCardLink !== false ? (cfg.cardUrl || WISHES_DEFAULT_CARD_URL) : '';
     var sampleName = (filtered[0] && filtered[0].name) || (allPts[0] && allPts[0].name) || 'Shivam';
-    var samplePreview = formatWishTextForPatient_(cfg.message, sampleName);
+    var samplePreview = formatWishTextForPatient_(cfg.message, sampleName, activeCardUrl);
 
     var desktopRows = filtered.map(function (pt) {
       var isDone = !!sentMap[pt.uid];
@@ -6770,7 +6786,11 @@ var App = (function () {
         '<div class="toolbar-group">' +
           '<span class="badge badge-navy" style="font-size:12.5px;padding:6px 12px;">Total Patients: <strong>' + allPts.length + '</strong></span>' +
           '<span class="badge badge-success" style="font-size:12.5px;padding:6px 12px;">Done: <strong>' + sentCount + ' / ' + allPts.length + '</strong></span>' +
-          (cfg.imageDataUrl ? '<span class="badge badge-teal" style="font-size:12px;">📷 Image Ready (Auto-copies on Send)</span>' : '<span class="badge badge-muted">No Image Uploaded (Set below)</span>') +
+          (cfg.imageDataUrl
+            ? '<span class="badge badge-teal" style="font-size:12px;">📷 Custom Photo Ready (Copies on Send)</span>'
+            : (activeCardUrl
+                ? '<span class="badge badge-teal" style="font-size:12px;">🖼️ Poster Preview Card Active (1-Click — No Paste)</span>'
+                : '<span class="badge badge-muted">Text-Only Mode</span>')) +
         '</div>' +
         '<div class="toolbar-group">' +
           '<button type="button" class="btn btn-teal btn-sm" onclick="var el=document.getElementById(\'wishesSettingsCard\');if(el)el.scrollIntoView({behavior:\'smooth\'});"><i data-lucide="settings"></i> Greeting &amp; Image Settings</button>' +
@@ -6781,7 +6801,7 @@ var App = (function () {
       '<div class="card" style="margin-bottom:18px;">' +
         '<div class="card-header">' +
           '<div><h2 class="card-title">Send Personalised Wishes (' + filtered.length + ')</h2>' +
-          '<div class="help-text">Tap Send beside any patient — redirects to WhatsApp with their name personalised automatically' + (cfg.imageDataUrl ? ' &amp; copies your greeting image to paste/send.' : '.') + '</div></div>' +
+          '<div class="help-text">Tap Send beside any patient — opens WhatsApp directly with their personalised Hindi greeting' + (activeCardUrl ? ' &amp; New Year 2027 Poster Preview Card (wait 1 sec for image preview card in WhatsApp, then tap Send).' : (cfg.imageDataUrl ? ' &amp; copies your custom photo to paste.' : '.')) + '</div></div>' +
         '</div>' +
         '<div class="card-body">' +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">' +
@@ -6827,19 +6847,24 @@ var App = (function () {
               '</div>' +
             '</div>' +
             '<div>' +
-              '<label style="display:block;font-weight:700;margin-bottom:6px;">Greeting Image (Same for all patients)</label>' +
+              '<label style="display:block;font-weight:700;margin-bottom:6px;">Greeting Image / WhatsApp Preview Poster</label>' +
               '<div class="wishes-img-drop">' +
                 (cfg.imageDataUrl
                   ? '<img id="wishesImgPreview" class="wishes-img-preview" src="' + cfg.imageDataUrl + '" alt="Greeting Photo Preview">' +
-                    '<div class="help-text" style="margin-bottom:8px;">' + UI.esc(cfg.imageName || 'Uploaded greeting image') + '</div>'
-                  : '<div style="padding:26px 10px;color:var(--text-muted);font-size:13px;"><i data-lucide="image-plus" style="width:28px;height:28px;margin-bottom:6px;color:var(--teal);"></i><div>No greeting photo uploaded yet. Upload your festival / New Year image below.</div></div>') +
+                    '<div class="help-text" style="margin-bottom:8px;">Custom Photo: ' + UI.esc(cfg.imageName || 'Uploaded greeting image') + '</div>'
+                  : '<img id="wishesImgPreview" class="wishes-img-preview" src="' + WISHES_DEFAULT_POSTER_SRC + '" alt="Happy New Year 2027 — Dr. Satyam Vishwakarma (PT)">' +
+                    '<div class="help-text" style="margin-bottom:8px;color:var(--teal);font-weight:700;">✨ Official Happy New Year 2027 Poster (WhatsApp Rich Card Preview Active)</div>') +
+                '<label style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--navy);margin:6px 0 10px;cursor:pointer;">' +
+                  '<input type="checkbox" ' + (cfg.includeCardLink !== false ? 'checked' : '') + ' onchange="App.onWishesCardLinkToggle(this.checked)">' +
+                  '<span>Send as 1-Click Poster Card Link (No Paste Needed)</span>' +
+                '</label>' +
                 '<input type="file" id="wishesImageFileInput" accept="image/*" style="display:none;" onchange="App.onWishesImageSelected(this)">' +
                 '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">' +
-                  '<button type="button" class="btn btn-teal btn-sm" onclick="var fi=document.getElementById(\'wishesImageFileInput\');if(fi)fi.click();"><i data-lucide="upload"></i> ' + (cfg.imageDataUrl ? 'Change Image' : 'Upload Image') + '</button>' +
-                  (cfg.imageDataUrl ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadWishesImage()"><i data-lucide="download"></i> Save</button>' : '') +
-                  (cfg.imageDataUrl ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.deleteWishesImage()"><i data-lucide="trash-2"></i> Delete Image</button>' : '') +
+                  '<button type="button" class="btn btn-teal btn-sm" onclick="var fi=document.getElementById(\'wishesImageFileInput\');if(fi)fi.click();"><i data-lucide="upload"></i> ' + (cfg.imageDataUrl ? 'Change Custom Image' : 'Upload Other Image') + '</button>' +
+                  '<a class="btn btn-secondary btn-sm" href="' + UI.esc(WISHES_DEFAULT_CARD_URL) + '" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Preview Card</a>' +
+                  (cfg.imageDataUrl ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.deleteWishesImage()"><i data-lucide="trash-2"></i> Use Default Poster</button>' : '') +
                 '</div>' +
-                '<div class="help-text" style="margin-top:8px;">When you click <strong>Send</strong>, WhatsApp opens with the patient\'s filled number &amp; personalised message, and this image auto-copies to clipboard so you just press Paste + Send.</div>' +
+                '<div class="help-text" style="margin-top:8px;">When you tap <strong>Send</strong>, WhatsApp displays your New Year 2027 poster banner automatically above the personalised Hindi wish—and tapping the card opens the greeting poster itself (never the clinic login).</div>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -6881,8 +6906,17 @@ var App = (function () {
     if (prev) {
       var roster = getWishesPatientRoster_();
       var sampleName = (roster[0] && roster[0].name) || 'Shivam';
-      prev.textContent = formatWishTextForPatient_(cfg.message, sampleName);
+      var activeCardUrl = cfg.includeCardLink !== false ? (cfg.cardUrl || WISHES_DEFAULT_CARD_URL) : '';
+      prev.textContent = formatWishTextForPatient_(cfg.message, sampleName, activeCardUrl);
     }
+  }
+
+  function onWishesCardLinkToggle(enabled) {
+    var cfg = loadWishesConfig_();
+    cfg.includeCardLink = !!enabled;
+    if (!cfg.cardUrl) cfg.cardUrl = WISHES_DEFAULT_CARD_URL;
+    saveWishesConfig_(cfg);
+    renderWishesView_();
   }
 
   function saveWishesTextSettings() {
@@ -7007,7 +7041,8 @@ var App = (function () {
 
   function sendPatientWish(uid, patientName, phone) {
     var cfg = loadWishesConfig_();
-    var personalizedText = formatWishTextForPatient_(cfg.message, patientName);
+    var cardUrl = cfg.includeCardLink !== false ? (cfg.cardUrl || WISHES_DEFAULT_CARD_URL) : '';
+    var personalizedText = formatWishTextForPatient_(cfg.message, patientName, cardUrl);
     var waUrl = UI.whatsappHref(phone, personalizedText);
     if (!waUrl) {
       toast('Valid phone number not saved for ' + patientName, 'warning');
@@ -7016,8 +7051,10 @@ var App = (function () {
 
     if (cfg.imageDataUrl) {
       copyWishImageToClipboardSync_(cfg.imageDataUrl).then(function (copied) {
-        if (copied) toast('✓ Photo copied for ' + patientName + ' — paste (Cmd+V / Paste) in WhatsApp & tap Send!', 'success');
+        if (copied) toast('✓ Custom photo copied for ' + patientName + ' — paste (Cmd+V / Paste) in WhatsApp & tap Send!', 'success');
       });
+    } else if (cardUrl) {
+      toast('✓ Opening WhatsApp for ' + patientName + ' — wait 1 sec for poster preview card & tap Send!', 'success');
     }
 
     var map = loadWishesSentMap_();
@@ -8203,6 +8240,15 @@ var App = (function () {
           '<div class="ai-stat-pill"><div class="lbl">Collected</div><div class="val mono">' + UI.money(e.financials.totalCollected) + '</div></div>' +
         '</div>' +
         '<div class="help-text">UPI: ' + UI.money(e.financials.upi) + ' • Cash: ' + UI.money(e.financials.cash) + ' • Card: ' + UI.money(e.financials.card) + '</div>' +
+        (e.allDayPatients && e.allDayPatients.length ? '<div style="margin-top:8px;"><strong>Patients (tap for profile):</strong>' + renderAiPatientChips(e.allDayPatients, 'None') + '</div>' : '');
+    }
+
+    if (reply.type === 'followups') {
+      var f = reply.followups;
+      return '<div><strong>Follow-ups Overview</strong></div>' +
+        '<div class="ai-analysis-grid">' +
+          '<div class="ai-stat-pill"><div class="lbl">Today</div><div class="val">' + f.today.length + '</div></div>' +
+          '<div class="ai-stat-pill"><div class="lbl">Tomorrow</div><div class="val" style="color:var(--teal);">' + f.tomorrow.length + '</div></div>' +
         (e.allDayPatients && e.allDayPatients.length ? '<div style="margin-top:8px;"><strong>Patients (tap for profile):</strong>' + renderAiPatientChips(e.allDayPatients, 'None') + '</div>' : '');
     }
 
@@ -10055,6 +10101,7 @@ var App = (function () {
     setWishesPortalFilter: setWishesPortalFilter,
     setWishesStatusFilter: setWishesStatusFilter,
     onWishesMessageDraftChange: onWishesMessageDraftChange,
+    onWishesCardLinkToggle: onWishesCardLinkToggle,
     saveWishesTextSettings: saveWishesTextSettings,
     clearWishesMessage: clearWishesMessage,
     resetWishesDefaultMessage: resetWishesDefaultMessage,
