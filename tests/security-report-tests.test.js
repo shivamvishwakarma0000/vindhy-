@@ -3380,16 +3380,18 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(initialHtml, /Happy New Year 2027/);
   assert.doesNotMatch(initialHtml, /shareWishWithImageMobile/);
 
-  // Clicking Send for Shivam opens WhatsApp URL with Shivam's compact personalised line + Poster Card link (no duplicate Hindi/footer block) & marks Done
+  // Clicking Send for Shivam opens WhatsApp URL with Shivam's full personalised Hindi greeting + /ny27/ Poster Card link & marks Done
   ctx.App.sendPatientWish('CLINIC|' + pShivam, 'Shivam Kumar', '9876543211');
   assert.equal(openedLinks.length, 1);
   assert.ok(openedLinks[0].startsWith('https://wa.me/919876543211?text='));
   const sentTxtShivam = decodeURIComponent(openedLinks[0].split('?text=')[1]);
   assert.match(sentTxtShivam, /Happy New Year 2027, Shivam Kumar Ji/);
+  assert.match(sentTxtShivam, /उत्तम स्वास्थ्य/);
+  assert.match(sentTxtShivam, /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
   assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/ny27\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
 
-  // Verify static OpenGraph poster page exists with unified 1200x630 banner, opening pop burst sparkles, logo & download-only button
+  // Verify static OpenGraph poster page exists with unified 1200x630 poster, opening pop burst sparkles, logo & download-only button
   const repoRootDir = path.join(__dirname, '..');
   const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'ny27', 'index.html'), 'utf8');
   assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027-poster\.jpg"/);
