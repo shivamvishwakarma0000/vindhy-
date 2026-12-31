@@ -18,6 +18,9 @@ var App = (function () {
     calendarMonth: '',
     calShowGraph: false,
     calSelectedDate: '',
+    wishesPortalFilter: 'All',
+    wishesStatusFilter: 'All',
+    wishesQuery: '',
     eodDate: '',
     eodTab: 'all',
     hvDate: '',
@@ -802,6 +805,7 @@ var App = (function () {
     else if (state.page === 'payments') loadPayments();
     else if (state.page === 'reports') loadReports();
     else if (state.page === 'calendar') loadCalendar();
+    else if (state.page === 'wishes') loadWishes();
     else if (isHvPage(state.page)) loadHomeVisitPortal();
     else if (state.page === 'profile' && state.selectedPatientId) {
       openProfile(resolveAliasedId(state.selectedPatientId));
@@ -1328,6 +1332,7 @@ var App = (function () {
     else if (page === 'payments') { updateChrome('payments', 'Payments & Dues'); loadPayments(); }
     else if (page === 'reports') { updateChrome('reports', 'Clinic Reports'); loadReports(); }
     else if (page === 'calendar') { updateChrome('calendar', 'Attendance Calendar'); loadCalendar(); }
+    else if (page === 'wishes') { updateChrome('wishes', 'Patient Wishes'); loadWishes(); }
     else if (page === 'homevisit' || page === 'hv-dashboard') { state.page = 'hv-dashboard'; updateChrome('hv-dashboard', 'Home Visit Dashboard'); loadHomeVisitPortal(); }
     else if (page === 'hv-attendance') { updateChrome('hv-attendance', 'Attendance'); loadHomeVisitPortal(); }
     else if (page === 'hv-patients') { updateChrome('hv-patients', 'Patients Directory'); loadHomeVisitPortal(); }
@@ -6517,6 +6522,538 @@ var App = (function () {
     if (state.calShowGraph) mountCalendarChart_(cal);
     UI.refreshIcons();
   }
+
+  /* ================== PATIENT WISHES & GREETINGS (ZERO DB IMPACT) ================== */
+  var WISHES_CFG_KEY = 'vindhy_wishes_config_v1';
+  var WISHES_SENT_KEY = 'vindhy_wishes_sent_v1';
+
+  function getDefaultWishMessage_() {
+    var clNm = (state.settings && state.settings.clinic_name) ? state.settings.clinic_name : 'Vindhy Physiotherapy & Rehab Center';
+    return 'Happy New Year 2027 *{name}* ji! 🎉✨\n' +
+      'May this year bless you with strong joints, pain-free movement & wonderful health! 💪🦴\n\n' +
+      'Warm Wishes,\n' +
+      '*' + clNm + '*\n' +
+      'Dr. Satyam Vishwakarma (PT) 💚';
+  }
+
+  function loadWishesConfig_() {
+    var def = { message: getDefaultWishMessage_(), imageDataUrl: '', imageName: '' };
+    try {
+      var raw = localStorage.getItem(WISHES_CFG_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            message: parsed.message !== undefined ? String(parsed.message) : def.message,
+            imageDataUrl: parsed.imageDataUrl ? String(parsed.imageDataUrl) : '',
+            imageName: parsed.imageName ? String(parsed.imageName) : ''
+          };
+        }
+      }
+    } catch (e) {}
+    return def;
+  }
+
+  function saveWishesConfig_(cfg) {
+    try {
+      localStorage.setItem(WISHES_CFG_KEY, JSON.stringify({
+        message: cfg.message !== undefined ? String(cfg.message) : '',
+        imageDataUrl: cfg.imageDataUrl || '',
+        imageName: cfg.imageName || ''
+      }));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function loadWishesSentMap_() {
+    try {
+      var raw = localStorage.getItem(WISHES_SENT_KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && typeof p === 'object') return p;
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function saveWishesSentMap_(map) {
+    try { localStorage.setItem(WISHES_SENT_KEY, JSON.stringify(map || {})); } catch (e) {}
+  }
+
+  function formatWishTextForPatient_(templateStr, patientName) {
+    var ptNm = String(patientName || 'Friend').trim() || 'Friend';
+    var clNm = (state.settings && state.settings.clinic_name) ? state.settings.clinic_name : 'Vindhy Physiotherapy & Rehab Center';
+    var tpl = String(templateStr || '').trim();
+    if (!tpl) tpl = getDefaultWishMessage_();
+    var hasNameToken = /\{\{?\s*name\s*\}?\}/i.test(tpl);
+    var out = tpl.replace(/\{\{?\s*name\s*\}?\}/gi, ptNm);
+    if (!hasNameToken) {
+      out = 'Warm Wishes *' + ptNm + '* ji! ✨\n' + out;
+    }
+    if (out.toLowerCase().indexOf('satyam') === -1 && out.toLowerCase().indexOf('vindhy') === -1) {
+      out += '\n\n*' + clNm + '*\nDr. Satyam Vishwakarma (PT) 💚';
+    }
+    return out;
+  }
+
+  function dataUrlToBlob_(dataUrl) {
+    var parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    var mimeMatch = parts[0].match(/:(.*?);/);
+    var mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    var bin = atob(parts[1]);
+    var len = bin.length;
+    var arr = new Uint8Array(len);
+    for (var i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  function copyWishImageToClipboardSync_(dataUrl) {
+    if (!dataUrl || typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof window.ClipboardItem !== 'function') {
+      return Promise.resolve(false);
+    }
+    try {
+      var pngBlobPromise = new Promise(function (resolve, reject) {
+        var rawBlob = dataUrlToBlob_(dataUrl);
+        if (!rawBlob) { reject(new Error('Invalid image')); return; }
+        if (rawBlob.type === 'image/png') { resolve(rawBlob); return; }
+        if (typeof document === 'undefined' || !document.createElement) { resolve(rawBlob); return; }
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var cv = document.createElement('canvas');
+            cv.width = img.naturalWidth || img.width || 800;
+            cv.height = img.naturalHeight || img.height || 800;
+            var cx = cv.getContext('2d');
+            cx.drawImage(img, 0, 0);
+            cv.toBlob(function (b) { resolve(b || rawBlob); }, 'image/png');
+          } catch (e) { resolve(rawBlob); }
+        };
+        img.onerror = function () { resolve(rawBlob); };
+        img.src = dataUrl;
+      });
+      var item = new window.ClipboardItem({ 'image/png': pngBlobPromise });
+      return navigator.clipboard.write([item]).then(function () { return true; }).catch(function () { return false; });
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+
+  function getWishesPatientRoster_() {
+    var list = [];
+    if (Store.hasSnapshot()) {
+      var snap = Store.getSnapshot();
+      var cPts = (snap && snap.patients) || [];
+      for (var i = 0; i < cPts.length; i++) {
+        var p = cPts[i];
+        if (!p) continue;
+        list.push({
+          uid: 'CLINIC|' + p.Patient_ID,
+          patientId: p.Patient_ID,
+          name: p.Patient_Name || p.Patient_ID,
+          phone: p.Phone_Number || p.Alternate_Phone || '',
+          portal: 'Clinic',
+          status: p.Patient_Status || 'Active',
+          reason: p.Primary_Reason || ''
+        });
+      }
+      var hvPts = (snap && snap.homeVisit && snap.homeVisit.patients) || [];
+      for (var j = 0; j < hvPts.length; j++) {
+        var hp = hvPts[j];
+        if (!hp) continue;
+        list.push({
+          uid: 'HV|' + hp.HV_Patient_ID,
+          patientId: hp.HV_Patient_ID,
+          name: hp.Patient_Name || hp.HV_Patient_ID,
+          phone: hp.Phone_Number || '',
+          portal: 'Home Visit',
+          status: hp.Status || 'Active',
+          reason: hp.Primary_Reason || ''
+        });
+      }
+    }
+    return list;
+  }
+
+  function loadWishes() {
+    updateChrome('wishes', 'Patient Wishes');
+    if (Store.hasSnapshot()) {
+      renderWishesView_();
+      return;
+    }
+    callApi('apiSearchPatients', '', { page: 1, pageSize: 500 }).then(function () {
+      renderWishesView_();
+    });
+  }
+
+  function renderWishesView_() {
+    updateChrome('wishes', 'Patient Wishes');
+    var cfg = loadWishesConfig_();
+    var sentMap = loadWishesSentMap_();
+    var allPts = getWishesPatientRoster_();
+    var q = String(state.wishesQuery || '').trim().toLowerCase();
+    var portalF = state.wishesPortalFilter || 'All';
+    var stF = state.wishesStatusFilter || 'All';
+
+    var clinicCount = 0, hvCount = 0, sentCount = 0;
+    for (var k = 0; k < allPts.length; k++) {
+      if (allPts[k].portal === 'Home Visit') hvCount++;
+      else clinicCount++;
+      if (sentMap[allPts[k].uid]) sentCount++;
+    }
+
+    var filtered = allPts.filter(function (pt) {
+      if (portalF !== 'All' && pt.portal !== portalF) return false;
+      var isDone = !!sentMap[pt.uid];
+      if (stF === 'Pending' && isDone) return false;
+      if (stF === 'Done' && !isDone) return false;
+      if (q) {
+        var hay = (pt.name + ' ' + pt.patientId + ' ' + pt.phone).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    var canNativeShare = (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    var sampleName = (filtered[0] && filtered[0].name) || (allPts[0] && allPts[0].name) || 'Shivam';
+    var samplePreview = formatWishTextForPatient_(cfg.message, sampleName);
+
+    var desktopRows = filtered.map(function (pt) {
+      var isDone = !!sentMap[pt.uid];
+      var hasPhone = !!UI.whatsappHref(pt.phone, 'test');
+      var portalBadge = pt.portal === 'Home Visit'
+        ? '<span class="badge badge-warning" style="font-size:10.5px;">Home Visit</span>'
+        : '<span class="badge badge-teal" style="font-size:10.5px;">Clinic</span>';
+      return '<tr class="' + (isDone ? 'wishes-row-done' : '') + '">' +
+        '<td><strong>' + UI.esc(pt.name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.patientId) + '</span>' +
+          '<div class="help-text">' + portalBadge + ' ' + UI.esc(pt.status) + '</div></td>' +
+        '<td class="mono">' + UI.esc(pt.phone || 'No phone') + '</td>' +
+        '<td><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          (hasPhone
+            ? '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;" onclick="App.sendPatientWish(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\', \'' + UI.esc(pt.phone) + '\')"><i data-lucide="send"></i> ' + (isDone ? 'Send Again' : 'Send') + '</button>'
+            : '<span class="badge badge-muted">No Phone</span>') +
+          (canNativeShare && cfg.imageDataUrl && hasPhone
+            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shareWishWithImageMobile(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\')" title="Share photo + text"><i data-lucide="share-2"></i></button>'
+            : '') +
+          (isDone
+            ? '<span class="wishes-done-pill"><i data-lucide="check" style="width:13px;height:13px;"></i> Done</span>' +
+              '<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;min-height:26px;font-size:11px;" onclick="App.toggleWishDoneStatus(\'' + UI.esc(pt.uid) + '\', false)" title="Mark pending again">Undo</button>'
+            : '') +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    var mobileCards = filtered.map(function (pt) {
+      var isDone = !!sentMap[pt.uid];
+      var hasPhone = !!UI.whatsappHref(pt.phone, 'test');
+      var portalBadge = pt.portal === 'Home Visit'
+        ? '<span class="badge badge-warning" style="font-size:10.5px;">Home Visit</span>'
+        : '<span class="badge badge-teal" style="font-size:10.5px;">Clinic</span>';
+      return '<div class="mobile-card ' + (isDone ? 'wishes-row-done status-box-present' : '') + '">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+          '<div style="min-width:0;"><strong>' + UI.esc(pt.name) + '</strong> <span class="badge badge-navy">' + UI.esc(pt.patientId) + '</span>' +
+            '<div class="help-text">' + UI.esc(pt.phone || 'No phone') + ' • ' + portalBadge + ' ' + UI.esc(pt.status) + '</div>' +
+          '</div>' +
+          (isDone ? '<span class="wishes-done-pill"><i data-lucide="check" style="width:12px;height:12px;"></i> Done</span>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+          (hasPhone
+            ? '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;flex:1;" onclick="App.sendPatientWish(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\', \'' + UI.esc(pt.phone) + '\')"><i data-lucide="send"></i> ' + (isDone ? 'Send Again' : 'Send on WhatsApp') + '</button>'
+            : '<span class="badge badge-muted">No Phone Saved</span>') +
+          (canNativeShare && cfg.imageDataUrl && hasPhone
+            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shareWishWithImageMobile(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\')" title="Share photo + text"><i data-lucide="share-2"></i> Photo</button>'
+            : '') +
+          (isDone
+            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleWishDoneStatus(\'' + UI.esc(pt.uid) + '\', false)">Undo</button>'
+            : '') +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    document.getElementById('mainContent').innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group">' +
+          '<span class="badge badge-navy" style="font-size:12.5px;padding:6px 12px;">Total Patients: <strong>' + allPts.length + '</strong></span>' +
+          '<span class="badge badge-success" style="font-size:12.5px;padding:6px 12px;">Done: <strong>' + sentCount + ' / ' + allPts.length + '</strong></span>' +
+          (cfg.imageDataUrl ? '<span class="badge badge-teal" style="font-size:12px;">📷 Image Ready (Auto-copies on Send)</span>' : '<span class="badge badge-muted">No Image Uploaded (Set below)</span>') +
+        '</div>' +
+        '<div class="toolbar-group">' +
+          '<button type="button" class="btn btn-teal btn-sm" onclick="var el=document.getElementById(\'wishesSettingsCard\');if(el)el.scrollIntoView({behavior:\'smooth\'});"><i data-lucide="settings"></i> Greeting &amp; Image Settings</button>' +
+          (sentCount > 0 ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.resetWishesSentStatus()"><i data-lucide="rotate-ccw"></i> Reset Done</button>' : '') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card" style="margin-bottom:18px;">' +
+        '<div class="card-header">' +
+          '<div><h2 class="card-title">Send Personalised Wishes (' + filtered.length + ')</h2>' +
+          '<div class="help-text">Tap Send beside any patient — redirects to WhatsApp with their name personalised automatically' + (cfg.imageDataUrl ? ' &amp; copies your greeting image to paste/send.' : '.') + '</div></div>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">' +
+            '<input id="wishesSearchInput" class="input" style="flex:1 1 220px;" placeholder="Search patient name, ID or phone..." value="' + UI.esc(state.wishesQuery || '') + '" oninput="App.onWishesSearchInput(this.value)">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="chip-btn ' + (portalF === 'All' ? 'active' : '') + '" onclick="App.setWishesPortalFilter(\'All\')">All (' + allPts.length + ')</button>' +
+              '<button type="button" class="chip-btn ' + (portalF === 'Clinic' ? 'active' : '') + '" onclick="App.setWishesPortalFilter(\'Clinic\')">Clinic (' + clinicCount + ')</button>' +
+              (hvCount > 0 ? '<button type="button" class="chip-btn ' + (portalF === 'Home Visit' ? 'active' : '') + '" onclick="App.setWishesPortalFilter(\'Home Visit\')">Home Visit (' + hvCount + ')</button>' : '') +
+            '</div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="chip-btn ' + (stF === 'All' ? 'chip-teal' : '') + '" onclick="App.setWishesStatusFilter(\'All\')">All</button>' +
+              '<button type="button" class="chip-btn ' + (stF === 'Pending' ? 'chip-teal' : '') + '" onclick="App.setWishesStatusFilter(\'Pending\')">Pending (' + Math.max(0, allPts.length - sentCount) + ')</button>' +
+              '<button type="button" class="chip-btn ' + (stF === 'Done' ? 'chip-teal' : '') + '" onclick="App.setWishesStatusFilter(\'Done\')">Done (' + sentCount + ')</button>' +
+            '</div>' +
+          '</div>' +
+          (filtered.length === 0
+            ? UI.emptyState('users', 'No matching patients', 'Change your search or filter above.')
+            : '<div class="table-wrap desktop-table-only"><table><thead><tr><th>Patient</th><th>Phone</th><th>Send &amp; Status</th></tr></thead><tbody>' +
+                desktopRows +
+              '</tbody></table></div>' +
+              '<div class="mobile-cards">' + mobileCards + '</div>') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card status-box-teal" id="wishesSettingsCard">' +
+        '<div class="card-header">' +
+          '<div><h3 class="card-title"><i data-lucide="sliders-horizontal" style="width:16px;height:16px;vertical-align:-2px;color:var(--teal);"></i> Wishes Settings — Manual Greeting Message &amp; Image</h3>' +
+          '<div class="help-text">Stored safely on your device only (Google Sheet stays untouched). Use <code>{name}</code> where each patient\'s name should appear.</div></div>' +
+        '</div>' +
+        '<div class="card-body">' +
+          '<div class="wishes-settings-grid">' +
+            '<div>' +
+              '<label style="display:block;font-weight:700;margin-bottom:6px;">Manual Greeting Message *</label>' +
+              '<textarea id="wishesMessageInput" class="textarea" rows="6" placeholder="Write your greeting message here (use {name} for patient name)..." oninput="App.onWishesMessageDraftChange(this.value)">' + UI.esc(cfg.message) + '</textarea>' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
+                '<button type="button" class="btn btn-teal btn-sm" onclick="App.saveWishesTextSettings()"><i data-lucide="save"></i> Save Message</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="App.clearWishesMessage()"><i data-lucide="trash-2"></i> Delete / Clear Text</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="App.resetWishesDefaultMessage()"><i data-lucide="sparkles"></i> Load New Year Template</button>' +
+              '</div>' +
+              '<div style="margin-top:12px;padding:10px 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;">' +
+                '<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px;">Live Preview (for ' + UI.esc(sampleName) + '):</div>' +
+                '<pre id="wishesLivePreview" style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:12.5px;color:var(--navy);line-height:1.45;">' + UI.esc(samplePreview) + '</pre>' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<label style="display:block;font-weight:700;margin-bottom:6px;">Greeting Image (Same for all patients)</label>' +
+              '<div class="wishes-img-drop">' +
+                (cfg.imageDataUrl
+                  ? '<img id="wishesImgPreview" class="wishes-img-preview" src="' + cfg.imageDataUrl + '" alt="Greeting Photo Preview">' +
+                    '<div class="help-text" style="margin-bottom:8px;">' + UI.esc(cfg.imageName || 'Uploaded greeting image') + '</div>'
+                  : '<div style="padding:26px 10px;color:var(--text-muted);font-size:13px;"><i data-lucide="image-plus" style="width:28px;height:28px;margin-bottom:6px;color:var(--teal);"></i><div>No greeting photo uploaded yet. Upload your festival / New Year image below.</div></div>') +
+                '<input type="file" id="wishesImageFileInput" accept="image/*" style="display:none;" onchange="App.onWishesImageSelected(this)">' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">' +
+                  '<button type="button" class="btn btn-teal btn-sm" onclick="var fi=document.getElementById(\'wishesImageFileInput\');if(fi)fi.click();"><i data-lucide="upload"></i> ' + (cfg.imageDataUrl ? 'Change Image' : 'Upload Image') + '</button>' +
+                  (cfg.imageDataUrl ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadWishesImage()"><i data-lucide="download"></i> Save</button>' : '') +
+                  (cfg.imageDataUrl ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.deleteWishesImage()"><i data-lucide="trash-2"></i> Delete Image</button>' : '') +
+                '</div>' +
+                '<div class="help-text" style="margin-top:8px;">When you click <strong>Send</strong>, WhatsApp opens with the patient\'s filled number &amp; personalised message, and this image auto-copies to clipboard so you just press Paste + Send.</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    UI.refreshIcons();
+  }
+
+  function onWishesSearchInput(v) {
+    state.wishesQuery = v || '';
+    var selStart = null;
+    var inp = document.getElementById('wishesSearchInput');
+    if (inp && typeof inp.selectionStart === 'number') selStart = inp.selectionStart;
+    renderWishesView_();
+    var inpAfter = document.getElementById('wishesSearchInput');
+    if (inpAfter) {
+      inpAfter.focus();
+      if (selStart !== null && typeof inpAfter.setSelectionRange === 'function') {
+        try { inpAfter.setSelectionRange(selStart, selStart); } catch (e) {}
+      }
+    }
+  }
+
+  function setWishesPortalFilter(val) {
+    state.wishesPortalFilter = val || 'All';
+    renderWishesView_();
+  }
+
+  function setWishesStatusFilter(val) {
+    state.wishesStatusFilter = val || 'All';
+    renderWishesView_();
+  }
+
+  function onWishesMessageDraftChange(val) {
+    var cfg = loadWishesConfig_();
+    cfg.message = String(val || '');
+    saveWishesConfig_(cfg);
+    var prev = document.getElementById('wishesLivePreview');
+    if (prev) {
+      var roster = getWishesPatientRoster_();
+      var sampleName = (roster[0] && roster[0].name) || 'Shivam';
+      prev.textContent = formatWishTextForPatient_(cfg.message, sampleName);
+    }
+  }
+
+  function saveWishesTextSettings() {
+    var el = document.getElementById('wishesMessageInput');
+    var cfg = loadWishesConfig_();
+    cfg.message = el ? el.value : cfg.message;
+    saveWishesConfig_(cfg);
+    toast('✓ Greeting message saved!', 'success');
+    renderWishesView_();
+  }
+
+  function clearWishesMessage() {
+    var el = document.getElementById('wishesMessageInput');
+    if (el) el.value = '';
+    var cfg = loadWishesConfig_();
+    cfg.message = '';
+    saveWishesConfig_(cfg);
+    toast('Message cleared. Type your new greeting & click Save.', 'info');
+    renderWishesView_();
+  }
+
+  function resetWishesDefaultMessage() {
+    var cfg = loadWishesConfig_();
+    cfg.message = getDefaultWishMessage_();
+    saveWishesConfig_(cfg);
+    toast('Loaded Physiotherapy New Year 2027 message.', 'success');
+    renderWishesView_();
+  }
+
+  function onWishesImageSelected(inputEl) {
+    var file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    if (!file.type || file.type.indexOf('image/') !== 0) {
+      toast('Please choose a valid image file (PNG, JPG, WebP).', 'warning');
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      var rawUrl = ev && ev.target ? ev.target.result : '';
+      if (!rawUrl) return;
+      var img = new Image();
+      img.onload = function () {
+        var maxSide = 960;
+        var w = img.naturalWidth || img.width || 800;
+        var h = img.naturalHeight || img.height || 800;
+        if (w > maxSide || h > maxSide) {
+          var scale = Math.min(maxSide / w, maxSide / h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        var cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        var cx = cv.getContext('2d');
+        cx.drawImage(img, 0, 0, w, h);
+        var outUrl = '';
+        try {
+          outUrl = cv.toDataURL('image/png');
+          if (outUrl.length > 900000) outUrl = cv.toDataURL('image/jpeg', 0.85);
+        } catch (e) {
+          outUrl = rawUrl;
+        }
+        var cfg = loadWishesConfig_();
+        cfg.imageDataUrl = outUrl;
+        cfg.imageName = file.name || 'Greeting Image';
+        if (!saveWishesConfig_(cfg)) {
+          try {
+            cfg.imageDataUrl = cv.toDataURL('image/jpeg', 0.72);
+            saveWishesConfig_(cfg);
+          } catch (e2) {}
+        }
+        toast('✓ Greeting image uploaded & ready!', 'success');
+        renderWishesView_();
+      };
+      img.onerror = function () {
+        var cfg = loadWishesConfig_();
+        cfg.imageDataUrl = rawUrl;
+        cfg.imageName = file.name || 'Greeting Image';
+        saveWishesConfig_(cfg);
+        toast('✓ Greeting image uploaded!', 'success');
+        renderWishesView_();
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function deleteWishesImage() {
+    var cfg = loadWishesConfig_();
+    cfg.imageDataUrl = '';
+    cfg.imageName = '';
+    saveWishesConfig_(cfg);
+    toast('Greeting image deleted. Upload a new one anytime.', 'info');
+    renderWishesView_();
+  }
+
+  function downloadWishesImage() {
+    var cfg = loadWishesConfig_();
+    if (!cfg.imageDataUrl) return;
+    var a = document.createElement('a');
+    a.href = cfg.imageDataUrl;
+    a.download = cfg.imageName || 'Vindhy_Greeting_Card.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function toggleWishDoneStatus(uid, isDone) {
+    if (!uid) return;
+    var map = loadWishesSentMap_();
+    if (isDone) map[uid] = Date.now();
+    else delete map[uid];
+    saveWishesSentMap_(map);
+    renderWishesView_();
+  }
+
+  function resetWishesSentStatus() {
+    saveWishesSentMap_({});
+    toast('Reset all Done statuses.', 'info');
+    renderWishesView_();
+  }
+
+  function sendPatientWish(uid, patientName, phone) {
+    var cfg = loadWishesConfig_();
+    var personalizedText = formatWishTextForPatient_(cfg.message, patientName);
+    var waUrl = UI.whatsappHref(phone, personalizedText);
+    if (!waUrl) {
+      toast('Valid phone number not saved for ' + patientName, 'warning');
+      return;
+    }
+
+    if (cfg.imageDataUrl) {
+      copyWishImageToClipboardSync_(cfg.imageDataUrl).then(function (copied) {
+        if (copied) toast('✓ Photo copied for ' + patientName + ' — paste (Cmd+V / Paste) in WhatsApp & tap Send!', 'success');
+      });
+    }
+
+    var map = loadWishesSentMap_();
+    map[uid] = Date.now();
+    saveWishesSentMap_(map);
+    renderWishesView_();
+
+    triggerActionLink(waUrl, true);
+  }
+
+  function shareWishWithImageMobile(uid, patientName) {
+    var cfg = loadWishesConfig_();
+    if (!cfg.imageDataUrl || typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      toast('Native photo share unavailable here — use Save Image + Send.', 'info');
+      return;
+    }
+    var personalizedText = formatWishTextForPatient_(cfg.message, patientName);
+    var blob = dataUrlToBlob_(cfg.imageDataUrl);
+    if (!blob || typeof File !== 'function') return;
+    var ext = blob.type === 'image/jpeg' ? 'jpg' : 'png';
+    var fileObj = new File([blob], 'Vindhy_Greeting.' + ext, { type: blob.type });
+    navigator.share({
+      title: 'Greeting from Vindhy Physiotherapy',
+      text: personalizedText,
+      files: [fileObj]
+    }).then(function () {
+      toggleWishDoneStatus(uid, true);
+    }).catch(function () {});
+  }
   function exportDailyCsv(dt) {
     callApi('apiExportReportCsv', 'daily', { date: dt }).then(function (res) {
       UI.downloadTextFile(res.filename, res.csvContent, res.mimeType);
@@ -7673,415 +8210,6 @@ var App = (function () {
           '<div class="ai-stat-pill"><div class="lbl">Collected</div><div class="val mono">' + UI.money(e.financials.totalCollected) + '</div></div>' +
         '</div>' +
         '<div class="help-text">UPI: ' + UI.money(e.financials.upi) + ' • Cash: ' + UI.money(e.financials.cash) + ' • Card: ' + UI.money(e.financials.card) + '</div>' +
-        (e.allDayPatients && e.allDayPatients.length ? '<div style="margin-top:8px;"><strong>Patients (tap for profile):</strong>' + renderAiPatientChips(e.allDayPatients, 'None') + '</div>' : '');
-    }
-
-    if (reply.type === 'followups') {
-      var f = reply.followups;
-      return '<div><strong>Follow-ups Overview</strong></div>' +
-        '<div class="ai-analysis-grid">' +
-          '<div class="ai-stat-pill"><div class="lbl">Today</div><div class="val">' + f.today.length + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Tomorrow</div><div class="val" style="color:var(--teal);">' + f.tomorrow.length + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Overdue</div><div class="val" style="color:var(--danger);">' + f.overdue.length + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">No Recent Visits</div><div class="val">' + f.noRecentVisits.length + '</div></div>' +
-        '</div>' +
-        (f.tomorrow.length ? '<div><strong>Tomorrow:</strong>' + renderAiPatientChips(f.tomorrow) + '</div>' : '') +
-        (f.overdue.length ? '<div style="margin-top:6px;"><strong>Overdue:</strong>' + renderAiPatientChips(f.overdue) + '</div>' : '');
-    }
-
-    if (reply.type === 'outcomes') {
-      return '<div><strong>Patient Treatment Outcomes</strong></div>' +
-        '<div class="ai-analysis-grid">' +
-          '<div class="ai-stat-pill"><div class="lbl">Total</div><div class="val">' + reply.total + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Active</div><div class="val" style="color:var(--teal);">' + reply.active.length + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Completed</div><div class="val" style="color:var(--success);">' + reply.completed.length + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Dropped Early</div><div class="val" style="color:var(--danger);">' + reply.dropped.length + '</div></div>' +
-        '</div>' +
-        (reply.completed.length ? '<div><strong>Completed Patients:</strong>' + renderAiPatientChips(reply.completed) + '</div>' : '') +
-        (reply.dropped.length ? '<div style="margin-top:6px;"><strong>Dropped Patients:</strong>' + renderAiPatientChips(reply.dropped) + '</div>' : '');
-    }
-
-    if (reply.type === 'overview') {
-      return '<div><strong>Complete Clinic Snapshot (' + UI.esc(UI.date(reply.eod.date)) + ')</strong></div>' +
-        '<div class="ai-analysis-grid">' +
-          '<div class="ai-stat-pill"><div class="lbl">Present Today</div><div class="val" style="color:var(--success);">' + reply.dash.presentToday + ' / ' + reply.dash.totalScheduledToday + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Today Collection</div><div class="val mono">' + UI.money(reply.dash.todayPaymentCollection) + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Month Earning</div><div class="val mono" style="color:var(--teal);">' + UI.money(reply.overview.monthSummary.totalEarning) + '</div></div>' +
-          '<div class="ai-stat-pill"><div class="lbl">Total Dues</div><div class="val mono" style="color:var(--danger);">' + UI.money(reply.dash.outstandingPatientDues) + '</div></div>' +
-        '</div>' +
-        '<div class="help-text">Ask me by typing or speaking any <strong>patient name</strong>, <strong>"last 10 days UPI"</strong>, <strong>"pending dues"</strong>, <strong>"today summary"</strong>, <strong>"tomorrow follow-ups"</strong>, or <strong>"dropped patients"</strong>.</div>';
-    }
-
-    return '<div><strong>' + UI.esc(reply.title || 'Assistant') + '</strong><div style="margin-top:4px;">' + UI.esc(reply.summaryText || '') + '</div></div>';
-  }
-
-  function buildAiMessagesHtml() {
-    return (state.aiMessages || []).map(function (m, idx) {
-      if (m.role === 'user') {
-        return '<div class="ai-msg ai-msg-user">' + UI.esc(m.text) + '</div>';
-      }
-      var geminiHtml = '';
-      if (m.geminiLoading) {
-        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI:</strong> Analyzing live clinic records...</div>';
-      } else if (m.geminiAnswer) {
-        geminiHtml = '<div class="ai-gemini-box"><strong>✨ Gemini AI Answer:</strong>\n' + formatAiMarkdownHtml(m.geminiAnswer) + '</div>';
-      } else if (m.geminiError) {
-        var errTxt = String(m.geminiError);
-        var isScopeErr = errTxt.indexOf('script.external_request') !== -1 || errTxt.indexOf('UrlFetchApp') !== -1;
-        geminiHtml = '<div class="alert alert-warning" style="margin-top:8px;">' +
-          (isScopeErr
-            ? '<strong>One-time Google Apps Script permission needed for Gemini:</strong> Open your Apps Script Editor tab → Run any function once → Click <strong>Review Permissions → Allow</strong>. (Instant Local Clinic AI answers above already work!)'
-            : UI.esc(errTxt)) +
-        '</div>';
-      }
-      return '<div class="ai-msg ai-msg-bot">' +
-        '<div class="ai-bot-head">' +
-          '<span style="display:inline-flex;align-items:center;gap:5px;"><i data-lucide="sparkles" style="width:14px;height:14px;"></i> Vindhy AI Analysis</span>' +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            (m.query && m.query !== 'overview' && !m.geminiAnswer && !m.geminiLoading
-              ? '<button type="button" class="btn btn-secondary btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.enhanceAiWithGemini(' + idx + ')" title="Ask Gemini AI"><i data-lucide="wand-2"></i> Gemini</button>'
-              : '') +
-            '<button type="button" id="aiListenBtn_' + idx + '" class="btn ' + (_isAiSpeaking && _speakingMsgIdx === idx ? 'btn-danger-outline' : 'btn-secondary') + ' btn-sm" style="height:26px;padding:0 8px;font-size:11px;" onclick="App.speakAiMessage(' + idx + ')" title="' + (_isAiSpeaking && _speakingMsgIdx === idx ? 'Stop speaking' : 'Read aloud') + '">' +
-              (_isAiSpeaking && _speakingMsgIdx === idx ? '<i data-lucide="square"></i> Stop' : '<i data-lucide="volume-2"></i> Listen') +
-            '</button>' +
-          '</div>' +
-        '</div>' +
-        renderAiReplyHtml(m.reply, idx) +
-        geminiHtml +
-      '</div>';
-    }).join('');
-  }
-
-  function renderAiMessagesOnly() {
-    var box = document.getElementById('aiMessagesBox');
-    if (!box) {
-      renderAiAssistant();
-      return;
-    }
-    box.innerHTML = buildAiMessagesHtml();
-    if (box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 0) {
-      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
-    }
-    UI.refreshIcons();
-  }
-
-  function renderAiAssistant() {
-    updateChrome('ai', 'Clinic AI Assistant');
-    var geminiConfigured = state.settings && state.settings.gemini_configured === 'true';
-    var msgsHtml = buildAiMessagesHtml();
-
-    document.getElementById('mainContent').innerHTML =
-      '<div class="ai-shell">' +
-        '<div class="ai-header-card">' +
-          '<div>' +
-            '<div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i data-lucide="sparkles"></i> Vindhy Clinic AI Assistant ' +
-              (geminiConfigured
-                ? '<span class="badge" style="background:#DCFCE7;color:#166534;">Gemini AI Connected</span>'
-                : '<span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;">Instant Local AI Ready</span>') +
-            '</div>' +
-            '<div style="font-size:12px;color:#CBE4E9;margin-top:3px;">Ask by text or live voice: analyze any patient, check UPI/Cash earnings, dues, dates, or conditions</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            (!geminiConfigured ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate(\'settings\')"><i data-lucide="key-round"></i> Add Gemini Key</button>' : '') +
-            '<button type="button" class="btn btn-sm ' + (state.aiAutoSpeak ? 'btn-teal' : 'btn-secondary') + '" onclick="App.toggleAiAutoSpeak()"><i data-lucide="' + (state.aiAutoSpeak ? 'volume-2' : 'volume-x') + '"></i> Auto-Speak</button>' +
-            '<button type="button" class="btn btn-secondary btn-sm" onclick="App.clearAiChat()"><i data-lucide="trash-2"></i> Clear</button>' +
-          '</div>' +
-        '</div>' +
-
-        '<div class="ai-composer-card ai-glow-card">' +
-          '<form class="ai-composer-row" style="margin-top:0;" onsubmit="App.submitAiForm(event)">' +
-            '<input id="aiQueryInput" class="input ai-glow-input" placeholder="Search or ask patient, payment, summary..." autocomplete="off" onfocus="setTimeout(function(){if(window.scrollX)window.scrollTo(0,window.scrollY);},60)">' +
-            '<button type="button" id="aiMicBtn" class="btn btn-secondary" onclick="App.toggleAiVoice()" title="Speak to Vindhy AI" aria-label="Voice Command"><i data-lucide="mic"></i></button>' +
-            '<button type="submit" id="aiSubmitBtn" class="btn btn-teal ai-glow-btn" title="Ask Vindhy AI"><i data-lucide="send"></i> <span>Ask</span></button>' +
-          '</form>' +
-          '<div id="aiVoiceLiveBar" class="voice-live-bar"><span class="voice-live-dot"></span><span id="aiVoiceLiveText">Listening...</span></div>' +
-          '<div class="pay-preset-bar" style="margin-top:9px;">' +
-            '<button type="button" class="chip-btn chip-teal" onclick="App.askAi(\'Today summary\')">Today Summary</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'Pending dues\')">Pending Dues</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'Last 10 days UPI and Cash earning\')">10-Day UPI &amp; Cash</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'This month financial summary\')">Month Summary</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'Follow-ups today and tomorrow\')">Follow-ups</button>' +
-            '<button type="button" class="chip-btn" onclick="App.askAi(\'All patients\')">All Patients</button>' +
-          '</div>' +
-        '</div>' +
-
-        '<div id="aiMessagesBox" class="ai-messages">' + msgsHtml + '</div>' +
-      '</div>';
-
-    var box = document.getElementById('aiMessagesBox');
-    if (box && box.lastElementChild && typeof box.lastElementChild.scrollIntoView === 'function' && (state.aiMessages || []).length > 0) {
-      try { box.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
-    }
-    UI.refreshIcons();
-  }
-
-  /* ================== HOME VISIT ISOLATED PORTAL ================== */
-  function persistLocalSnapshotCache_() {
-    if (!Store.hasSnapshot()) return;
-    saveCachedBootstrap({
-      user: state.user,
-      configured: state.configured,
-      dbStatus: state.dbStatus,
-      today: state.today,
-      currentMonth: state.currentMonth,
-      settings: state.settings,
-      enums: state.enums,
-      syncVer: state.lastSyncVer,
-      snapshot: Store.getSnapshot()
-    });
-  }
-
-  function loadHomeVisitPortal(forceRefresh) {
-    state.hvDate = state.hvDate || state.today;
-    state.hvPayMonth = state.hvPayMonth || state.currentMonth;
-    if (!forceRefresh && Store.hasSnapshot()) {
-      renderHomeVisitPortal();
-      return;
-    }
-    callApi('apiGetHomeVisitData', state.hvDate).then(function (hvData) {
-      HomeVisitStore.setFallbackData(hvData);
-      if (isHvPage(state.page)) renderHomeVisitPortal();
-    });
-  }
-
-  function onHvDateChange(val) {
-    if (!val) return;
-    state.hvDate = val;
-    renderHomeVisitPortal();
-  }
-
-  function setHvTab(tab) {
-    var map = { route: 'hv-attendance', ai: 'hv-ai', payments: 'hv-payments', overview: 'hv-dashboard', dashboard: 'hv-dashboard', register: 'hv-register', patients: 'hv-patients', eod: 'hv-eod', reports: 'hv-reports' };
-    navigate(map[tab] || tab || 'hv-dashboard');
-  }
-
-  function setHvFilter(flt) {
-    state.hvFilter = flt || 'All';
-    renderHomeVisitPortal();
-  }
-
-  function setHvPatientsFilter(flt) {
-    state.hvPatientsFilter = flt || 'All';
-    renderHomeVisitPortal();
-  }
-
-  function switchHvPayTab(tab) {
-    state.hvPayTab = tab || 'dues';
-    renderHomeVisitPortal();
-  }
-
-  function setHvPayDays(days) {
-    state.hvPayDays = days;
-    state.hvPayStart = '';
-    state.hvPayEnd = '';
-    renderHomeVisitPortal();
-  }
-
-  function applyHvPayRange() {
-    var s = (document.getElementById('hvPayRangeStart') || {}).value;
-    var e = (document.getElementById('hvPayRangeEnd') || {}).value;
-    if (!s || !e) { toast('Select start and end date.', 'warning'); return; }
-    state.hvPayStart = s;
-    state.hvPayEnd = e;
-    renderHomeVisitPortal();
-  }
-
-  function setHvPayMonth(ym) {
-    if (!ym) return;
-    state.hvPayMonth = ym;
-    renderHomeVisitPortal();
-  }
-
-  function onHvSearchInput(val) {
-    state.hvQuery = String(val || '');
-    var clr = document.getElementById('hvSearchClearBtn');
-    if (clr) clr.style.display = state.hvQuery.trim() ? 'inline-flex' : 'none';
-    renderHvPatientListOnly_();
-  }
-
-  function clearHvSearch() {
-    state.hvQuery = '';
-    var inp = document.getElementById('hvSearchInput');
-    if (inp) inp.value = '';
-    var clr = document.getElementById('hvSearchClearBtn');
-    if (clr) clr.style.display = 'none';
-    renderHvPatientListOnly_();
-  }
-
-  function toggleHvSearchVoice() {
-    var micBtn = document.getElementById('hvSearchMicBtn');
-    var inp = document.getElementById('hvSearchInput');
-    startVoiceCapture(micBtn, {
-      onStart: function () {
-        if (inp) inp.focus();
-        toast('Listening for Home Visit patient name, area, or voice command...', 'info');
-      },
-      onInterim: function (liveText) {
-        if (!inp) return;
-        inp.value = liveText;
-        onHvSearchInput(liveText);
-      },
-      onFinal: function (spoken) {
-        if (!inp || !spoken) return;
-        inp.value = spoken;
-        onHvSearchInput(spoken);
-        if (/\b(call|dial|ring|whatsapp|missed|due|summary|report|month|15)\b/i.test(spoken)) {
-          askHvAi(spoken);
-        }
-      }
-    });
-  }
-
-  function hvPlanBadgeHtml_(pt) {
-    if (pt.Plan_Type === '15-Day Advance') {
-      return '<span class="badge badge-teal">15-Day Advance (' + UI.esc(pt.Billing_Basis || 'Monthly Fixed') + ')</span>';
-    }
-    if (pt.Plan_Type === 'Monthly Advance') {
-      return '<span class="badge badge-teal">1M Advance (' + UI.esc(pt.Billing_Basis || 'Monthly Fixed') + ')</span>';
-    }
-    if (pt.Plan_Type === 'Postpaid After 15 Days') {
-      return '<span class="badge badge-warning">After 15D Postpaid (' + UI.esc(pt.Billing_Basis || 'Per-Visit') + ')</span>';
-    }
-    if (pt.Plan_Type === 'Postpaid After Month') {
-      return '<span class="badge badge-warning">After 1M Postpaid (' + UI.esc(pt.Billing_Basis || 'Per-Visit') + ')</span>';
-    }
-    return '<span class="badge badge-navy">Per-Day (' + UI.money(pt.Agreed_Fee || 0) + ')</span>';
-  }
-
-  function renderHvPatientCardsHtml_(rows, targetDate) {
-    if (!rows || rows.length === 0) {
-      return UI.emptyState(
-        'house',
-        state.hvQuery ? 'No matching Home Visit patients' : 'No Home Visit patients yet',
-        state.hvQuery
-          ? 'Searched ONLY Home Visit records (Clinic patients stay separate).'
-          : 'Register your first Home Visit patient with Per-Day, 15-Day / 1-Month Advance, or Pay After 15D / 1M Postpaid plan.',
-        '<button class="btn btn-teal" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> Register Patient</button>'
-      );
-    }
-
-    return rows.map(function (r) {
-      var st = r.todayStatus || 'Pending';
-      var cardCls = 'hv-status-pending';
-      if (st === 'Visited') cardCls = 'hv-status-visited';
-      else if (st === 'Missed - Patient Refused') cardCls = 'hv-status-patient-missed';
-      else if (st === 'Missed - Doctor Unavailable') cardCls = 'hv-status-doctor-missed';
-
-      var telHref = UI.phoneHref(r.Phone_Number);
-      var waHref = UI.whatsappHref(r.Phone_Number, 'Hello ' + r.Patient_Name + ', this is from ' + (state.settings.clinic_name || 'Vindhy Physiotherapy') + ' regarding your home visit physiotherapy session.');
-      var mapQuery = [r.Address, r.Landmark_Or_Map].filter(Boolean).join(', ');
-      var mapHref = mapQuery ? ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(mapQuery)) : '';
-
-      var log = r.todayLog;
-      var logInfoHtml = '';
-      if (log && st === 'Visited') {
-        logInfoHtml = '<div style="font-size:12.5px;color:#166534;background:#DCFCE7;padding:6px 10px;border-radius:8px;font-weight:600;">' +
-          '✅ Present / Visited on ' + UI.esc(UI.date(log.Visit_Date)) + (log.Visit_Time ? ' at ' + UI.esc(log.Visit_Time) : '') +
-          ' • ' + UI.esc(log.Payment_Status || '') +
-          (log.Treatment_Notes ? ' • Note: ' + UI.esc(log.Treatment_Notes) : '') +
-        '</div>';
-      } else if (log && (st === 'Missed - Patient Refused' || st === 'Missed - Doctor Unavailable')) {
-        var isDoc = st === 'Missed - Doctor Unavailable';
-        logInfoHtml = '<div style="font-size:12.5px;color:' + (isDoc ? '#92400E' : '#991B1B') + ';background:' + (isDoc ? '#FEF3C7' : '#FEE2E2') + ';padding:6px 10px;border-radius:8px;font-weight:600;">' +
-          (isDoc ? '🚫 Doctor Missed (Absent)' : '❌ Patient Refused (Absent)') +
-          ' on ' + UI.esc(UI.date(log.Visit_Date)) + (log.Visit_Time ? ' (' + UI.esc(log.Visit_Time) + ')' : '') +
-          ' — Reason: ' + UI.esc(log.Missed_Reason || 'Not specified') +
-        '</div>';
-      }
-
-      var dueAmt = Number(r.Pending_Due || 0);
-      var advAmt = Number(r.Advance_Balance || 0);
-      var isVisited = st === 'Visited';
-
-      return '<div class="hv-patient-card ' + cardCls + '">' +
-        '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px;">' +
-          '<div style="flex:1 1 220px;min-width:0;">' +
-            '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
-              '<a href="javascript:void(0)" onclick="App.openHvPatientProfileModal(\'' + UI.esc(r.HV_Patient_ID) + '\')" style="font-size:16px;font-weight:700;color:var(--navy);text-decoration:none;">' + UI.esc(r.Patient_Name) + '</a>' +
-              '<span class="badge badge-neutral">' + UI.esc(r.HV_Patient_ID) + '</span>' +
-              UI.statusBadge(st) +
-              hvPlanBadgeHtml_(r) +
-              (r.Status !== 'Active' ? UI.statusBadge(r.Status) : '') +
-            '</div>' +
-            '<div style="margin-top:5px;font-size:13px;color:var(--navy);line-height:1.45;">' +
-              '<strong>📍 Address:</strong> ' + UI.esc(r.Address || '—') +
-              (r.Landmark_Or_Map ? ' <span class="help-text">(' + UI.esc(r.Landmark_Or_Map) + ')</span>' : '') +
-              (r.Preferred_Time_Slot ? ' &nbsp;•&nbsp; <strong>🕒 Slot:</strong> ' + UI.esc(r.Preferred_Time_Slot) : '') +
-            '</div>' +
-            '<div class="help-text" style="margin-top:3px;">' +
-              (r.Phone_Number ? 'Phone: ' + UI.esc(r.Phone_Number) + ' • ' : '') +
-              (r.Primary_Reason ? 'Reason: ' + UI.esc(r.Primary_Reason) + ' • ' : '') +
-              UI.esc((r.cycleInfo && r.cycleInfo.label) || '') +
-            '</div>' +
-          '</div>' +
-          '<div style="text-align:right;">' +
-            '<div style="font-size:12px;color:var(--text-muted);">Visits: <strong>' + Number(r.Total_Visits || 0) + '</strong> • Paid: <strong class="mono" style="color:var(--success);">' + UI.money(r.Total_Paid || 0) + '</strong></div>' +
-            (dueAmt > 0
-              ? '<div style="font-size:16px;font-weight:800;color:var(--danger);margin-top:2px;" class="mono">Pending: ' + UI.money(dueAmt) + '</div>'
-              : (advAmt > 0 ? '<div style="font-size:13px;font-weight:700;color:var(--teal);margin-top:2px;" class="mono">Adv Bal: ' + UI.money(advAmt) + '</div>' : '<div style="font-size:12.5px;font-weight:700;color:var(--success);margin-top:2px;">All Clear</div>')) +
-          '</div>' +
-        '</div>' +
-        logInfoHtml +
-        '<div class="hv-action-row">' +
-          '<button type="button" class="btn btn-sm ' + (isVisited ? 'btn-marked-today' : 'btn-teal') + '" onclick="App.openHvVisitModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'' + UI.esc(targetDate) + '\')">' +
-            (isVisited ? '✓ Visited Today' : '✓ Mark Visited') +
-          '</button>' +
-          '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.openHvMissedModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'Patient\', \'' + UI.esc(targetDate) + '\')">Absent (Patient)</button>' +
-          '<button type="button" class="btn btn-warning-outline btn-sm" onclick="App.openHvMissedModal(\'' + UI.esc(r.HV_Patient_ID) + '\', \'Doctor\', \'' + UI.esc(targetDate) + '\')">Absent (Doctor)</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openHvPaymentModal(\'' + UI.esc(r.HV_Patient_ID) + '\')">₹ Pay / Plan</button>' +
-          (telHref ? '<a href="' + UI.esc(telHref) + '" class="btn btn-secondary btn-sm" style="text-decoration:none;"><i data-lucide="phone"></i> Call</a>' : '') +
-          (waHref ? '<a href="' + UI.esc(waHref) + '" target="_blank" rel="noopener" class="btn btn-sm" style="background:#16A34A;color:#fff;text-decoration:none;"><i data-lucide="message-circle"></i> WhatsApp</a>' : '') +
-          (mapHref ? '<a href="' + UI.esc(mapHref) + '" target="_blank" rel="noopener" class="btn btn-soft-blue btn-sm" style="text-decoration:none;"><i data-lucide="map-pin"></i> Map</a>' : '') +
-          '<button type="button" class="btn btn-secondary btn-sm" onclick="App.openHvPatientProfileModal(\'' + UI.esc(r.HV_Patient_ID) + '\')">History / Edit</button>' +
-          '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.openHvDeleteConfirmModal(\'' + UI.esc(r.HV_Patient_ID) + '\')"><i data-lucide="trash-2"></i> Delete</button>' +
-        '</div>' +
-      '</div>';
-    }).join('');
-  }
-
-  function renderHvPatientListOnly_() {
-    var box = document.getElementById('hvPatientListBox');
-    if (!box) return;
-    var targetDate = state.hvDate || state.today;
-    var activeFilter = state.page === 'hv-patients' ? (state.hvPatientsFilter || 'All') : (state.hvFilter || 'All');
-    var rows = HomeVisitStore.searchPatients(state.hvQuery, activeFilter, targetDate);
-    box.innerHTML = renderHvPatientCardsHtml_(rows, targetDate);
-    UI.refreshIcons();
-  }
-
-  function renderHvSearchBox_(placeholderText) {
-    return '<div class="hv-search-bar">' +
-      '<i data-lucide="search" style="width:17px;height:17px;color:var(--text-muted);flex-shrink:0;"></i>' +
-      '<input id="hvSearchInput" type="search" value="' + UI.esc(state.hvQuery) + '" placeholder="' + UI.esc(placeholderText || 'Search ONLY Home Visit patient, phone, address, or area...') + '" oninput="App.onHvSearchInput(this.value)" autocomplete="off">' +
-      '<button type="button" id="hvSearchClearBtn" class="btn btn-secondary btn-sm" style="display:' + (state.hvQuery.trim() ? 'inline-flex' : 'none') + ';padding:0 8px;min-height:30px;" onclick="App.clearHvSearch()" title="Clear"><i data-lucide="x"></i></button>' +
-      '<button type="button" id="hvSearchMicBtn" class="search-mic-btn" onclick="App.toggleHvSearchVoice()" title="Speak Home Visit patient name"><i data-lucide="mic"></i></button>' +
-      '<button type="button" class="btn btn-teal btn-sm ai-glow-btn" onclick="App.askHvAi((document.getElementById(\'hvSearchInput\')||{}).value || \'Today summary\')">Ask AI</button>' +
-    '</div>';
-  }
-
-  function renderHvHeroBanner_(titleText, subText, targetDate) {
-    return '<div class="hv-portal-hero">' +
-      '<div>' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-          '<h2 style="margin:0;font-size:18px;font-weight:800;color:#fff;">' + titleText + '</h2>' +
-          '<span class="hv-isolation-note">🔒 Home Visit Only • Separate from Clinic</span>' +
-        '</div>' +
-        '<div style="font-size:12px;color:#CBE4E9;margin-top:4px;">' + subText + '</div>' +
-      '</div>' +
-      '<div class="toolbar-group" style="width:auto;">' +
-        '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="App.navigate(\'dashboard\')"><i data-lucide="arrow-left"></i> Clinic</button>' +
-        '<input type="date" class="input" style="width:145px;background:#fff;" value="' + UI.esc(targetDate) + '" onchange="App.onHvDateChange(this.value)">' +
-        '<button type="button" class="btn btn-sm" style="background:#F59E0B;color:#142B45;font-weight:800;" onclick="App.navigate(\'hv-register\')"><i data-lucide="user-plus"></i> + Register Patient</button>' +
-        '<button type="button" class="btn btn-secondary btn-sm" onclick="App.loadHomeVisitPortal(true)"><i data-lucide="refresh-cw"></i></button>' +
-      '</div>' +
-    '</div>';
-  }
-
-  function renderHvKpiStrip_(ov, targetDate) {
-    var c = ov.counts, f = ov.financials;
-    return '<div class="kpi-grid">' +
-      '<div class="kpi-card accent-success" style="cursor:pointer;" onclick="App.navigate(\'hv-attendance\'); App.setHvFilter(\'Visited\');"><div class="kpi-label">Visited (' + UI.esc(UI.date(targetDate)) + ')</div><div class="kpi-value">' + c.visitedToday + ' <span style="font-size:13px;color:var(--text-muted);font-weight:500;">/ ' + c.activePatients + ' active</span></div><div class="kpi-sub">Pending: ' + c.pendingToday + ' • Total HV: ' + c.totalPatients + '</div></div>' +
-      '<div class="kpi-card accent-warning" style="cursor:pointer;" onclick="App.openHvMissedSummaryModal()"><div class="kpi-label"><span>Not Visited / Missed</span><span style="font-size:11px;font-weight:600;color:#B45309;">Tap Reasons →</span></div><div class="kpi-value">' + (c.missedPatientToday + c.missedDoctorToday) + '</div><div class="kpi-sub">Patient Refused: ' + c.missedPatientToday + ' • Doctor Missed: ' + c.missedDoctorToday + '</div></div>' +
       '<div class="kpi-card accent-teal" style="cursor:pointer;" onclick="App.navigate(\'hv-payments\')"><div class="kpi-label">Home Visit Collection</div><div class="kpi-value">' + UI.money(f.todayCollected) + '</div><div class="kpi-sub">Month (' + UI.esc(UI.month(ov.month)) + '): ' + UI.money(f.monthCollected) + '</div></div>' +
       '<div class="kpi-card accent-danger" style="cursor:pointer;" onclick="App.openHvPendingDuesModal()"><div class="kpi-label"><span>HV Pending / Postpaid</span><span style="font-size:11px;font-weight:600;color:var(--danger);">Tap to View →</span></div><div class="kpi-value">' + UI.money(f.totalPendingDues) + '</div><div class="kpi-sub">Postpaid 15D/1M: ' + UI.money(f.postpaidAccruedDues) + ' • ' + ov.unpaidList.length + ' unpaid</div></div>' +
     '</div>';
@@ -9520,6 +9648,21 @@ var App = (function () {
     selectCalendarTrendDay: selectCalendarTrendDay,
     rerenderCalendarChartIfOpen: rerenderCalendarChartIfOpen,
     loadCalendar: loadCalendar,
+    loadWishes: loadWishes,
+    onWishesSearchInput: onWishesSearchInput,
+    setWishesPortalFilter: setWishesPortalFilter,
+    setWishesStatusFilter: setWishesStatusFilter,
+    onWishesMessageDraftChange: onWishesMessageDraftChange,
+    saveWishesTextSettings: saveWishesTextSettings,
+    clearWishesMessage: clearWishesMessage,
+    resetWishesDefaultMessage: resetWishesDefaultMessage,
+    onWishesImageSelected: onWishesImageSelected,
+    deleteWishesImage: deleteWishesImage,
+    downloadWishesImage: downloadWishesImage,
+    toggleWishDoneStatus: toggleWishDoneStatus,
+    resetWishesSentStatus: resetWishesSentStatus,
+    sendPatientWish: sendPatientWish,
+    shareWishWithImageMobile: shareWishWithImageMobile,
     exportDailyCsv: exportDailyCsv,
     exportDailyPdf: exportDailyPdf,
     cleanupDuplicateAttendanceView: cleanupDuplicateAttendanceView,

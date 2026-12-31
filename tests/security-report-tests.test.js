@@ -3309,3 +3309,99 @@ test('67) Excess payment converted to Advance Deposit auto-applies on future Pre
   ctx.App.openProfile(pId, 'overview');
   assert.doesNotMatch(elems.mainContent.innerHTML, /Advance Wallet:/);
 });
+
+test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting per patient, stores manual message & image locally (zero DB impact), and marks Done', () => {
+  const vm = require('vm');
+  const env = createGasTestEnv();
+
+  const pShivam = env.apiRegisterPatient({ patientName: 'Shivam Kumar', phoneNumber: '9876543211', age: 27, primaryReason: 'Back pain', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const pPayal = env.apiRegisterPatient({ patientName: 'Payal', phoneNumber: '9876543212', age: 33, primaryReason: 'Knee', feeType: 'Per-session', agreedFee: 200 }).data.patient.Patient_ID;
+  const hvId = env.apiRegisterHvPatient({ patientName: 'Ramesh HV', phoneNumber: '9876543213', address: 'Vindhyachal', planType: 'Per-Day', billingBasis: 'Per-Visit', agreedFee: 300 }).data.patient.HV_Patient_ID;
+
+  const snapBefore = env.apiGetClinicSnapshot(true).data;
+  const idxHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Index.html'), 'utf8');
+  const brandHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'BrandAssets.html'), 'utf8');
+  const compHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'Components.html'), 'utf8');
+  const jsHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'JavaScript.html'), 'utf8');
+
+  assert.match(idxHtml, /data-page="wishes"[^>]*onclick="App\.navigate\('wishes'\)"/);
+
+  const openedLinks = [];
+  const elems = {};
+  const mkEl = (id) => {
+    if (!elems[id]) {
+      elems[id] = {
+        id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, dataset: {}, title: '', disabled: false,
+        classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f===undefined?!this._s.has(c):f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, click() {}, focus() {}, scrollIntoView() {}
+      };
+    }
+    return elems[id];
+  };
+  const storageMap = {
+    vindhy_clinic_token: 'tok-68',
+    vindhy_clinic_bootstrap_v1: JSON.stringify({
+      user: { email: 'doc@vindhy', role: 'Admin', isAdmin: true }, settings: snapBefore.settings, enums: {},
+      today: '2026-12-31', currentMonth: '2026-12', configured: true, dbStatus: { valid: true }, snapshot: snapBefore
+    })
+  };
+  const ctx = {
+    window: null, history: { pushState(){}, replaceState(){} },
+    open: (url) => { openedLinks.push(url); return null; },
+    document: {
+      getElementById: mkEl, querySelector: () => null, querySelectorAll: () => [], addEventListener(){},
+      createElement: () => ({ style: {}, setAttribute(){}, click(){}, appendChild(){}, remove(){}, get href(){return this._h;}, set href(v){this._h=v; openedLinks.push(v);} }),
+      body: { appendChild(){}, removeChild(){}, classList: { add(){}, remove(){}, toggle(){} } },
+      documentElement: mkEl('html')
+    },
+    addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false }),
+    navigator: { standalone: false, userAgent: 'Mozilla', serviceWorker: { register: () => Promise.resolve({}) } },
+    localStorage: { getItem: (k) => (storageMap.hasOwnProperty(k) ? storageMap[k] : null), setItem: (k, v) => { storageMap[k] = String(v); }, removeItem: (k) => { delete storageMap[k]; } },
+    location: { hostname: 'shivamvishwakarma0000.github.io', href: 'https://shivamvishwakarma0000.github.io/vindhy-/', protocol: 'https:', search: '', hash: '' },
+    fetch: () => Promise.resolve({ ok: true, text: () => Promise.resolve('{"ok":true,"data":{"changed":false,"verifiedLive":true}}') }),
+    console, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    btoa: (s) => Buffer.from(s).toString('base64'), atob: (s) => Buffer.from(s, 'base64').toString()
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(brandHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(compHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+  vm.runInContext(jsHtml.replace(/^<script[^>]*>/, '').replace(/<\/script>\s*$/, ''), ctx);
+
+  ctx.Store.setSnapshot(snapBefore);
+  ctx.App.loadWishes();
+  const initialHtml = elems.mainContent.innerHTML;
+  assert.match(initialHtml, /Shivam Kumar/);
+  assert.match(initialHtml, /Payal/);
+  assert.match(initialHtml, /Ramesh HV/);
+  assert.match(initialHtml, /wishesSettingsCard/);
+  assert.match(initialHtml, /wishesImageFileInput/);
+  assert.match(initialHtml, /Dr\. Satyam Vishwakarma/);
+  assert.match(initialHtml, /Happy New Year 2027/);
+
+  // Clicking Send for Shivam opens WhatsApp URL with Shivam's personalised physiotherapy greeting & marks Done
+  ctx.App.sendPatientWish('CLINIC|' + pShivam, 'Shivam Kumar', '9876543211');
+  assert.equal(openedLinks.length, 1);
+  assert.ok(openedLinks[0].startsWith('https://wa.me/919876543211?text='));
+  const sentTxtShivam = decodeURIComponent(openedLinks[0].split('?text=')[1]);
+  assert.match(sentTxtShivam, /Shivam Kumar/);
+  assert.match(sentTxtShivam, /pain-free movement/i);
+  assert.match(sentTxtShivam, /Dr\. Satyam Vishwakarma/);
+  assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
+
+  // Changing to a custom future message WITHOUT {name} still prepends clicked patient's name automatically
+  ctx.App.onWishesMessageDraftChange('Happy Holi! Stay healthy and active.');
+  ctx.App.sendPatientWish('CLINIC|' + pPayal, 'Payal', '9876543212');
+  const sentTxtPayal = decodeURIComponent(openedLinks[1].split('?text=')[1]);
+  assert.match(sentTxtPayal, /Payal/);
+  assert.match(sentTxtPayal, /Happy Holi/);
+  assert.match(sentTxtPayal, /Dr\. Satyam Vishwakarma/);
+  assert.match(elems.mainContent.innerHTML, /Done: <strong>2 \/ 3<\/strong>/);
+
+  // Verify Google Sheet database was NEVER mutated by any Wishes operation
+  const snapAfter = env.apiGetClinicSnapshot(true).data;
+  assert.equal(snapAfter.patients.length, snapBefore.patients.length);
+  assert.equal(snapAfter.payments.length, snapBefore.payments.length);
+  assert.equal(snapAfter.homeVisit.patients.length, snapBefore.homeVisit.patients.length);
+  assert.ok(hvId);
+});
