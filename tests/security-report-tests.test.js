@@ -3378,6 +3378,7 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(initialHtml, /wishesImageFileInput/);
   assert.match(initialHtml, /Dr\. Satyam Vishwakarma/);
   assert.match(initialHtml, /Happy New Year 2027/);
+  assert.doesNotMatch(initialHtml, /shareWishWithImageMobile/);
 
   // Clicking Send for Shivam opens WhatsApp URL with Shivam's personalised physiotherapy greeting & marks Done
   ctx.App.sendPatientWish('CLINIC|' + pShivam, 'Shivam Kumar', '9876543211');

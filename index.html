@@ -16791,7 +16791,6 @@ var App = (function () {
       return true;
     });
 
-    var canNativeShare = (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
     var sampleName = (filtered[0] && filtered[0].name) || (allPts[0] && allPts[0].name) || 'Shivam';
     var samplePreview = formatWishTextForPatient_(cfg.message, sampleName);
 
@@ -16809,9 +16808,6 @@ var App = (function () {
           (hasPhone
             ? '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;" onclick="App.sendPatientWish(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\', \'' + UI.esc(pt.phone) + '\')"><i data-lucide="send"></i> ' + (isDone ? 'Send Again' : 'Send') + '</button>'
             : '<span class="badge badge-muted">No Phone</span>') +
-          (canNativeShare && cfg.imageDataUrl && hasPhone
-            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shareWishWithImageMobile(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\')" title="Share photo + text"><i data-lucide="share-2"></i></button>'
-            : '') +
           (isDone
             ? '<span class="wishes-done-pill"><i data-lucide="check" style="width:13px;height:13px;"></i> Done</span>' +
               '<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;min-height:26px;font-size:11px;" onclick="App.toggleWishDoneStatus(\'' + UI.esc(pt.uid) + '\', false)" title="Mark pending again">Undo</button>'
@@ -16837,9 +16833,6 @@ var App = (function () {
           (hasPhone
             ? '<button type="button" class="btn btn-sm" style="background:#16A34A;color:#fff;flex:1;" onclick="App.sendPatientWish(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\', \'' + UI.esc(pt.phone) + '\')"><i data-lucide="send"></i> ' + (isDone ? 'Send Again' : 'Send on WhatsApp') + '</button>'
             : '<span class="badge badge-muted">No Phone Saved</span>') +
-          (canNativeShare && cfg.imageDataUrl && hasPhone
-            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.shareWishWithImageMobile(\'' + UI.esc(pt.uid) + '\', \'' + UI.esc(pt.name) + '\')" title="Share photo + text"><i data-lucide="share-2"></i> Photo</button>'
-            : '') +
           (isDone
             ? '<button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleWishDoneStatus(\'' + UI.esc(pt.uid) + '\', false)">Undo</button>'
             : '') +
@@ -20211,7 +20204,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mybjcs3x","builtAt":"2026-12-31T12:24:06.477Z","parentCommit":"e79b12b08b7f9f9b7d082dbdc7087c55a7534293","parentShort":"e79b12b"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mybke6b2","builtAt":"2026-12-31T12:53:11.150Z","parentCommit":"e6398d28eb725504834873643fd2fd93086fe7cd","parentShort":"e6398d2"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;
