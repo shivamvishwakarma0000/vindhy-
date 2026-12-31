@@ -3386,19 +3386,19 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.ok(openedLinks[0].startsWith('https://wa.me/919876543211?text='));
   const sentTxtShivam = decodeURIComponent(openedLinks[0].split('?text=')[1]);
   assert.match(sentTxtShivam, /Happy New Year 2027, Shivam Kumar Ji/);
-  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/w\//);
+  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/ny27\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
 
-  // Verify static OpenGraph poster page exists with wide 1200x630 banner, opening pop burst sparkles, logo & download-only button
+  // Verify static OpenGraph poster page exists with unified 1200x630 banner, opening pop burst sparkles, logo & download-only button
   const repoRootDir = path.join(__dirname, '..');
-  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'w', 'index.html'), 'utf8');
-  assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027-banner\.jpg"/);
+  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'ny27', 'index.html'), 'utf8');
+  assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027-poster\.jpg"/);
   assert.match(wishHtml, /property="og:image:width"\s+content="1200"/);
   assert.match(wishHtml, /popBurstCanvas/);
   assert.match(wishHtml, /sparkle-layer/);
   assert.doesNotMatch(wishHtml, /Clinic Directions/);
   assert.match(wishHtml, /Download Greeting Poster/);
-  assert.ok(fs.existsSync(path.join(repoRootDir, 'docs', 'assets', 'new-year-2027-banner.jpg')));
+  assert.ok(fs.existsSync(path.join(repoRootDir, 'docs', 'assets', 'new-year-2027-poster.jpg')));
   assert.ok(fs.existsSync(path.join(repoRootDir, 'assets', 'clinic-logo.png')));
 
   // Toggling Poster Card Link off stops appending the card URL
@@ -3409,7 +3409,7 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(sentTxtPayal, /Payal/);
   assert.match(sentTxtPayal, /Happy Holi/);
   assert.match(sentTxtPayal, /Dr\. Satyam Vishwakarma/);
-  assert.doesNotMatch(sentTxtPayal, /vindhy-\/w\//);
+  assert.doesNotMatch(sentTxtPayal, /vindhy-\/ny27\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>2 \/ 3<\/strong>/);
 
   // Verify Google Sheet database was NEVER mutated by any Wishes operation
