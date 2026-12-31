@@ -1,5 +1,5 @@
 /* Lightweight PWA Service Worker for Vindhy Clinic Launcher */
-const CACHE_NAME = 'vindhy-pwa-shell-v-mybl0fbm';
+const CACHE_NAME = 'vindhy-pwa-shell-v-mybqg121';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -43,7 +43,7 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') return;
-  if (url.pathname.indexOf('/wish') !== -1 || url.pathname.indexOf('/assets/new-year-2027') !== -1) return;
+  if (url.pathname.indexOf('/wish') !== -1 || url.pathname.indexOf('/w/') !== -1 || url.pathname.endsWith('/w') || url.pathname.indexOf('/assets/new-year-2027') !== -1) return;
 
   var isNav = event.request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/vindhy-/') || url.pathname === '/' || url.pathname === '/vindhy-';
   event.respondWith(

@@ -103,12 +103,21 @@ for (const asset of pwaAssets) {
   fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
 }
 if (fs.existsSync(path.join(docsDir, 'wish', 'index.html'))) {
+  fs.mkdirSync(path.join(docsDir, 'w'), { recursive: true });
+  fs.copyFileSync(path.join(docsDir, 'wish', 'index.html'), path.join(docsDir, 'w', 'index.html'));
   fs.mkdirSync(path.join(rootDir, 'wish'), { recursive: true });
   fs.copyFileSync(path.join(docsDir, 'wish', 'index.html'), path.join(rootDir, 'wish', 'index.html'));
+  fs.mkdirSync(path.join(rootDir, 'w'), { recursive: true });
+  fs.copyFileSync(path.join(docsDir, 'wish', 'index.html'), path.join(rootDir, 'w', 'index.html'));
 }
-if (fs.existsSync(path.join(docsDir, 'assets', 'new-year-2027.jpg'))) {
+if (fs.existsSync(path.join(docsDir, 'assets'))) {
   fs.mkdirSync(path.join(rootDir, 'assets'), { recursive: true });
-  fs.copyFileSync(path.join(docsDir, 'assets', 'new-year-2027.jpg'), path.join(rootDir, 'assets', 'new-year-2027.jpg'));
+  for (const fname of fs.readdirSync(path.join(docsDir, 'assets'))) {
+    const srcFile = path.join(docsDir, 'assets', fname);
+    if (fs.statSync(srcFile).isFile()) {
+      fs.copyFileSync(srcFile, path.join(rootDir, 'assets', fname));
+    }
+  }
 }
 fs.writeFileSync(path.join(rootDir, '.nojekyll'), '', 'utf8');
 

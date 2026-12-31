@@ -3389,14 +3389,19 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(sentTxtShivam, /उत्तम स्वास्थ्य/);
   assert.match(sentTxtShivam, /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
   assert.match(sentTxtShivam, /Dr\. Satyam Vishwakarma \(PT\)/);
-  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/wish\//);
+  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/w\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
 
-  // Verify static OpenGraph poster page exists for WhatsApp rich image preview card
+  // Verify static OpenGraph poster page exists with wide 1200x630 banner, sparkles, logo & download-only button
   const repoRootDir = path.join(__dirname, '..');
-  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'wish', 'index.html'), 'utf8');
-  assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027\.jpg"/);
-  assert.ok(fs.existsSync(path.join(repoRootDir, 'docs', 'assets', 'new-year-2027.jpg')));
+  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'w', 'index.html'), 'utf8');
+  assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027-banner\.jpg"/);
+  assert.match(wishHtml, /property="og:image:width"\s+content="1200"/);
+  assert.match(wishHtml, /sparkle-layer/);
+  assert.doesNotMatch(wishHtml, /Clinic Directions/);
+  assert.match(wishHtml, /Download Greeting Poster/);
+  assert.ok(fs.existsSync(path.join(repoRootDir, 'docs', 'assets', 'new-year-2027-banner.jpg')));
+  assert.ok(fs.existsSync(path.join(repoRootDir, 'assets', 'clinic-logo.png')));
 
   // Toggling Poster Card Link off stops appending the card URL
   ctx.App.onWishesCardLinkToggle(false);
@@ -3406,7 +3411,7 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(sentTxtPayal, /Payal/);
   assert.match(sentTxtPayal, /Happy Holi/);
   assert.match(sentTxtPayal, /Dr\. Satyam Vishwakarma/);
-  assert.doesNotMatch(sentTxtPayal, /vindhy-\/wish\//);
+  assert.doesNotMatch(sentTxtPayal, /vindhy-\/w\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>2 \/ 3<\/strong>/);
 
   // Verify Google Sheet database was NEVER mutated by any Wishes operation
