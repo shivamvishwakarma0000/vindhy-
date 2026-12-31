@@ -6524,16 +6524,13 @@ var App = (function () {
   }
 
   /* ================== PATIENT WISHES & GREETINGS (ZERO DB IMPACT) ================== */
-  var WISHES_CFG_KEY = 'vindhy_wishes_config_v3';
+  var WISHES_CFG_KEY = 'vindhy_wishes_config_v4';
   var WISHES_SENT_KEY = 'vindhy_wishes_sent_v1';
   var WISHES_DEFAULT_CARD_URL = 'https://shivamvishwakarma0000.github.io/vindhy-/w/';
   var WISHES_DEFAULT_POSTER_SRC = './assets/new-year-2027-banner.jpg';
 
   function getDefaultWishMessage_() {
-    return '🎉 *Happy New Year 2027, {name} Ji!* ✨\n' +
-      'यह नया साल आपके जीवन में उत्तम स्वास्थ्य, मजबूत जोड़, दर्द-मुक्त जीवन और ढेर सारी खुशियाँ लेकर आए। 💚\n\n' +
-      'सादर शुभकामनाओं सहित,\n' +
-      '*VINDHY PHYSIOTHERAPY AND REHAB CENTER* — *Dr. Satyam Vishwakarma (PT)* 💚';
+    return '🎉 *Happy New Year 2027, {name} Ji!* ✨';
   }
 
   function loadWishesConfig_() {
@@ -6602,12 +6599,12 @@ var App = (function () {
     if (!hasNameToken) {
       out = 'Warm Wishes *' + ptNm + '* ji! ✨\n' + out;
     }
-    if (out.toLowerCase().indexOf('satyam') === -1 && out.toLowerCase().indexOf('vindhy') === -1) {
+    var cardUrl = String(cardUrlOpt || '').trim();
+    if (!cardUrl && out.toLowerCase().indexOf('satyam') === -1 && out.toLowerCase().indexOf('vindhy') === -1) {
       out += '\n\n*' + clNm + '*\nDr. Satyam Vishwakarma (PT) 💚';
     }
-    var cardUrl = String(cardUrlOpt || '').trim();
     if (cardUrl && out.indexOf(cardUrl) === -1) {
-      out += '\n\n' + cardUrl;
+      out += '\n' + cardUrl;
     }
     return out;
   }
@@ -6863,7 +6860,7 @@ var App = (function () {
                   '<a class="btn btn-secondary btn-sm" href="' + UI.esc(WISHES_DEFAULT_CARD_URL) + '" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Preview Card</a>' +
                   (cfg.imageDataUrl ? '<button type="button" class="btn btn-danger-outline btn-sm" onclick="App.deleteWishesImage()"><i data-lucide="trash-2"></i> Use Default Poster</button>' : '') +
                 '</div>' +
-                '<div class="help-text" style="margin-top:8px;">When you tap <strong>Send</strong>, WhatsApp displays your wide New Year 2027 Banner Card on top above the message, and tapping the card opens the sparkling single-page greeting poster with Download button. <em>(Tip: Once the top banner preview loads in WhatsApp, you can delete the bottom link line if you want only the clickable banner!)</em></div>' +
+                '<div class="help-text" style="margin-top:8px;">When you tap <strong>Send</strong>, WhatsApp displays your wide New Year 2027 Banner + full Hindi Blessing Card on top (just like a rich poster!) and keeps only the patient\'s personalised name below. <em>Note: WhatsApp requires the link in the box for 1 sec to load the banner—tap Backspace on the bottom URL line after the banner pops up if you want zero visible URL text!</em></div>' +
               '</div>' +
             '</div>' +
           '</div>' +
