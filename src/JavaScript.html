@@ -6607,7 +6607,7 @@ var App = (function () {
       out += '\n\n*' + clNm + '*\nDr. Satyam Vishwakarma (PT) 💚';
     }
     if (cardUrl && out.indexOf(cardUrl) === -1) {
-      out += '\n' + cardUrl;
+      out += '\n\n' + cardUrl;
     }
     return out;
   }
@@ -7053,7 +7053,7 @@ var App = (function () {
         if (copied) toast('✓ Custom photo copied for ' + patientName + ' — paste (Cmd+V / Paste) in WhatsApp & tap Send!', 'success');
       });
     } else if (cardUrl) {
-      toast('✓ Opening WhatsApp for ' + patientName + ' — wait 1 sec for poster preview card & tap Send!', 'success');
+      toast('✓ Opening WhatsApp for ' + patientName + ' — wait 1-2 sec for top Poster Banner to appear, then tap Send!', 'success');
     }
 
     var map = loadWishesSentMap_();

@@ -16682,7 +16682,7 @@ var App = (function () {
       out += '\n\n*' + clNm + '*\nDr. Satyam Vishwakarma (PT) 💚';
     }
     if (cardUrl && out.indexOf(cardUrl) === -1) {
-      out += '\n' + cardUrl;
+      out += '\n\n' + cardUrl;
     }
     return out;
   }
@@ -17128,7 +17128,7 @@ var App = (function () {
         if (copied) toast('✓ Custom photo copied for ' + patientName + ' — paste (Cmd+V / Paste) in WhatsApp & tap Send!', 'success');
       });
     } else if (cardUrl) {
-      toast('✓ Opening WhatsApp for ' + patientName + ' — wait 1 sec for poster preview card & tap Send!', 'success');
+      toast('✓ Opening WhatsApp for ' + patientName + ' — wait 1-2 sec for top Poster Banner to appear, then tap Send!', 'success');
     }
 
     var map = loadWishesSentMap_();
@@ -20250,7 +20250,7 @@ var App = (function () {
 
 
 <script>
-  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mybrnah7","builtAt":"2026-12-31T16:16:13.771Z","parentCommit":"db687ae44b29130825090c7239eb85970c40d976","parentShort":"db687ae"};
+  window.__VINDHY_BUILD__ = {"app":"vindhy-clinic","buildId":"v-mychwoe5","builtAt":"2027-01-01T04:31:21.725Z","parentCommit":"3a8df3b7ee44d2313f5c5fa0b3b24fdf75e3e9c8","parentShort":"3a8df3b"};
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function (reg) {
       if (!reg) return;

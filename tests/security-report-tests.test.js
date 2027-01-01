@@ -3170,7 +3170,7 @@ test('66) Calendar view in top-left menu shows per-day present count by chosen m
   assert.match(elems.mainContent.innerHTML, /value="2026-11"/);
 
   // Check Dashboard top toolbar removes "Statistics Date:" label & keeps Refresh alongside date picker, and breakdown table enforces white-space:nowrap
-  ctx.App.loadDashboard();
+  ctx.App.onDashboardDateChange('2026-12-22');
   const dashHtml = elems.mainContent.innerHTML;
   assert.doesNotMatch(dashHtml, /Statistics Date:/);
   assert.match(dashHtml, /id="dashDatePicker"[\s\S]{0,400}refreshSection\('dashboard'/);
