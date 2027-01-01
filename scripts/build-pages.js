@@ -103,7 +103,7 @@ for (const asset of pwaAssets) {
   fs.copyFileSync(path.join(docsDir, asset), path.join(rootDir, asset));
 }
 if (fs.existsSync(path.join(docsDir, 'wish', 'index.html'))) {
-  for (const dir of [path.join(docsDir, 'w'), path.join(docsDir, 'ny27'), path.join(rootDir, 'wish'), path.join(rootDir, 'w'), path.join(rootDir, 'ny27')]) {
+  for (const dir of [path.join(docsDir, 'w'), path.join(docsDir, 'ny27'), path.join(docsDir, '2027'), path.join(rootDir, 'wish'), path.join(rootDir, 'w'), path.join(rootDir, 'ny27'), path.join(rootDir, '2027')]) {
     fs.mkdirSync(dir, { recursive: true });
     fs.copyFileSync(path.join(docsDir, 'wish', 'index.html'), path.join(dir, 'index.html'));
   }

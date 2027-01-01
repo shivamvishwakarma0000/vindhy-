@@ -3388,12 +3388,12 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(sentTxtShivam, /Happy New Year 2027, Shivam Kumar Ji/);
   assert.match(sentTxtShivam, /उत्तम स्वास्थ्य/);
   assert.match(sentTxtShivam, /VINDHY PHYSIOTHERAPY AND REHAB CENTER/);
-  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/ny27\//);
+  assert.match(sentTxtShivam, /https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/2027\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>1 \/ 3<\/strong>/);
 
   // Verify static OpenGraph poster page exists with unified 1200x630 poster, opening pop burst sparkles, logo & download-only button
   const repoRootDir = path.join(__dirname, '..');
-  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', 'ny27', 'index.html'), 'utf8');
+  const wishHtml = fs.readFileSync(path.join(repoRootDir, 'docs', '2027', 'index.html'), 'utf8');
   assert.match(wishHtml, /property="og:image"\s+content="https:\/\/shivamvishwakarma0000\.github\.io\/vindhy-\/assets\/new-year-2027-poster\.jpg"/);
   assert.match(wishHtml, /property="og:image:width"\s+content="1200"/);
   assert.match(wishHtml, /popBurstCanvas/);
@@ -3411,7 +3411,7 @@ test('68) Sidebar Wishes tab sends personalised physiotherapy WhatsApp greeting 
   assert.match(sentTxtPayal, /Payal/);
   assert.match(sentTxtPayal, /Happy Holi/);
   assert.match(sentTxtPayal, /Dr\. Satyam Vishwakarma/);
-  assert.doesNotMatch(sentTxtPayal, /vindhy-\/ny27\//);
+  assert.doesNotMatch(sentTxtPayal, /vindhy-\/2027\//);
   assert.match(elems.mainContent.innerHTML, /Done: <strong>2 \/ 3<\/strong>/);
 
   // Verify Google Sheet database was NEVER mutated by any Wishes operation
